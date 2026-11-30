@@ -1327,6 +1327,9 @@ struct MacroRun {
   uint8_t index;
   uint8_t step;            // nächster Schritt in userMacros[index]
   uint16_t tapCode;        // != 0: TAP gedrückt, sein Loslassen steht aus (Tastencode 1..255 oder Consumer-Aktion)
+  bool loopOn;             // ein REPEAT-Schritt läuft: loopAt = sein Index, loopLeft = noch ausstehende Wiederholungen
+  uint8_t loopAt;
+  uint8_t loopLeft;
   uint8_t numHeld;
   uint16_t held[MAX_MACRO_STEPS]; // mit DOWN gedrückte Codes, das Makro-Ende lässt sie los
   unsigned long stepTime;  // Zeitpunkt des letzten Schritts
@@ -1343,14 +1346,24 @@ bool isMacroAction(uint16_t action) {
 }
 
 // true, wenn der Schritt gültig ist: TAP/DOWN/UP mit Code 1..255 und ms 0 oder mit Code 0 und einer Consumer-Aktion
-// (Media, Globe, Helligkeit, Mission Control, Launchpad) in ms; PAUSE mit Code 0 und ms 1..MACRO_MAX_PAUSE_MS
+// (Media, Globe, Helligkeit, Mission Control, Launchpad) in ms; PAUSE mit Code 0 und ms 1..MACRO_MAX_PAUSE_MS;
+// REPEAT mit code 1..31 (stepsBack) und ms 1..10 (count); seine Lage im Makro prüft isValidMacroRepeatSlice
 bool isValidMacroStep(int type, int code, int ms) {
   if (type == MACRO_STEP_TAP || type == MACRO_STEP_DOWN || type == MACRO_STEP_UP) {
     if (code == 0) return ms >= ACT_MEDIA_FIRST && ms <= ACT_MEDIA_LAST && mediaKeyForAction((uint16_t)ms) != nullptr;
     return code >= 1 && code <= 0xFF && ms == 0;
   }
   if (type == MACRO_STEP_PAUSE) return code == 0 && ms >= 1 && ms <= MACRO_MAX_PAUSE_MS;
+  if (type == MACRO_STEP_REPEAT) return code >= 1 && code <= MACRO_REPEAT_MAX_BACK && ms >= 1 && ms <= MACRO_REPEAT_MAX_COUNT;
   return false;
+}
+
+// true, wenn ein REPEAT-Schritt an Position pos (stepsBack Schritte zurück) einen gültigen Ausschnitt wiederholt:
+// der Ausschnitt liegt im Makro und enthält keinen weiteren REPEAT (keine Schachtelung, kein Endlos-Lauf)
+bool isValidMacroRepeatSlice(const MacroStep *steps, int pos, int stepsBack) {
+  if (stepsBack < 1 || stepsBack > pos) return false;
+  for (int i = pos - stepsBack; i < pos; i++) if (steps[i].type == MACRO_STEP_REPEAT) return false;
+  return true;
 }
 
 // Liefert den Index zur Aktion oder -1, wenn der Index nicht belegt oder das Makro leer ist
@@ -1597,6 +1610,7 @@ void macroTick(unsigned long now) {
   // Eine Pause als letzter Schritt läuft erst ab; das Ende folgt im ersten Aufruf danach.
   if (!pausing && macroRun.step >= macroLengthOf(macroRun.index) && !macroRun.tapCode && macroRun.numHeld == 0) {
     if (macroRun.repeat && keyState[macroRun.repeatR][macroRun.repeatC]) {
+      macroRun.loopOn = false;
       macroRun.step = 0;                  // Taste noch gehalten: nächster Durchlauf nach der Schrittpause
       macroRun.waitMs = MACRO_STEP_GAP_MS;
     } else {
@@ -1610,6 +1624,27 @@ bool macroRunStep(const MacroStep &st) {
   if (!isValidMacroStep(st.type, st.code, st.ms)) {
     // Ungültiger Schritt (z. B. aus einem fremden Codegen): überspringen
     macroRun.waitMs = 0;
+    return false;
+  }
+  if (st.type == MACRO_STEP_REPEAT) {
+    // Der Schritt wurde schon weitergezählt: pos = sein eigener Index. Er sendet nichts; der Sprung zurück spielt den
+    // Ausschnitt count weitere Male. Ein ungültiger Ausschnitt (aus NVS oder fremdem Codegen) wird übersprungen.
+    const int pos = macroRun.step - 1;
+    if (macroRun.index == DM_SLOT_INDEX || !isValidMacroRepeatSlice(userMacros[macroRun.index], pos, st.code)) {
+      macroRun.waitMs = 0;
+      return false;
+    }
+    if (!macroRun.loopOn || macroRun.loopAt != pos) {
+      macroRun.loopOn = true;
+      macroRun.loopAt = (uint8_t)pos;
+      macroRun.loopLeft = (uint8_t)st.ms;
+    }
+    if (macroRun.loopLeft > 0) {
+      macroRun.loopLeft--;
+      macroRun.step = (uint8_t)(pos - st.code);
+    } else {
+      macroRun.loopOn = false;
+    }
     return false;
   }
   uint16_t code = macroStepCode(st);
@@ -5481,7 +5516,8 @@ void handleConfigCommand(String cmd, bool fromBle) {
     char extra;
     uint8_t idx = numMacros > 0 ? numMacros - 1 : 0;
     if (sscanf(cmd.c_str(), "ADD_MACRO_STEP %d %d %d %c", &type, &code, &ms, &extra) == 3 &&
-        numMacros > 0 && macroLengths[idx] < MAX_MACRO_STEPS && isValidMacroStep(type, code, ms)) {
+        numMacros > 0 && macroLengths[idx] < MAX_MACRO_STEPS && isValidMacroStep(type, code, ms) &&
+        (type != MACRO_STEP_REPEAT || isValidMacroRepeatSlice(userMacros[idx], macroLengths[idx], code))) {
       // Ein laufendes Makro endet, bevor sich seine Schritte ändern
       stopMacro(true);
       userMacros[idx][macroLengths[idx]] = { (uint8_t)type, (uint8_t)code, (uint16_t)ms };
@@ -5509,7 +5545,8 @@ void handleConfigCommand(String cmd, bool fromBle) {
     if (fromBle) {
       sendConfigNotification("ERR FORBIDDEN DEBUG_MACRO_STEP");
     } else if (sscanf(cmd.c_str(), "DEBUG_MACRO_STEP %d %d %d %c", &type, &code, &ms, &extra) != 3 ||
-               !isValidMacroStep(type, code, ms)) {
+               !isValidMacroStep(type, code, ms) || type == MACRO_STEP_REPEAT) {
+      // REPEAT sendet nichts und kennt nur im ganzen Makro einen Ausschnitt: die App spielt ihn Schritt für Schritt aus
       sendConfigNotification("ERR ARGS " + cmd);
     } else if (macroRun.active) {
       sendConfigNotification("ERR BUSY DEBUG_MACRO_STEP");

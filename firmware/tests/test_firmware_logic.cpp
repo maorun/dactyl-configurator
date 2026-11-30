@@ -3576,6 +3576,201 @@ TEST(test_debug_macro_step_guards_and_hold_timeout) {
   assert(bleKeyboard.pressedKeys.size() == 1 && bleKeyboard.pressedKeys[0] == 'x');
 }
 
+// MACRO_STEP_REPEAT: ein Ausschnitt läuft count weitere Male, ohne zusätzliche Schritte im Speicher
+static void runMacroToEnd(unsigned long &t) {
+  for (int i = 0; i < 2000 && macroRun.active; i++) { t += 5; runTicks(t); }
+}
+
+TEST(test_macro_step_repeat_replays_slice) {
+  resetState();
+  handleConfigCommand("ADD_MACRO", false);
+  handleConfigCommand("ADD_MACRO_STEP 1 97 0", false);   // TAP a
+  handleConfigCommand("ADD_MACRO_STEP 1 98 0", false);   // TAP b
+  handleConfigCommand("ADD_MACRO_STEP 1 99 0", false);   // TAP c
+  handleConfigCommand("ADD_MACRO_STEP 5 3 2", false);    // REPEAT stepsBack 3, count 2
+  assert(mockChar.value == "OK ADD_MACRO_STEP 0 3");
+  assert(macroLengths[0] == 4);
+  KEYMAP[0][2][1] = ACT_MACRO_BASE + 0;
+  setMillis(1000);
+  keyState[2][1] = true; onMatrixKeyChange(2, 1, true);
+  keyState[2][1] = false; onMatrixKeyChange(2, 1, false);
+  unsigned long t = 1000;
+  runMacroToEnd(t);
+  assert(!macroRun.active);
+  int presses = 0;
+  std::string seq;
+  for (int e : bleKeyboard.keyEvents) if (e > 0) { presses++; seq += (char)e; }
+  assert(presses == 9);
+  assert(seq == "abcabcabc");
+  assert(bleKeyboard.pressedKeys.empty());
+}
+
+TEST(test_macro_step_repeat_partial_slice_and_down_up) {
+  resetState();
+  handleConfigCommand("ADD_MACRO", false);
+  handleConfigCommand("ADD_MACRO_STEP 1 120 0", false);  // TAP x (nicht wiederholt)
+  handleConfigCommand("ADD_MACRO_STEP 2 131 0", false);  // DOWN Cmd
+  handleConfigCommand("ADD_MACRO_STEP 1 99 0", false);   // TAP c
+  handleConfigCommand("ADD_MACRO_STEP 3 131 0", false);  // UP Cmd
+  handleConfigCommand("ADD_MACRO_STEP 5 3 1", false);    // die letzten 3 Schritte einmal mehr
+  KEYMAP[0][2][1] = ACT_MACRO_BASE + 0;
+  setMillis(1000);
+  keyState[2][1] = true; onMatrixKeyChange(2, 1, true);
+  keyState[2][1] = false; onMatrixKeyChange(2, 1, false);
+  unsigned long t = 1000;
+  runMacroToEnd(t);
+  std::vector<int> expected = { 'x', -'x', 131, 'c', -'c', -131, 131, 'c', -'c', -131 };
+  assert(bleKeyboard.keyEvents == expected);
+  assert(bleKeyboard.pressedKeys.empty());
+}
+
+TEST(test_macro_step_repeat_validation) {
+  resetState();
+  handleConfigCommand("ADD_MACRO", false);
+  // Am Anfang gibt es nichts zu wiederholen
+  handleConfigCommand("ADD_MACRO_STEP 5 1 1", false);
+  assert(mockChar.value == "ERR ARGS ADD_MACRO_STEP 5 1 1");
+  handleConfigCommand("ADD_MACRO_STEP 1 97 0", false);
+  handleConfigCommand("ADD_MACRO_STEP 1 98 0", false);
+  const char* bad[] = { "ADD_MACRO_STEP 5 3 1", "ADD_MACRO_STEP 5 0 1", "ADD_MACRO_STEP 5 32 1", "ADD_MACRO_STEP 5 1 0",
+                        "ADD_MACRO_STEP 5 1 11", "ADD_MACRO_STEP 5 1 1 9" };
+  for (const char* cmd : bad) {
+    handleConfigCommand(cmd, false);
+    assert(mockChar.value == std::string("ERR ARGS ") + cmd);
+  }
+  assert(macroLengths[0] == 2);
+  handleConfigCommand("ADD_MACRO_STEP 5 2 10", false);
+  assert(mockChar.value == "OK ADD_MACRO_STEP 0 2");
+  // Keine Schachtelung: der Ausschnitt darf keinen REPEAT enthalten
+  handleConfigCommand("ADD_MACRO_STEP 5 1 2", false);
+  assert(mockChar.value == "ERR ARGS ADD_MACRO_STEP 5 1 2");
+  handleConfigCommand("ADD_MACRO_STEP 5 3 2", false);
+  assert(mockChar.value == "ERR ARGS ADD_MACRO_STEP 5 3 2");
+  assert(macroLengths[0] == 3);
+  // DEBUG_MACRO_STEP führt REPEAT nicht aus
+  handleConfigCommand("DEBUG_MACRO_STEP 5 1 1", false);
+  assert(mockChar.value == "ERR ARGS DEBUG_MACRO_STEP 5 1 1");
+}
+
+TEST(test_macro_step_repeat_loop_restarts_with_held_key_repeat) {
+  resetState();
+  handleConfigCommand("ADD_MACRO 1", false);
+  handleConfigCommand("ADD_MACRO_STEP 1 97 0", false);   // a
+  handleConfigCommand("ADD_MACRO_STEP 1 98 0", false);   // b
+  handleConfigCommand("ADD_MACRO_STEP 5 1 1", false);    // b noch einmal: jeder Durchlauf sendet "abb"
+  KEYMAP[0][2][1] = ACT_MACRO_BASE + 0;
+  setMillis(1000);
+  keyState[2][1] = true; onMatrixKeyChange(2, 1, true);
+  unsigned long t = 1000;
+  for (int i = 0; i < 80; i++) { t += 5; runTicks(t); }
+  std::string seq;
+  for (int e : bleKeyboard.keyEvents) if (e > 0) seq += (char)e;
+  // Der zweite Durchlauf beginnt mit dem Zähler neu: "abb" "abb" (ohne REPEAT-Schritt käme "abab")
+  assert(seq.size() >= 6);
+  assert(seq.substr(0, 6) == "abbabb");
+  keyState[2][1] = false; onMatrixKeyChange(2, 1, false);
+  for (int i = 0; i < 40; i++) { t += 5; runTicks(t); }
+  assert(!macroRun.active && bleKeyboard.pressedKeys.empty());
+}
+
+TEST(test_macro_step_repeat_persists_in_nvs) {
+  resetState();
+  handleConfigCommand("ADD_MACRO", false);
+  handleConfigCommand("ADD_MACRO_STEP 1 97 0", false);
+  handleConfigCommand("ADD_MACRO_STEP 5 1 3", false);
+  handleConfigCommand("SAVE_MACROS", false);
+  assert(mockChar.value == "OK SAVE_MACROS");
+  // RAM leeren und aus dem NVS laden: der REPEAT-Schritt kommt unverändert zurück und läuft
+  numMacros = 0;
+  memset(macroLengths, 0, sizeof(macroLengths));
+  memset(userMacros, 0, sizeof(userMacros));
+  loadKeymapFromNVS();
+  assert(numMacros == 1 && macroLengths[0] == 2);
+  assert(userMacros[0][1].type == MACRO_STEP_REPEAT && userMacros[0][1].code == 1 && userMacros[0][1].ms == 3);
+  KEYMAP[0][2][1] = ACT_MACRO_BASE + 0;
+  setMillis(1000);
+  keyState[2][1] = true; onMatrixKeyChange(2, 1, true);
+  keyState[2][1] = false; onMatrixKeyChange(2, 1, false);
+  unsigned long t = 1000;
+  runMacroToEnd(t);
+  std::string seq;
+  for (int e : bleKeyboard.keyEvents) if (e > 0) seq += (char)e;
+  assert(seq == "aaaa");
+}
+
+TEST(test_macro_step_repeat_skips_invalid_slice_from_nvs_or_codegen) {
+  resetState();
+  handleConfigCommand("ADD_MACRO", false);
+  handleConfigCommand("ADD_MACRO_STEP 1 97 0", false);
+  handleConfigCommand("ADD_MACRO_STEP 5 1 3", false);
+  // Ein ungültiger Ausschnitt (REPEAT zeigt vor den Anfang) wird beim Lauf übersprungen
+  userMacros[0][1] = { MACRO_STEP_REPEAT, 5, 2 };
+  KEYMAP[0][2][1] = ACT_MACRO_BASE + 0;
+  setMillis(1000);
+  keyState[2][1] = true; onMatrixKeyChange(2, 1, true);
+  keyState[2][1] = false; onMatrixKeyChange(2, 1, false);
+  unsigned long t = 1000;
+  runMacroToEnd(t);
+  int presses = 0;
+  for (int e : bleKeyboard.keyEvents) if (e > 0) presses++;
+  assert(presses == 1 && !macroRun.active);
+}
+
+TEST(test_macro_step_repeat_two_repeats_and_pause_in_slice) {
+  resetState();
+  handleConfigCommand("ADD_MACRO", false);
+  handleConfigCommand("ADD_MACRO_STEP 1 97 0", false);   // a
+  handleConfigCommand("ADD_MACRO_STEP 4 0 20", false);   // Pause 20 ms
+  handleConfigCommand("ADD_MACRO_STEP 1 98 0", false);   // b
+  handleConfigCommand("ADD_MACRO_STEP 5 2 1", false);    // Pause + b noch einmal
+  handleConfigCommand("ADD_MACRO_STEP 1 99 0", false);   // c
+  handleConfigCommand("ADD_MACRO_STEP 5 1 2", false);    // c noch zweimal (zweiter REPEAT mit eigenem Zähler)
+  assert(macroLengths[0] == 6);
+  KEYMAP[0][2][1] = ACT_MACRO_BASE + 0;
+  setMillis(1000);
+  keyState[2][1] = true; onMatrixKeyChange(2, 1, true);
+  keyState[2][1] = false; onMatrixKeyChange(2, 1, false);
+  unsigned long t = 1000;
+  unsigned long start = t;
+  runMacroToEnd(t);
+  std::string seq;
+  for (int e : bleKeyboard.keyEvents) if (e > 0) seq += (char)e;
+  assert(seq == "abbccc");
+  // Die Pause im Ausschnitt läuft bei jedem Durchlauf: zwei Pausen zu 20 ms
+  assert(t - start >= 40);
+  assert(bleKeyboard.pressedKeys.empty());
+}
+
+// Die Fälle in tests/macro_repeat_cases.json prüfen JS, server.py und die Firmware gleich
+TEST(test_macro_step_repeat_shared_slice_cases) {
+  std::ifstream f(std::string(__FILE__).substr(0, std::string(__FILE__).rfind('/')) + "/../../tests/macro_repeat_cases.json");
+  assert(f.good());
+  std::string line;
+  int cases = 0;
+  while (std::getline(f, line)) {
+    size_t sp = line.find("\"steps\":[");
+    if (sp == std::string::npos) continue;
+    size_t end = line.find(']', sp);
+    std::string list = line.substr(sp + 9, end - (sp + 9));
+    bool expectValid = line.find("\"valid\":true") != std::string::npos;
+    resetState();
+    handleConfigCommand("ADD_MACRO", false);
+    bool allOk = true;
+    size_t pos = 0;
+    while ((pos = list.find('"', pos)) != std::string::npos) {
+      size_t close = list.find('"', pos + 1);
+      std::string tok = list.substr(pos + 1, close - pos - 1);
+      pos = close + 1;
+      std::string cmd = tok == "t" ? "ADD_MACRO_STEP 1 97 0" : tok == "p" ? "ADD_MACRO_STEP 4 0 10" : "ADD_MACRO_STEP 5 " + tok.substr(2, tok.rfind(':') - 2) + " " + tok.substr(tok.rfind(':') + 1);
+      handleConfigCommand(cmd.c_str(), false);
+      if (mockChar.value.rfind("OK ADD_MACRO_STEP", 0) != 0) { allOk = false; break; }
+    }
+    assert(allOk == expectValid);
+    cases++;
+  }
+  assert(cases >= 11);
+}
+
 TEST(test_macro_releases_held_codes_at_end_and_ignores_restart) {
   resetState();
   handleConfigCommand("ADD_MACRO", false);

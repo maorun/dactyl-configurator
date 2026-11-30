@@ -612,6 +612,7 @@
                 <option value="down">Drücken (halten)</option>
                 <option value="up">Loslassen</option>
                 <option value="pause">Pause</option>
+                <option value="repeat">Wiederholen</option>
               </select>
               <span id="macroStepCodeWrap" class="filtered-select">
                 <input type="search" class="form-control keycode-filter" data-filter-for="macroStepCode" placeholder="Taste suchen, z. B. : oder Doppelpunkt" aria-label="Taste suchen">
@@ -621,6 +622,7 @@
                 </div>
               </span>
               <span id="macroStepMsWrap"><input id="macroStepMs" class="form-control" type="number" min="1" value="100" title="Pause in ms"> ms</span>
+              <span id="macroStepRepeatWrap" style="display: none;">letzte <input id="macroRepeatBack" class="form-control" type="number" min="1" value="1" title="Schritte zurück (1 bis 31)"> Schritte <input id="macroRepeatCount" class="form-control" type="number" min="1" value="2" title="Weitere Durchläufe (1 bis 10)"> Mal weiter</span>
               <button id="btnAddMacroStep" class="btn btn-secondary btn-sm" type="button">+ Schritt</button>
               <span id="macroStepCount" class="subtitle"></span>
             </div>

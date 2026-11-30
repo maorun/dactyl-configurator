@@ -47,7 +47,7 @@ this.api = { keyToNumericActions, sanitizeCommandText, clampSetting, normalizeTr
              resolveCharPairActions, keycodeOptionMatches, isKeyPairUsed, appendResolvedPairs, revertResolvedPairs,
              removeKeyPairAt, KEYCODES, UMLAUT_LABELS, ONE_SHOT_LABELS, holdSublabel,
              planKeyPairDeletion,
-             ACT_MACRO_BASE, MAX_MACROS, MAX_MACRO_STEPS, MACRO_MAX_PAUSE_MS, MACRO_STEP_TYPES, macroIndexFromCode,
+             ACT_MACRO_BASE, MAX_MACROS, MAX_MACRO_STEPS, MACRO_MAX_PAUSE_MS, MACRO_REPEAT_MAX_COUNT, MACRO_STEP_TYPES, macroDebugPlan, hasValidMacroRepeats, describeMacroSteps, macroIndexFromCode,
              MAX_KEY_OVERRIDES, KEY_OVERRIDE_MODS, isValidKeyOverride, isKeyOverrideMember, keyOverrideModsValue, keyOverrideModsByte,
              normalizeKeyOverride, keyOverrideLayerMask, keyOverrideLabel, localOverrideTuples, describeOverrideTuple,
              MAX_ALT_REPEATS, isValidAltRepeat, hasDuplicateAltRepeat, normalizeAltRepeat, altRepeatsFromSameFingerPairs, localAltRepeatTuples, describeAltRepeatTuple,
@@ -3183,6 +3183,55 @@ test("Makros: Schritte, Validierung und Normalisierung", () => {
   api.captureListLine(snapBad, "MACRO_COUNT:1");
   api.captureListLine(snapBad, 'MACRO_DATA:{"i":0,"n":1,"o":0,"r":2,"s":[[1,97,0]]}');
   assert.strictEqual(snapBad.listsBroken, true);
+});
+
+test("Makro-Schritt repeat: Konstanten, Validierung, Befehle und Gerätedaten", () => {
+  const common = read("firmware/dactyl_right/DactylCommon.h");
+  const define = name => Number(new RegExp(`#define ${name}\\s+(\\d+)`).exec(common)[1]);
+  assert.strictEqual(define("MACRO_REPEAT_MAX_COUNT"), api.MACRO_REPEAT_MAX_COUNT);
+  assert.strictEqual(api.MACRO_STEP_TYPES.repeat, 5);
+  const t = c => ({ type: "tap", code: c });
+  const rep = (stepsBack, count) => ({ type: "repeat", stepsBack, count });
+  assert.ok(api.isValidMacroStep(rep(1, 1)));
+  assert.ok(api.isValidMacroStep(rep(31, 10)));
+  for (const bad of [rep(0, 1), rep(32, 1), rep(1, 0), rep(1, 11), rep("1", 1), rep(1.5, 1), { type: "repeat", count: 1 }, { type: "repeat", stepsBack: 1 }]) {
+    assert.strictEqual(api.isValidMacroStep(bad), false, JSON.stringify(bad));
+  }
+  // Lage im Makro: im Makro, ohne Schachtelung
+  assert.ok(api.isValidMacro({ steps: [t("KEY_A"), t("KEY_B"), t("KEY_C"), rep(3, 2)] }));
+  assert.ok(api.isValidMacro({ steps: [t("KEY_A"), t("KEY_B"), rep(1, 2), t("KEY_C"), rep(1, 1)] }));
+  assert.strictEqual(api.isValidMacro({ steps: [rep(1, 1)] }), false);
+  assert.strictEqual(api.isValidMacro({ steps: [t("KEY_A"), rep(2, 1)] }), false);
+  assert.strictEqual(api.isValidMacro({ steps: [t("KEY_A"), rep(1, 1), rep(1, 1)] }), false);
+  assert.strictEqual(api.isValidMacro({ steps: [t("KEY_A"), rep(1, 1), rep(2, 1)] }), false);
+  // Tupel, Befehle und Normalisierung: stepsBack steht im code-Feld, count im ms-Feld
+  assert.deepStrictEqual(Array.from(api.macroStepTuple(rep(3, 2))), [5, 3, 2]);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(api.macroCommands({ steps: [t("KEY_A"), rep(1, 4)] }))),
+    ["ADD_MACRO", "ADD_MACRO_STEP 1 97 0", "ADD_MACRO_STEP 5 1 4"]);
+  assert.deepStrictEqual({ ...api.normalizeMacroStep({ type: "repeat", count: 2, stepsBack: 3, code: "KEY_A", ms: 9 }) }, { type: "repeat", count: 2, stepsBack: 3 });
+  assert.throws(() => api.macroStepCommand(rep(1, 1)), /repeat/);
+  // Ein ungültiges Makro wird bei normalizeConfig leer; validateConfigShape meldet es
+  const cfg = api.normalizeConfig({ layers: [[[]]], macros: [{ name: "Ok", steps: [t("KEY_A"), rep(1, 2)] }, { name: "Kaputt", steps: [rep(1, 1)] }] }, R);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(cfg.macros[0].steps)), [t("KEY_A"), { type: "repeat", count: 2, stepsBack: 1 }]);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(cfg.macros[1].steps)), []);
+  assert.throws(() => api.validateConfigShape({ layers: [[[]]], macros: [{ steps: [rep(1, 1)] }] }, R), /Makro 0/);
+  // Abspielfolge des Tests: ausgerollt, repeat sendet nichts, ungültiger Ausschnitt entfällt
+  const steps = [t("KEY_A"), t("KEY_B"), t("KEY_C"), rep(3, 2)];
+  assert.deepStrictEqual(Array.from(api.macroDebugPlan(steps)), [0, 1, 2, 0, 1, 2, 0, 1, 2]);
+  assert.deepStrictEqual(Array.from(api.macroDebugPlan([t("KEY_A"), t("KEY_B"), rep(1, 1), t("KEY_C")])), [0, 1, 1, 3]);
+  assert.deepStrictEqual(Array.from(api.macroDebugPlan([rep(1, 1), t("KEY_A")])), [1]);
+  // Gerätedaten: MACRO_DATA mit Typ 5 wird gelesen, ungültige Werte brechen die Liste
+  const snap = api.createDeviceSnapshot();
+  api.captureListLine(snap, "MACRO_COUNT:1");
+  assert.ok(api.captureListLine(snap, 'MACRO_DATA:{"i":0,"n":2,"o":0,"s":[[1,97,0],[5,1,3]]}'));
+  assert.strictEqual(snap.listsBroken, false);
+  for (const badStep of ["[5,0,1]", "[5,32,1]", "[5,1,0]", "[5,1,11]", "[6,1,1]"]) {
+    const broken = api.createDeviceSnapshot();
+    api.captureListLine(broken, "MACRO_COUNT:1");
+    api.captureListLine(broken, `MACRO_DATA:{"i":0,"n":1,"o":0,"s":[${badStep}]}`);
+    assert.strictEqual(broken.listsBroken, true, badStep);
+  }
+  assert.strictEqual(api.describeMacroSteps([[1, 97, 0], [5, 1, 3]]), "Tippen A, Wiederholen 3× die letzten 1");
 });
 
 test("Systemtasten und Rad links/rechts: Codes passen zur Firmware", () => {
@@ -10164,6 +10213,81 @@ test("Makro schrittweise testen: jeder Schritt sendet seinen exakten Befehl und 
   assert.strictEqual(sent().at(-1), "DEBUG_MACRO_STEP RELEASE");
   assert.ok(log.toasts.at(-1).includes("abgeschlossen"));
   assert.strictEqual(dom.document.getElementById("btnMacroDebugStep").textContent, "Schrittweise testen");
+});
+
+test("Makro-Schritt repeat: gemeinsame Ausschnitt-Fälle gelten wie in server.py und Firmware", () => {
+  const cases = JSON.parse(read("tests/macro_repeat_cases.json"));
+  assert.ok(cases.length >= 11);
+  for (const c of cases) {
+    const steps = c.steps.map(tok => tok === "t" ? { type: "tap", code: "KEY_A" } : tok === "p" ? { type: "pause", ms: 10 }
+      : { type: "repeat", stepsBack: Number(tok.split(":")[1]), count: Number(tok.split(":")[2]) });
+    assert.strictEqual(api.isValidMacro({ steps }), c.valid, c.id);
+    // Der Import prüft dieselbe Regel
+    const imported = api.parseMacroImport(JSON.stringify({ format: "dactyl-macro", version: 1, name: "x", steps }), []);
+    assert.strictEqual(imported.ok, c.valid, `Import ${c.id}`);
+  }
+  // Ein Gerät mit ungültigem Ausschnitt bricht die Liste (Position in MACRO_DATA, auch über Blöcke hinweg)
+  for (const [data, broken] of [['{"i":0,"n":2,"o":0,"s":[[5,1,1],[1,97,0]]}', true], ['{"i":0,"n":2,"o":0,"s":[[1,97,0],[5,2,1]]}', true],
+                                ['{"i":0,"n":3,"o":0,"s":[[1,97,0],[5,1,1],[5,1,1]]}', true], ['{"i":0,"n":2,"o":0,"s":[[1,97,0],[5,1,1]]}', false]]) {
+    const snap = api.createDeviceSnapshot();
+    api.captureListLine(snap, "MACRO_COUNT:1");
+    api.captureListLine(snap, `MACRO_DATA:${data}`);
+    assert.strictEqual(snap.listsBroken, broken, data);
+  }
+  // Der Test spielt jeden Ausschnitt einzeln aus: ein früherer ungültiger repeat sperrt einen späteren gültigen nicht
+  const t = { type: "tap", code: "KEY_A" };
+  assert.deepStrictEqual(Array.from(api.macroDebugPlan([t, { type: "repeat", stepsBack: 5, count: 1 }, t, { type: "repeat", stepsBack: 1, count: 1 }])), [0, 2, 2]);
+});
+
+test("Makro schrittweise testen: ein repeat-Schritt rollt seinen Ausschnitt aus und sendet selbst nichts", async () => {
+  const { w, dom } = macroDebugHarness();
+  const steps = [{ type: "tap", code: "KEY_A" }, { type: "tap", code: "KEY_B" }, { type: "repeat", stepsBack: 2, count: 1 }];
+  vm.runInContext(`macroDraftSteps = ${JSON.stringify(steps)};`, w);
+  w.renderMacroDraftSteps();
+  const sent = () => JSON.parse(vm.runInContext("JSON.stringify(serialSent)", w));
+  const item = i => dom.document.getElementById("macroStepsList").children[i];
+  for (let i = 0; i < 4; i++) {
+    await w.macroDebugStep();
+    if (i < 3) {
+      // Der Zeiger steht auf dem Entwurfsschritt des gesendeten Befehls, nicht auf dem repeat-Schritt
+      const expected = [0, 1, 0][i];
+      assert.ok(item(expected).className.includes("macro-step-active"), `Schritt ${i}`);
+      assert.ok(!item(2).className.includes("macro-step-active"));
+      assert.ok(dom.document.getElementById("btnMacroDebugStep").textContent.includes(`${i + 2} / 4`));
+    }
+  }
+  assert.deepStrictEqual(sent(), ["DEBUG_MACRO_STEP 1 97 0", "DEBUG_MACRO_STEP 1 98 0", "DEBUG_MACRO_STEP 1 97 0", "DEBUG_MACRO_STEP 1 98 0", "DEBUG_MACRO_STEP RELEASE"]);
+  assert.ok(!sent().some(c => c.startsWith("DEBUG_MACRO_STEP 5")));
+});
+
+test("Makro-Editor: Wiederholen-Schritt anlegen, Eingaben prüfen und Lage ablehnen", () => {
+  const { w, dom, log } = macroDebugHarness();
+  const el = id => dom.document.getElementById(id);
+  const steps = () => JSON.parse(vm.runInContext("JSON.stringify(macroDraftSteps)", w));
+  const add = (back, count) => {
+    el("macroStepType").value = "repeat";
+    el("macroRepeatBack").value = String(back);
+    el("macroRepeatCount").value = String(count);
+    w.addMacroStepFromUI();
+  };
+  // Am Anfang gibt es nichts zu wiederholen
+  add(1, 2);
+  assert.deepStrictEqual(steps(), []);
+  assert.ok(log.toasts.at(-1).includes("Wiederholen"));
+  vm.runInContext(`macroDraftSteps = [{ type: "tap", code: "KEY_A" }, { type: "tap", code: "KEY_B" }];`, w);
+  add(2, 3);
+  assert.deepStrictEqual(steps().at(-1), { type: "repeat", stepsBack: 2, count: 3 });
+  assert.strictEqual(steps().length, 3);
+  // Zu viele Schritte zurück, zu viele Wiederholungen und Schachtelung werden abgelehnt
+  add(4, 1);
+  add(1, 11);
+  add(1, 1);
+  assert.strictEqual(steps().length, 3);
+  assert.ok(w.macroStepLabel({ type: "repeat", stepsBack: 2, count: 3 }).includes("letzte 2 Schritte, 3×"));
+  assert.ok(w.macroSummary({ steps: steps() }).includes("Wiederholen"));
+  // Ein Wiederholen-Schritt hat keine Tastenauswahl in der Liste
+  w.renderMacroDraftSteps();
+  assert.strictEqual(el("macroStepsList").children[2].children.filter(c => c.className && c.className.includes("macro-step-code")).length, 0);
 });
 
 test("Makro schrittweise testen: Zeiger markiert die Listenzeilen, Abbruch lässt Tasten los", async () => {

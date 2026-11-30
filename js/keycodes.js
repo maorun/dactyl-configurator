@@ -457,7 +457,9 @@ const MAX_MACROS = 16;
 const MAX_MACRO_STEPS = 32;
 const MACRO_MAX_PAUSE_MS = 5000;
 // Schritt-Typen wie MACRO_STEP_* in DactylCommon.h
-const MACRO_STEP_TYPES = { tap: 1, down: 2, up: 3, pause: 4 };
+const MACRO_STEP_TYPES = { tap: 1, down: 2, up: 3, pause: 4, repeat: 5 };
+// REPEAT: count 1..MACRO_REPEAT_MAX_COUNT weitere Läufe der letzten stepsBack Schritte (1..MAX_MACRO_STEPS - 1)
+const MACRO_REPEAT_MAX_COUNT = 10;
 
 function macroIndexFromCode(code) {
   const m = /^MACRO_(\d{1,2})$/.exec(String(code || ""));

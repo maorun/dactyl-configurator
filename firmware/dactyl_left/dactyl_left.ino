@@ -79,6 +79,7 @@ DactylSplitKeyboard bleKeyboard(sendQueue);
 // [[[START_SETTINGS]]]
 String deviceName = DEFAULT_DEVICE_NAME;
 uint8_t debounceMs = 5;
+uint8_t debounceMode = 0;
 uint16_t comboTimeoutMs = 40;
 uint16_t tappingTermMs = 200;
 uint16_t quickTapMs = 0;
@@ -929,7 +930,7 @@ void loop() {
 
       for (int r = 0; r < NUM_ROWS; r++) {
         bool raw = (digitalRead(LEFT_ROW_PINS[r]) == LOW);
-        if (updateLeftKey(r, c, raw, now, debounceMs) && leftKeys[r][c].stable != rawKeyState[r][c]) {
+        if (updateLeftKey(r, c, raw, now, debounceMs, debounceMode) && leftKeys[r][c].stable != rawKeyState[r][c]) {
           rawKeyState[r][c] = leftKeys[r][c].stable;
           // Matrix-Test: USB direkt an dieser Hälfte, sonst über ESP-NOW zum Master (nie über BLE)
           leftMatrixTestReport(matrixTestMode, matrixTestUsb, sendQueue, bleKeyboard.isConnected(), diagDropped,

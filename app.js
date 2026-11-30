@@ -452,6 +452,7 @@ function applySettingsToInputs(settings) {
   const setVal = (id, v) => { const el = document.getElementById(id); if (el && v !== undefined) el.value = String(v); };
   setVal("deviceNameInput", settings.deviceName);
   setVal("debounceInput", settings.debounceMs);
+  setVal("debounceModeSelect", settings.debounceMode ?? 0);
   setVal("comboTimeoutInput", settings.comboTimeoutMs);
   setVal("tappingTermInput", settings.tappingTermMs);
   setVal("holdTapModeSelect", settings.holdTapMode ?? 0);

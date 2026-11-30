@@ -51,6 +51,7 @@ static uint16_t quickTapMs = 0;
 static uint16_t requirePriorIdleMs = 0;
 static uint8_t chordalHold = 0;
 static uint64_t chordalHoldExclusions = 0;
+static uint8_t debounceMode = 0;
 static uint8_t retroTap = 0;
 static uint8_t numWordLayer = 1;
 static uint8_t bootLayer = 0;
@@ -248,6 +249,7 @@ void resetState() {
   requirePriorIdleMs = 0;
   chordalHold = 0;
   chordalHoldExclusions = 0;
+  debounceMode = 0;
   retroTap = 0;
   numWordLayer = 1;
   bootLayer = 0;
@@ -9890,7 +9892,7 @@ TEST(test_layer_lock_timeout_command_nvs_and_info_line) {
   mockChar.notifications.clear();
   handleConfigCommand("GET_INFO", false);
   bool seenLlt = false;
-  for (const std::string &n : mockChar.notifications) if (n == "AUTO_MOUSE:{\"aml\":255,\"amt\":500,\"llt\":15}") seenLlt = true;
+  for (const std::string &n : mockChar.notifications) if (n == "AUTO_MOUSE:{\"aml\":255,\"amt\":500,\"llt\":15,\"dm\":0}") seenLlt = true;
   assert(seenLlt);
   layerLockTimeoutMinutes = 0;
   loadKeymapFromNVS();
@@ -10359,6 +10361,146 @@ TEST(test_eager_debounce_short_open_glitch_keeps_key_pressed) {
   assert(debouncedMatrixKey(4, 4, true, 5012));            // contact closes again: candidate lapses
   assert(debouncedMatrixKey(4, 4, false, 5014));
   assert(debouncedMatrixKey(4, 4, false, 5018));           // only 4 ms open since 5014
+}
+
+// Defer debounce (debounceMode 1): chatter pulses never report a press; one stabilized press and one release remain.
+TEST(test_defer_debounce_chatter_gives_single_press_event) {
+  resetState();
+  debounceMs = 5;
+  debounceMode = 1;
+  // raw contact: 1 ms pulses with gaps, then stable closed from t=10, then stable open from t=30
+  const bool samples[] = {1, 0, 1, 0, 1, 0, 1, 0, 1, 0,
+                          1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+                          0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+  int presses = 0, releases = 0;
+  bool before = false;
+  size_t firstPressAt = 0;
+  for (size_t t = 0; t < sizeof(samples); t++) {
+    bool now = debouncedMatrixKey(1, 1, samples[t], 2000 + t);
+    if (now && !before) { presses++; firstPressAt = t; }
+    if (!now && before) releases++;
+    before = now;
+  }
+  assert(presses == 1);
+  assert(releases == 1);
+  assert(firstPressAt == 15);                              // stable closed since t=10, reported after debounceMs
+}
+
+TEST(test_defer_debounce_press_reaches_hid_once) {
+  resetState();
+  debounceMs = 5;
+  debounceMode = 1;
+  KEYMAP[0][1][1] = 'a';
+  const bool samples[] = {1, 0, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0};
+  bool reported = false;
+  for (size_t t = 0; t < sizeof(samples); t++) {
+    unsigned long now = 3000 + t;
+    setMillis(now);
+    bool state = debouncedMatrixKey(1, 1, samples[t], now);
+    if (state != reported) {
+      reported = state;
+      keyState[1][1] = state;
+      onMatrixKeyChange(1, 1, state, now);
+    }
+  }
+  assert(countPresses('a') == 1);
+  assert(bleKeyboard.pressedKeys.empty());
+}
+
+TEST(test_defer_debounce_delays_press_by_debounce_ms) {
+  resetState();
+  debounceMs = 8;
+  debounceMode = 1;
+  assert(!debouncedMatrixKey(0, 1, true, 4000));
+  assert(!debouncedMatrixKey(0, 1, true, 4007));
+  assert(debouncedMatrixKey(0, 1, true, 4008));
+  assert(debouncedMatrixKey(0, 1, false, 4010));           // release candidate starts
+  assert(debouncedMatrixKey(0, 1, false, 4017));
+  assert(!debouncedMatrixKey(0, 1, false, 4018));
+}
+
+TEST(test_defer_debounce_short_open_glitch_keeps_key_pressed) {
+  resetState();
+  debounceMs = 5;
+  debounceMode = 1;
+  assert(!debouncedMatrixKey(4, 4, true, 5000));
+  assert(debouncedMatrixKey(4, 4, true, 5005));
+  assert(debouncedMatrixKey(4, 4, false, 5010));
+  assert(debouncedMatrixKey(4, 4, true, 5012));            // contact closes again: candidate lapses
+  assert(debouncedMatrixKey(4, 4, false, 5014));
+  assert(debouncedMatrixKey(4, 4, false, 5018));           // only 4 ms open since 5014
+  assert(!debouncedMatrixKey(4, 4, false, 5019));
+}
+
+TEST(test_defer_debounce_survives_millis_wrap) {
+  resetState();
+  debounceMs = 5;
+  debounceMode = 1;
+  const unsigned long nearWrap = ~0UL - 2;
+  assert(!debouncedMatrixKey(3, 2, true, nearWrap));
+  assert(!debouncedMatrixKey(3, 2, true, nearWrap + 4));
+  assert(debouncedMatrixKey(3, 2, true, nearWrap + 5));    // 5 ms after the wrap
+}
+
+TEST(test_unknown_debounce_mode_value_acts_as_eager) {
+  resetState();
+  debounceMs = 5;
+  debounceMode = 2;                                         // not reachable through the command, but defined as eager
+  assert(debouncedMatrixKey(1, 4, true, 8000));            // eager: press in the first pass
+  assert(debouncedMatrixKey(1, 4, false, 8010));
+  assert(!debouncedMatrixKey(1, 4, false, 8015));
+}
+
+TEST(test_eager_mode_still_reports_press_at_once_after_mode_switch) {
+  resetState();
+  debounceMs = 5;
+  debounceMode = 1;
+  assert(!debouncedMatrixKey(2, 2, true, 7000));
+  assert(debouncedMatrixKey(2, 2, true, 7005));            // defer: stable
+  debounceMode = 0;                                         // switch while held keeps the state
+  assert(debouncedMatrixKey(2, 2, true, 7010));
+  assert(debouncedMatrixKey(2, 2, false, 7020));           // eager release waits debounceMs
+  assert(!debouncedMatrixKey(2, 2, false, 7025));
+  assert(debouncedMatrixKey(2, 2, true, 7026));            // eager press at once
+  debounceMode = 1;
+  assert(debouncedMatrixKey(2, 2, true, 7027));
+  assert(debouncedMatrixKey(2, 2, false, 7040));           // clean start: no early release from stale samples
+  assert(debouncedMatrixKey(2, 2, false, 7044));
+  assert(!debouncedMatrixKey(2, 2, false, 7045));
+}
+
+// SET_DEBOUNCE_MODE: Argumente, NVS-Roundtrip und dm in DEVICE_INFO
+TEST(test_set_debounce_mode_args_nvs_and_device_info) {
+  resetState();
+  handleConfigCommand("SET_DEBOUNCE_MODE 2", false);
+  assert(mockChar.value == "ERR ARGS SET_DEBOUNCE_MODE 2");
+  handleConfigCommand("SET_DEBOUNCE_MODE -1", false);
+  assert(mockChar.value == "ERR ARGS SET_DEBOUNCE_MODE -1");
+  handleConfigCommand("SET_DEBOUNCE_MODE abc", false);
+  assert(mockChar.value == "ERR ARGS SET_DEBOUNCE_MODE abc");
+  assert(debounceMode == 0);
+  handleConfigCommand("SET_DEBOUNCE_MODE 1", false);
+  assert(mockChar.value == "OK SET_DEBOUNCE_MODE 1");
+  assert(debounceMode == 1);
+  mockChar.notifications.clear();
+  handleConfigCommand("GET_INFO", false);
+  bool seenDm1 = false;
+  for (const std::string &n : mockChar.notifications) if (n.rfind("AUTO_MOUSE:", 0) == 0 && n.find("\"dm\":1}") != std::string::npos) seenDm1 = true;
+  assert(seenDm1);                                         // dm lives in the AUTO_MOUSE line: DEVICE_INFO has no reserve
+  debounceMode = 0;
+  loadKeymapFromNVS();
+  assert(debounceMode == 1);                               // NVS roundtrip
+  handleConfigCommand("SET_DEBOUNCE_MODE 0", false);
+  assert(mockChar.value == "OK SET_DEBOUNCE_MODE 0");
+  mockChar.notifications.clear();
+  handleConfigCommand("GET_INFO", false);
+  bool seenDm0 = false;
+  for (const std::string &n : mockChar.notifications) if (n.rfind("AUTO_MOUSE:", 0) == 0 && n.find("\"dm\":0}") != std::string::npos) seenDm0 = true;
+  assert(seenDm0);
+  preferences.putUChar("debounce_mode", 7);                // invalid NVS value is ignored
+  debounceMode = 0;
+  loadKeymapFromNVS();
+  assert(debounceMode == 0);
 }
 
 TEST(test_eager_debounce_key_reset_clears_one_key) {
@@ -12646,7 +12788,7 @@ TEST(test_set_auto_mouse_commands_args_nvs_and_info) {
   handleConfigCommand("GET_INFO", false);
   assert(mockChar.value.size() < 512);
   bool seen = false;
-  for (const std::string &n : mockChar.notifications) if (n == "AUTO_MOUSE:{\"aml\":5,\"amt\":750,\"llt\":0}") seen = true;
+  for (const std::string &n : mockChar.notifications) if (n == "AUTO_MOUSE:{\"aml\":5,\"amt\":750,\"llt\":0,\"dm\":0}") seen = true;
   assert(seen);
   // NVS-Schlüssel am_layer / am_to
   autoMouseLayer = AUTO_MOUSE_LAYER_OFF;

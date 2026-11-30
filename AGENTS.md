@@ -292,6 +292,9 @@ Keys in the matrix use `uint16_t` action codes:
 - Details: `FEATURES.md`, section "Auto Shift". Read it only before you change this feature.
 - Keys with a hold or double-tap action, modifiers and layer keys never wait for Auto Shift. `DEVICE_INFO` uses the short fields `as` and `at`: the line must stay under 512 bytes.
 
+### Debounce mode (`debounceMode`)
+- Setting `debounceMode` (0 = eager, 1 = defer; `SET_DEBOUNCE_MODE`, NVS `debounce_mode`). Both halves debounce through `debounceUpdate()` in `DactylDebounce.h`. `DEVICE_INFO` has no byte reserve: the value `dm` travels in the `AUTO_MOUSE:` line. Details: `FEATURES.md`, section "Eager debounce per key".
+
 ### Tapping term per key (`TAPTERMMAP`)
 - Details: `FEATURES.md`, section "Mod-Tap / Layer-Tap" (own tapping term). Read it only before you change this feature.
 - `0` = the value of the half (`tappingTermMs`). Use `effectiveTapTerm()`; never compare against `tappingTermMs` directly in the hold or double-tap logic. `SET_KT` is RAM only, like `SET_K`.

@@ -413,6 +413,7 @@ STATIC_ALLOWLIST.update({f"/js/{name}.js": f"js/{name}.js" for name in APP_MODUL
 # Wertebereiche identisch zur Firmware (handleConfigCommand)
 SETTINGS_RANGES = {
     "debounceMs": (1, 50, 5),
+    "debounceMode": (0, 1, 0),  # 0 = eager, 1 = defer
     "comboTimeoutMs": (10, 200, 40),
     "tappingTermMs": (100, 500, 200),
     "holdTapMode": (0, 2, 0),
@@ -1132,6 +1133,7 @@ def generate_settings_cpp(settings, side="R"):
         "// [[[START_SETTINGS]]]",
         f'String deviceName = "{dev_name}";',
         f'uint8_t debounceMs = {values["debounceMs"]};',
+        f'uint8_t debounceMode = {values["debounceMode"]};',
         f'uint16_t comboTimeoutMs = {values["comboTimeoutMs"]};',
         f'uint16_t tappingTermMs = {values["tappingTermMs"]};',
         f'uint16_t quickTapMs = {values["quickTapMs"]};',

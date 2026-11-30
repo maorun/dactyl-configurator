@@ -26,7 +26,7 @@
  *   configMutex, preferences, pConfigCharacteristic, bleKeyboard,
  *   triLayerRules[6], numTriLayers (Tri-Layer-Regeln, Settings-Block),
  *   capsLedEnabled (Setting: Onboard-LED zeigt Caps Lock; nur der Master wertet es aus),
- *   deviceName, debounceMs, comboTimeoutMs, tappingTermMs, quickTapMs, requirePriorIdleMs, chordalHold, chordalHoldExclusions, retroTap, numWordLayer, bootLayer, autoShift, autoShiftMs, oneShotTimeoutMs, layerTimeoutMs, layerLockTimeoutMinutes, autoMouseLayer, mouseTimeoutMs, standbyTimeoutMinutes, deepSleepTimeoutMinutes,
+ *   deviceName, debounceMs, debounceMode, comboTimeoutMs, tappingTermMs, quickTapMs, requirePriorIdleMs, chordalHold, chordalHoldExclusions, retroTap, numWordLayer, bootLayer, autoShift, autoShiftMs, oneShotTimeoutMs, layerTimeoutMs, layerLockTimeoutMinutes, autoMouseLayer, mouseTimeoutMs, standbyTimeoutMinutes, deepSleepTimeoutMinutes,
  *   void handleConfigCommand(String, bool = false);
  *   void sendConfigNotification(String, bool = false);
  */
@@ -2649,7 +2649,7 @@ void applyMatrixKeyChange(uint8_t r, uint8_t c, bool isPressed, unsigned long no
 // Returns the reported state of the key. The matrix scan compares it with rawKeyState.
 EagerDebounceKey matrixDebounce[NUM_ROWS][NUM_COLS] = {};
 bool debouncedMatrixKey(uint8_t r, uint8_t c, bool rawPressed, unsigned long nowMs) {
-  return eagerDebounceUpdate(matrixDebounce[r][c], rawPressed, nowMs, debounceMs);
+  return debounceUpdate(matrixDebounce[r][c], rawPressed, nowMs, debounceMs, debounceMode);
 }
 // Clears the debounce state of one key (config combo reset).
 void resetMatrixDebounceKey(uint8_t r, uint8_t c) {
@@ -3870,6 +3870,10 @@ void loadKeymapFromNVS() {
     preferences.getBytes("chordal_ex", &ex, sizeof(ex));
     chordalHoldExclusions = ex & chordalExValidMask();
   }
+  if (preferences.isKey("debounce_mode")) {
+    uint8_t dm = preferences.getUChar("debounce_mode", 0);
+    if (dm <= 1) debounceMode = dm;
+  }
   if (preferences.isKey("retro_tap")) {
     uint8_t rt = preferences.getUChar("retro_tap", 0);
     if (rt <= 1) retroTap = rt;
@@ -4268,6 +4272,15 @@ bool saveNumWordLayerToNVS(uint8_t layer) {
   preferences.end();
   if (ok) numWordLayer = layer;
   Serial.printf("NVS: Num-Word-Ebene %s: %u\n", ok ? "gespeichert" : "FEHLER", layer);
+  return ok;
+}
+
+bool saveDebounceModeToNVS(uint8_t mode) {
+  if (!preferences.begin("dactyl", false)) return false;
+  bool ok = preferences.putUChar("debounce_mode", mode) > 0;
+  preferences.end();
+  if (ok) debounceMode = mode;
+  Serial.printf("NVS: Debounce-Modus %s: %u\n", ok ? "gespeichert" : "FEHLER", mode);
   return ok;
 }
 
@@ -5169,6 +5182,14 @@ void handleConfigCommand(String cmd, bool fromBle) {
     }
   } else if (cmd == "CLEAR_CHORDAL_EX") {
     sendConfigNotification(saveChordalExToNVS(0) ? "OK CLEAR_CHORDAL_EX" : String("ERR NVS CLEAR_CHORDAL_EX"));
+  } else if (cmd.startsWith("SET_DEBOUNCE_MODE ")) {
+    String arg = cmd.substring(18);
+    arg.trim();
+    if (arg == "0" || arg == "1") {
+      sendConfigNotification(saveDebounceModeToNVS(arg == "1" ? 1 : 0) ? "OK SET_DEBOUNCE_MODE " + arg : String("ERR NVS SET_DEBOUNCE_MODE"));
+    } else {
+      sendConfigNotification("ERR ARGS " + cmd);
+    }
   } else if (cmd.startsWith("SET_RETRO_TAP ")) {
     String arg = cmd.substring(14);
     arg.trim();
@@ -5636,10 +5657,10 @@ void handleConfigCommand(String cmd, bool fromBle) {
 #endif
     // Git-Kurzhash des Builds in einer eigenen Zeile: DEVICE_INFO hat keine Reserve unter dem BLE-Limit
     sendConfigNotification("GIT_INFO:{\"githash\":\"" DACTYL_GIT_HASH "\"}");
-    // Auto-Mouse-Einstellung ebenfalls in einer eigenen Zeile: DEVICE_INFO hat im Worst Case nur 7 Byte Reserve
+    // Auto-Mouse-Einstellung (und Entprell-Modus "dm") ebenfalls in einer eigenen Zeile: DEVICE_INFO hat im Worst Case nur 7 Byte Reserve
     {
-      char amBuf[64];
-      snprintf(amBuf, sizeof(amBuf), "AUTO_MOUSE:{\"aml\":%u,\"amt\":%u,\"llt\":%u}", (unsigned)autoMouseLayer, (unsigned)mouseTimeoutMs, (unsigned)layerLockTimeoutMinutes);
+      char amBuf[80];
+      snprintf(amBuf, sizeof(amBuf), "AUTO_MOUSE:{\"aml\":%u,\"amt\":%u,\"llt\":%u,\"dm\":%u}", (unsigned)autoMouseLayer, (unsigned)mouseTimeoutMs, (unsigned)layerLockTimeoutMinutes, (unsigned)debounceMode);
       sendConfigNotification(String(amBuf));
     }
     char buf[768];

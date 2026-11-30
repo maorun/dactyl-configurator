@@ -154,8 +154,17 @@ test("Einstellung autoMouseLayer/mouseTimeoutMs: beide Sketche deklarieren sie, 
   const logic = read("firmware/dactyl_right/DactylLogic.h");
   assert.ok(logic.includes('cmd.startsWith("SET_AUTO_MOUSE_LAYER ")') && logic.includes('"am_layer"'), "Befehl oder NVS-Schlüssel am_layer fehlt");
   assert.ok(logic.includes('cmd.startsWith("SET_MOUSE_TIMEOUT ")') && logic.includes('"am_to"'), "Befehl oder NVS-Schlüssel am_to fehlt");
-  assert.ok(logic.includes('AUTO_MOUSE:{\\"aml\\":%u,\\"amt\\":%u,\\"llt\\":%u}'), "AUTO_MOUSE-Zeile fehlt (DEVICE_INFO hat keine Reserve)");
+  assert.ok(logic.includes('AUTO_MOUSE:{\\"aml\\":%u,\\"amt\\":%u,\\"llt\\":%u,\\"dm\\":%u}'), "AUTO_MOUSE-Zeile fehlt (DEVICE_INFO hat keine Reserve)");
   assert.ok(read("server.py").includes('uint8_t autoMouseLayer = {values["autoMouseLayer"]};') && read("server.py").includes('uint16_t mouseTimeoutMs = {values["mouseTimeoutMs"]};'), "server.py rendert die Einstellungen nicht");
+});
+
+test("Einstellung debounceMode: beide Sketche deklarieren sie, DactylLogic.h setzt sie, der Server rendert sie", () => {
+  for (const [name, src] of [["rechts", read("firmware/dactyl_right/dactyl_right.ino")], ["links", read("firmware/dactyl_left/dactyl_left.ino")]]) {
+    assert.ok(/^uint8_t debounceMode = 0;$/m.test(src), `${name}: debounceMode fehlt im Sketch`);
+  }
+  assert.ok(read("firmware/dactyl_right/DactylLogic.h").includes('cmd.startsWith("SET_DEBOUNCE_MODE ")'), "SET_DEBOUNCE_MODE fehlt");
+  assert.ok(read("firmware/dactyl_left/dactyl_left.ino").includes("updateLeftKey(r, c, raw, now, debounceMs, debounceMode)"), "links reicht debounceMode nicht durch");
+  assert.ok(read("server.py").includes('uint8_t debounceMode = {values["debounceMode"]};'), "server.py rendert debounceMode nicht");
 });
 
 test("Einstellung retroTap: beide Sketche deklarieren sie, DactylLogic.h meldet und setzt sie, der Server rendert sie", () => {

@@ -531,6 +531,11 @@ function handleSerialLine(line, side = null, transport = "ble") {
         setField("layerLockTimeoutInput", min);
         if (target) target.layerLockTimeoutMinutes = min;
       }
+      if (Number.isInteger(am.dm)) {
+        const mode = clampSetting("debounceMode", am.dm);
+        setField("debounceModeSelect", mode);
+        if (target) target.debounceMode = mode;
+      }
       if (Number.isInteger(am.amt)) {
         const ms = clampSetting("mouseTimeoutMs", am.amt);
         setField("mouseTimeoutInput", ms);

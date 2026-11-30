@@ -1173,6 +1173,13 @@ body {
   margin-top: 1rem;
 }
 
+.combo-suggestion-quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
 .modal-footer {
   display: flex;
   justify-content: flex-end;

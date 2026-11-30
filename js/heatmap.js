@@ -208,7 +208,7 @@ function updateComboSuggestionsUI(stats) {
     return `${keyPositionLabel(`${pos.r}_${pos.c}`)} ${(cell && cell.label) || ""}`.trim();
   };
   const suggestions = suggestCombos(stats, currentConfig, activeProfile()).map(s => ({
-    ...s, text: `${cellLabel(s.a)} + ${cellLabel(s.b)} (${s.count}×) · Einzeltasten bleiben erhalten`
+    ...s, text: `${cellLabel(s.a)} + ${cellLabel(s.b)} (${s.count}×) · Einzeltasten bleiben erhalten · Aktion wählst du im Dialog`
   }));
   const signature = JSON.stringify(suggestions);
   if (listEl.dataset.signature === signature) return;

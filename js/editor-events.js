@@ -5,6 +5,30 @@
 // Öffnet den Combo-Dialog; setupEventListeners setzt die Funktion
 let openComboModal = () => {};
 
+// Schnellauswahl-Buttons für häufige Combo-Aktionen (aus COMBO_PRESETS) im Dialog "Neue Combo hinzufügen"; ein Klick
+// setzt nur die Aktion, nicht das Tastenpaar. Baut die Liste einmal beim Start.
+function buildComboSuggestionQuickActions() {
+  const box = document.getElementById("comboSuggestionQuickActions");
+  if (!box) return;
+  const actions = [...new Set(Object.values(COMBO_PRESETS).map(p => p.action))];
+  for (const action of actions) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "hand-btn";
+    btn.textContent = keycodeLabel(action);
+    btn.title = `Setzt die Aktion auf ${keycodeLabel(action)}`;
+    btn.addEventListener("click", () => { document.getElementById("comboActionSelect").value = action; });
+    box.appendChild(btn);
+  }
+}
+
+// Zeigt oder versteckt den Hinweis auf die Schnellauswahl im Dialog "Neue Combo hinzufügen"; sichtbar nur, wenn der
+// Dialog aus einem Vorschlag der Heatmap (Tab "💡 Vorschläge") geöffnet wurde, weil dort noch keine Aktion feststeht.
+function showComboSuggestionHint(show) {
+  const hint = document.getElementById("comboSuggestionHint");
+  if (hint) hint.style.display = show ? "" : "none";
+}
+
 // Legt eine Vorlage als neue Combo an (Snapshot-Änderung mit Undo)
 function applyComboPresetFromUI(presetKey) {
   const result = applyComboPreset(presetKey, currentConfig);
@@ -436,9 +460,11 @@ function setupEventListeners() {
     document.querySelectorAll(".combo-layer-check").forEach(cb => { cb.checked = true; });
     document.getElementById("comboWindowInput").value = "";
     clearSelectFilter("comboActionSelect");
+    showComboSuggestionHint(!!pair);
     comboModal.style.display = "flex";
   };
   document.getElementById("btnOpenAddComboModal").addEventListener("click", () => openComboModal());
+  buildComboSuggestionQuickActions();
   const comboPresetSel = document.getElementById("comboPresetSelect");
   Object.keys(COMBO_PRESETS).forEach(key => {
     const opt = document.createElement("option");

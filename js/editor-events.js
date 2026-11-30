@@ -756,6 +756,7 @@ function setupEventListeners() {
       const side = editSide;
       const devName = sanitizeCommandText(document.getElementById("deviceNameInput")?.value, activeProfile().deviceName);
       const debounce = clampSetting("debounceMs", parseInt(document.getElementById("debounceInput")?.value, 10));
+      const debounceMode = clampSetting("debounceMode", parseInt(document.getElementById("debounceModeSelect")?.value, 10));
       const comboTimeout = clampSetting("comboTimeoutMs", parseInt(document.getElementById("comboTimeoutInput")?.value, 10));
       const tappingTerm = clampSetting("tappingTermMs", parseInt(document.getElementById("tappingTermInput")?.value, 10));
       const holdTapMode = clampSetting("holdTapMode", parseInt(document.getElementById("holdTapModeSelect")?.value, 10));
@@ -778,6 +779,7 @@ function setupEventListeners() {
       const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = String(v); };
       setVal("deviceNameInput", devName);
       setVal("debounceInput", debounce);
+      setVal("debounceModeSelect", debounceMode);
       setVal("comboTimeoutInput", comboTimeout);
       setVal("tappingTermInput", tappingTerm);
       setVal("holdTapModeSelect", holdTapMode);
@@ -805,6 +807,7 @@ function setupEventListeners() {
       currentConfig.settings = {
         deviceName: devName,
         debounceMs: debounce,
+        debounceMode: debounceMode,
         comboTimeoutMs: comboTimeout,
         tappingTermMs: tappingTerm,
         holdTapMode: holdTapMode,

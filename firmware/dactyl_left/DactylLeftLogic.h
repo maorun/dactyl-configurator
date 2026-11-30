@@ -35,13 +35,14 @@ void resetLeftKeys() {
   }
 }
 
-// Eager debounce (DactylDebounce.h): a press is reported at once, a release after debounceMsArg of open contact.
+// Debounce (DactylDebounce.h). Mode 0 (eager): a press is reported at once, a release after debounceMsArg of open contact.
+// Mode 1 (defer): both changes are reported after debounceMsArg of an unchanged raw state.
 // Liefert true, wenn sich der gemeldete Zustand ändert. Der neue Zustand steht danach in leftKeys[r][c].stable.
-bool updateLeftKey(int r, int c, bool rawPressed, unsigned long nowMs, unsigned long debounceMsArg = LEFT_DEBOUNCE_MS) {
+bool updateLeftKey(int r, int c, bool rawPressed, unsigned long nowMs, unsigned long debounceMsArg = LEFT_DEBOUNCE_MS, uint8_t debounceModeArg = DEBOUNCE_MODE_EAGER) {
   if (r < 0 || r >= LEFT_NUM_ROWS || c < 0 || c >= LEFT_NUM_COLS) return false;
   EagerDebounceKey &k = leftKeys[r][c];
   bool before = k.stable;
-  return eagerDebounceUpdate(k, rawPressed, nowMs, debounceMsArg) != before;
+  return debounceUpdate(k, rawPressed, nowMs, debounceMsArg, debounceModeArg) != before;
 }
 
 // Sendewarteschlange: genau ein Paket ist unterwegs. Ein fehlgeschlagenes Paket wird bis zu

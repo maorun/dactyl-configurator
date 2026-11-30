@@ -115,6 +115,7 @@ const int COL_PINS[NUM_COLS] = COL_PINS_RIGHT;
 // [[[START_SETTINGS]]]
 String deviceName = "Dactyl Keyboard";
 uint8_t debounceMs = 5;
+uint8_t debounceMode = 0;
 uint16_t comboTimeoutMs = 40;
 uint16_t tappingTermMs = 200;
 uint16_t quickTapMs = 0;

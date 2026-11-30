@@ -27,15 +27,6 @@ Rules for this file:
 
 ## Priority 5
 
-### Debounce algorithm selection (`eagerDebounceMode`)
-
-- **Rank:** Feature model. Total 13/40 (typing 3, configuration 4, harmony 3, safety 3). Effort S. Estimate.
-- **Area:** feature, firmware, debounce, app.
-- **Code:** `firmware/dactyl_right/DactylLogic.h`, `firmware/dactyl_left/DactylLeftLogic.h`, `js/settings-ui.js`, `js/config-sync.js`.
-- **Problem:** The keyboard uses eager debouncing (instant press, delayed release). Users with switch chattering experience double-presses.
-- **Goal:** Add a setting `debounceMode` (0 = eager, 1 = symmetric defer). Defer mode delays press detection by `debounceMs` to filter severe switch chatter.
-- **Acceptance test:** A firmware test injects chatter pulses in defer mode and verifies that only a single stabilized press event reaches the HID stack.
-
 ## Deferred
 
 The entry below is outside the priorities. It needs a hardware change first.

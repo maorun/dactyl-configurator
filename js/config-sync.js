@@ -377,6 +377,7 @@ function buildSettingCommands(s, profile) {
     { cmd: `SET_AUTO_SHIFT ${clampSetting("autoShift", s.autoShift ?? 0)}`, ack: "SET_AUTO_SHIFT", optional: "args" },
     { cmd: `SET_AUTO_SHIFT_TERM ${clampSetting("autoShiftMs", s.autoShiftMs ?? 175)}`, ack: "SET_AUTO_SHIFT_TERM", optional: true },
     { cmd: `SET_RETRO_TAP ${clampSetting("retroTap", s.retroTap ?? 0)}`, ack: "SET_RETRO_TAP", optional: true },
+    { cmd: `SET_DEBOUNCE_MODE ${clampSetting("debounceMode", s.debounceMode ?? 0)}`, ack: "SET_DEBOUNCE_MODE", optional: true },
     { cmd: `SET_NUM_WORD_LAYER ${clampSetting("numWordLayer", s.numWordLayer ?? 1)}`, ack: "SET_NUM_WORD_LAYER", optional: "args" },
     { cmd: `SET_BOOT_LAYER ${clampSetting("bootLayer", s.bootLayer ?? 0)}`, ack: "SET_BOOT_LAYER", optional: "args" },
     { cmd: `SET_CHORDAL_EX ${chordalExNormalize(s.chordalHoldExclusions)}`, ack: "SET_CHORDAL_EX", optional: true },
@@ -510,10 +511,10 @@ function captureDeviceSnapshotLine(line, side) {
   // Komplettes Laden: DEVICE_INFO zusätzlich in den Snapshot legen. Die Zeile geht weiter an den normalen Handler
   // (Firmwarestand, Split-Link, Einstellungen): false = nicht verbraucht.
   if (read.withInfo && !read.stale && prefix === "AUTO_MOUSE:") {
-    // Die Zeile kommt vor DEVICE_INFO (BLE-Limit): ihre Felder aml und amt gehören zu info
+    // Die Zeile kommt vor DEVICE_INFO (BLE-Limit): ihre Felder aml, amt und dm gehören zu info
     try {
       const am = JSON.parse(line.substring(prefix.length));
-      if (am && typeof am === "object" && !Array.isArray(am)) read.autoMouse = { aml: am.aml, amt: am.amt };
+      if (am && typeof am === "object" && !Array.isArray(am)) read.autoMouse = { aml: am.aml, amt: am.amt, dm: am.dm };
     } catch (_) {}
     return false;
   }

@@ -51,6 +51,30 @@ TEST(test_press_reported_in_first_pass) {
   assert(!updateLeftKey(1, 2, true, 200));
 }
 
+TEST(test_defer_mode_reports_one_press_for_chatter) {
+  resetLeftKeys();
+  int changes = 0;
+  const bool samples[] = {1, 0, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0};
+  bool pressed = false;
+  int presses = 0, releases = 0;
+  for (size_t t = 0; t < sizeof(samples); t++) {
+    if (updateLeftKey(1, 2, samples[t], 100 + t, 5, 1)) {
+      changes++;
+      if (leftKeys[1][2].stable) presses++; else releases++;
+      pressed = leftKeys[1][2].stable;
+    }
+  }
+  assert(changes == 2 && presses == 1 && releases == 1 && !pressed);
+}
+
+TEST(test_defer_mode_delays_press_by_debounce_ms) {
+  resetLeftKeys();
+  assert(!updateLeftKey(0, 0, true, 0, 5, 1));
+  assert(!updateLeftKey(0, 0, true, 4, 5, 1));
+  assert(updateLeftKey(0, 0, true, 5, 5, 1));
+  assert(leftKeys[0][0].stable);
+}
+
 TEST(test_release_reported_after_debounce) {
   assert(updateLeftKey(0, 0, true, 0));
   assert(!updateLeftKey(0, 0, false, 10));   // Kontakt offen, Fenster läuft

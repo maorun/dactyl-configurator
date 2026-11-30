@@ -851,6 +851,15 @@
         </div>
 
         <div class="form-group">
+          <label for="debounceModeSelect">Entprell-Algorithmus:</label>
+          <select id="debounceModeSelect" class="form-control">
+            <option value="0">Eager (Druck sofort, Loslassen verzögert)</option>
+            <option value="1">Defer (Druck und Loslassen verzögert)</option>
+          </select>
+          <small class="form-hint">Eager meldet einen Tastendruck sofort. Prellt ein Schalter stark und du erhältst doppelte Zeichen, wähle Defer: Die Taste meldet Druck und Loslassen erst, wenn der Kontakt die Entprellzeit lang stabil war. Das verzögert jeden Tastendruck um die Entprellzeit. Erfordert Firmware-Version 64 oder neuer.</small>
+        </div>
+
+        <div class="form-group">
           <label for="comboTimeoutInput">Combo-Zeitfenster (Millisekunden für gleichzeitiges Drücken):</label>
           <input type="number" id="comboTimeoutInput" class="form-control" value="40" min="10" max="200">
           <small class="form-hint">Innerhalb dieser Zeitspanne müssen beide Tasten gedrückt werden, um als Combo erkannt zu werden.</small>

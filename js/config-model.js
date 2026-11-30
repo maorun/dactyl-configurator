@@ -14,6 +14,7 @@ const DEFAULT_HOLD_TAP_MODE = 0;
 const HOLD_FLAVOR_LABELS = ["Wert der Hälfte", "Sofort bei zweiter Taste", "Permissive Hold", "Tap Preferred"];
 const SETTINGS_RANGES = {
   debounceMs: [1, 50, 5],
+  debounceMode: [0, 1, 0],
   comboTimeoutMs: [10, 200, 40],
   tappingTermMs: [100, 500, 200],
   holdTapMode: [0, 2, 0],
@@ -1546,6 +1547,7 @@ function normalizeConfig(cfg, profile) {
   cfg.settings = {
     deviceName: sanitizeCommandText(s.deviceName, profile.deviceName),
     debounceMs: clampSetting("debounceMs", s.debounceMs ?? 5),
+    debounceMode: clampSetting("debounceMode", s.debounceMode ?? 0),
     comboTimeoutMs: clampSetting("comboTimeoutMs", s.comboTimeoutMs ?? 40),
     tappingTermMs: clampSetting("tappingTermMs", s.tappingTermMs ?? 200),
     holdTapMode: clampSetting("holdTapMode", s.holdTapMode ?? 0),
@@ -2474,7 +2476,7 @@ function settingsFromDeviceInfo(info, base) {
   const out = { ...(base || {}) };
   if (!info || typeof info !== "object") return out;
   const map = {
-    standby_timeout: "standbyTimeoutMinutes", sleep_timeout: "sleepTimeoutMinutes", debounce_ms: "debounceMs",
+    standby_timeout: "standbyTimeoutMinutes", sleep_timeout: "sleepTimeoutMinutes", debounce_ms: "debounceMs", dm: "debounceMode",
     combo_timeout_ms: "comboTimeoutMs", tapping_term_ms: "tappingTermMs", hold_tap_mode: "holdTapMode",
     quick_tap_ms: "quickTapMs", qt: "quickTapMs", leader_timeout_ms: "leaderTimeoutMs", ld: "leaderTimeoutMs", lt: "layerTimeoutMs", require_prior_idle_ms: "requirePriorIdleMs", pi: "requirePriorIdleMs", chordal_hold: "chordalHold", rt: "retroTap", nwl: "numWordLayer", bl: "bootLayer", ot: "oneShotTimeoutMs", aml: "autoMouseLayer", amt: "mouseTimeoutMs", llt: "layerLockTimeoutMinutes",
     as: "autoShift", at: "autoShiftMs"

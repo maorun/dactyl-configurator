@@ -173,7 +173,7 @@ void resetState() {
   tapToggleReset();
   remoteMomentaryLayers = 0;
   oslArmed = remoteOslArmed = oslHeld = oslUsed = oslUsedToSend = remoteOslIgnore = 0;
-  for (int l = 0; l < NUM_LAYERS; l++) { oslTerm[l] = 0; oslPressTime[l] = 0; }
+  for (int l = 0; l < NUM_LAYERS; l++) { oslTerm[l] = 0; oslPressTime[l] = 0; oslTapEndMs[l] = 0; }
   remoteOslIgnoreMs = remoteOslRxMs = 0;
   for (int l = 0; l < NUM_LAYERS; l++) {
     momentaryLayers[l] = false;
@@ -7721,6 +7721,127 @@ TEST(test_osl_tap_arms_layer_for_one_key_press_then_releases) {
   pressKey(2, 1, false);
 }
 
+static void tapOslAt(int r, int c, unsigned long t) {
+  setMillis(t);
+  pressKey(r, c, true);
+  setMillis(t + 30);
+  pressKey(r, c, false);
+}
+
+TEST(test_osl_double_tap_locks_layer_until_next_tap) {
+  resetState();
+  KEYMAP[0][5][0] = ACT_OSL_BASE + 1;
+  KEYMAP[0][2][1] = 'a';
+  KEYMAP[1][2][1] = 'x';
+  tapOslAt(5, 0, 1000);
+  tapOslAt(5, 0, 1100);   // zweiter Tipp innerhalb des Tapping-Terms (200 ms)
+  assert(oslArmed == 0 && toggleLayers[1] && (layerLockedMask & (1 << 1)) && getActiveLayer() == 1);
+  for (int i = 0; i < 3; i++) {
+    setMillis(2000 + 100 * i);
+    pressKey(2, 1, true);
+    assert(pressedAction[2][1] == 'x' && getActiveLayer() == 1);
+    pressKey(2, 1, false);
+  }
+  tapOslAt(5, 0, 3000);   // der nächste Tipp löst die Ebene
+  assert(!toggleLayers[1] && layerLockedMask == 0 && oslArmed == 0 && getActiveLayer() == 0);
+  setMillis(3200);
+  pressKey(2, 1, true);
+  assert(pressedAction[2][1] == 'a');
+  pressKey(2, 1, false);
+}
+
+TEST(test_osl_slow_second_tap_still_disarms_and_does_not_lock) {
+  resetState();
+  KEYMAP[0][5][0] = ACT_OSL_BASE + 1;
+  tapOslAt(5, 0, 1000);
+  assert(oslArmed == (1 << 1));
+  tapOslAt(5, 0, 1500);   // außerhalb des Tapping-Terms: nimmt zurück wie bisher
+  assert(oslArmed == 0 && !toggleLayers[1] && layerLockedMask == 0 && getActiveLayer() == 0);
+}
+
+TEST(test_osl_key_press_between_two_taps_consumes_layer_and_does_not_lock) {
+  resetState();
+  KEYMAP[0][5][0] = ACT_OSL_BASE + 1;
+  KEYMAP[0][2][1] = 'a';
+  KEYMAP[1][2][1] = 'x';
+  tapOslAt(5, 0, 1000);
+  setMillis(1050);
+  pressKey(2, 1, true);
+  assert(pressedAction[2][1] == 'x');
+  pressKey(2, 1, false);
+  assert(oslArmed == 0);
+  tapOslAt(5, 0, 1100);   // der Druck dazwischen hat die Ebene verbraucht: dieser Tipp merkt neu vor
+  assert(oslArmed == (1 << 1) && !toggleLayers[1] && layerLockedMask == 0);
+}
+
+TEST(test_osl_double_tap_window_runs_from_release_to_next_release) {
+  resetState();
+  KEYMAP[0][5][0] = ACT_OSL_BASE + 1;
+  tapOslAt(5, 0, 1000);   // erster Tipp löst bei 1030
+  tapOslAt(5, 0, 1000 + 199);   // zweiter löst bei 1229: 199 ms nach dem ersten, im Term von 200 ms
+  assert(layerLockedMask == (1 << 1) && oslArmed == 0);
+  resetState();
+  KEYMAP[0][5][0] = ACT_OSL_BASE + 1;
+  tapOslAt(5, 0, 1000);
+  tapOslAt(5, 0, 1000 + 200);   // genau 200 ms: außerhalb des Fensters, nimmt zurück
+  assert(layerLockedMask == 0 && oslArmed == 0 && !toggleLayers[1]);
+}
+
+TEST(test_osl_double_tap_window_uses_the_tapping_term_of_the_key) {
+  resetState();
+  KEYMAP[0][5][0] = ACT_OSL_BASE + 1;
+  TAPTERMMAP[0][5][0] = 400;
+  tapOslAt(5, 0, 1000);
+  tapOslAt(5, 0, 1300);   // 300 ms: über dem Term der Hälfte (200), unter dem Term der Taste (400)
+  assert(layerLockedMask == (1 << 1) && toggleLayers[1] && getActiveLayer() == 1);
+}
+
+TEST(test_osl_lock_reaches_the_other_half_through_the_toggle_state) {
+  resetState();
+  KEYMAP[0][5][0] = ACT_OSL_BASE + 1;
+  tapOslAt(5, 0, 1000);
+  tapOslAt(5, 0, 1100);
+  assert(toggleLayerMask() == (1 << 1));   // dieses Feld trägt SPLIT_OP_LAYER_STATE zur anderen Hälfte
+  tapOslAt(5, 0, 2000);
+  assert(toggleLayerMask() == 0);
+}
+
+TEST(test_osl_lock_is_released_by_timeouts_and_clear_state) {
+  resetState();
+  KEYMAP[0][5][0] = ACT_OSL_BASE + 1;
+  layerLockTimeoutMinutes = 1;
+  tapOslAt(5, 0, 1000);
+  tapOslAt(5, 0, 1100);
+  assert(getActiveLayer() == 1);
+  layerLockTimeoutExpire(2000);            // stempelt
+  layerLockTimeoutExpire(2000 + 60000);
+  assert(getActiveLayer() == 0 && layerLockedMask == 0 && toggleLayerMask() == 0);
+  layerLockTimeoutMinutes = 0;
+  tapOslAt(5, 0, 100000);
+  tapOslAt(5, 0, 100100);
+  assert(getActiveLayer() == 1);
+  clearStatePress();
+  assert(getActiveLayer() == 0 && layerLockedMask == 0 && toggleLayerMask() == 0);
+}
+
+TEST(test_osl_0_never_locks) {
+  resetState();
+  KEYMAP[0][5][0] = ACT_OSL_BASE;
+  tapOslAt(5, 0, 1000);
+  tapOslAt(5, 0, 1100);
+  assert(oslArmed == 0 && layerLockedMask == 0 && !toggleLayers[0]);
+}
+
+TEST(test_osl_locked_layer_is_cleared_by_layer_lock_press) {
+  resetState();
+  KEYMAP[0][5][0] = ACT_OSL_BASE + 2;
+  tapOslAt(5, 0, 1000);
+  tapOslAt(5, 0, 1100);
+  assert(getActiveLayer() == 2);
+  applyLayerLock();   // ohne gehaltene MO-Ebene löst Layer lock alle eingerasteten Ebenen
+  assert(getActiveLayer() == 0 && layerLockedMask == 0);
+}
+
 TEST(test_osl_expires_after_timeout_without_key) {
   resetState();
   oneShotTimeoutMs = 1500;
@@ -7793,9 +7914,9 @@ TEST(test_osl_second_tap_disarms_the_layer) {
   KEYMAP[0][5][0] = ACT_OSL_BASE + 2;
   KEYMAP[0][2][1] = 'a';
   KEYMAP[2][2][1] = 'x';
-  tapOsl(5, 0);
+  tapOslAt(5, 0, 1000);
   assert(oslArmed == (1 << 2));
-  tapOsl(5, 0);
+  tapOslAt(5, 0, 1500);   // nach dem Tapping-Term: ein schneller zweiter Tipp rastet ein (OSL_DOUBLE_TAP_LOCK)
   assert(oslArmed == 0 && getActiveLayer() == 0);
   pressKey(2, 1, true);
   assert(pressedAction[2][1] == 'a');

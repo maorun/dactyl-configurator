@@ -10,6 +10,8 @@ Rules for this file:
 - Add one entry for each open item. Do not give an entry a status. Each entry in this file is open.
 - Remove an entry in the pull request that completes it. Describe the finished feature in `FEATURES.md`.
 - Each entry names the code location, the goal and the acceptance test.
+- Each entry has an `Area` line with its tags. Write each tag in lowercase, and use a hyphen inside a tag, for example `tech-debt`. Separate the tags with a comma. Give each entry 2 to 4 tags. Write this line also for each new entry that you add or generate.
+- Use a tag that another entry in this file already uses. Add a new tag only for a subject that no tag covers. The Roadmap panel reads this line and filters the list by tag.
 - Each entry has a `Rank` line with the model, the total score, the four single scores and the effort size. See "Rules for ranking".
 - Put each entry in the priority that matches its total score. Order the entries inside a priority by total score, highest first. For equal scores, put the smaller effort first. Put a dependency above the entry that needs it.
 - Priority 1 is the exception. It holds faults that disturb the daily typing and has no score band.
@@ -26,7 +28,7 @@ Rules for this file:
 ### Cross-half bilateral combos (`bilateralCombos`)
 
 - **Rank:** Feature model. Total 17/40 (typing 5, configuration 3, harmony 4, safety 5). Effort L. Estimate.
-- **Area:** Firmware, App.
+- **Area:** feature, firmware, combos, app.
 - **Code:** `firmware/dactyl_right/DactylSplitHid.h`, `firmware/dactyl_right/DactylLogic.h`, `firmware/dactyl_right/DactylCommon.h`, `js/combos-ui.js`.
 - **Problem:** Combos only execute when all pressed keys reside on the same keyboard half.
 - **Goal:** Allow combos that combine one key from the left half and one key from the right half (`side1`, `side2`). The master collects candidate key presses across the split link within `comboTimeoutMs` before resolving the combo action.
@@ -37,7 +39,7 @@ Rules for this file:
 ### Macro loop and repeat step (`MACRO_STEP_REPEAT`)
 
 - **Rank:** Feature model. Total 15/40 (typing 3, configuration 4, harmony 4, safety 4). Effort S. Estimate.
-- **Area:** Firmware, App.
+- **Area:** feature, firmware, macros, app.
 - **Code:** `firmware/dactyl_right/DactylCommon.h`, `firmware/dactyl_right/DactylLogic.h`, `js/macros-ui.js`, `server.py`.
 - **Problem:** Repeating identical step patterns rapidly exhausts the 32-step limit in NVS macro storage.
 - **Goal:** Add macro step type `MACRO_STEP_REPEAT` (`type: 4, count: 1..10, stepsBack: 1..31`). The engine re-executes the preceding slice of steps without consuming extra storage slots.
@@ -46,7 +48,7 @@ Rules for this file:
 ### One-Shot Layer double-tap latching (`OSL_DOUBLE_TAP_LOCK`)
 
 - **Rank:** Feature model. Total 14/40 (typing 4, configuration 2, harmony 4, safety 4). Effort S. Estimate.
-- **Area:** Firmware, App.
+- **Area:** feature, firmware, app, keymap.
 - **Code:** `firmware/dactyl_right/DactylLogic.h`, `firmware/dactyl_right/DactylOneShot.h`, `firmware/dactyl_right/DactylCommon.h`.
 - **Problem:** Tapping an OSL key primes the layer for exactly one key press. Typing numbers or formulas requires holding the key or switching via a separate toggle.
 - **Goal:** Tapping an OSL key twice within `tappingTermMs` locks the layer permanently until the next tap on that OSL key releases it.
@@ -55,7 +57,7 @@ Rules for this file:
 ### Debounce algorithm selection (`eagerDebounceMode`)
 
 - **Rank:** Feature model. Total 13/40 (typing 3, configuration 4, harmony 3, safety 3). Effort S. Estimate.
-- **Area:** Firmware, App.
+- **Area:** feature, firmware, debounce, app.
 - **Code:** `firmware/dactyl_right/DactylLogic.h`, `firmware/dactyl_left/DactylLeftLogic.h`, `js/settings-ui.js`, `js/config-sync.js`.
 - **Problem:** The keyboard uses eager debouncing (instant press, delayed release). Users with switch chattering experience double-presses.
 - **Goal:** Add a setting `debounceMode` (0 = eager, 1 = symmetric defer). Defer mode delays press detection by `debounceMs` to filter severe switch chatter.
@@ -68,7 +70,7 @@ The entry below is outside the priorities. It needs a hardware change first.
 ### Real LiPo voltage measurement
 
 - **Rank:** Feature model. Total 17/40 (typing 5, configuration 4, harmony 4, safety 4). Effort M. Estimate.
-- **Area:** Firmware, App.
+- **Area:** feature, firmware, battery, app.
 - **Code:** `firmware/dactyl_right/dactyl_right.ino` (`BAT_SENSE`, GPIO 35), `firmware/dactyl_left/dactyl_left.ino` (`BAT_SENSE`, GPIO 35), `firmware/dactyl_right/DactylSplitHid.h`, `js/serial.js` (`updateBatteryUI`, disabled).
 - **Problem:** The app shows no battery level for either half. Without it the keyboard stops without a warning.
 - **Decision needed:** Build an external voltage divider on `BAT_SENSE` on both halves. The code does not start before this hardware change.

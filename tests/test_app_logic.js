@@ -7471,6 +7471,23 @@ test("UI-Restrukturierung: Tausch-, Combo- und Alt-Repeat-Vorschläge liegen im 
   }
 });
 
+test("Combo-Dialog: Hinweis und Schnellauswahl liegen im Combo-Modal und sind anfangs versteckt", () => {
+  const html = read("index.html");
+  const modalStart = html.indexOf('id="comboModal"');
+  assert.ok(modalStart >= 0, "comboModal fehlt");
+  const modalEnd = html.indexOf('<!-- Modal: On-Screen-Keyboard Action-Picker -->', modalStart);
+  const modalContent = html.slice(modalStart, modalEnd);
+  assert.ok(modalContent.includes('id="comboSuggestionHint"'), "comboSuggestionHint fehlt im Combo-Modal");
+  assert.ok(modalContent.includes('id="comboSuggestionQuickActions"'), "comboSuggestionQuickActions fehlt im Combo-Modal");
+  const hintStart = modalContent.indexOf('id="comboSuggestionHint"');
+  const hintTagStart = modalContent.lastIndexOf("<div", hintStart);
+  const hintTagEnd = modalContent.indexOf(">", hintStart);
+  const hintTag = modalContent.slice(hintTagStart, hintTagEnd);
+  assert.ok(/style="display:\s*none;"/.test(hintTag), "comboSuggestionHint muss anfangs versteckt sein");
+  // Die Schnellauswahl liegt vor dem Aktions-Feld, nicht danach: der Nutzer soll sie vor der Wahl sehen
+  assert.ok(modalContent.indexOf('id="comboSuggestionHint"') < modalContent.indexOf('id="comboActionSelect"'));
+});
+
 test("UI-Restrukturierung: Drahtloser Konfig-Modus steht oberhalb der Tabs mit einklappbarer Erklärung", () => {
   const html = read("index.html");
   const configCardPos = html.indexOf('id="configModeGuideCard"');
@@ -9126,6 +9143,35 @@ test("Combo-Vorschläge: Rollen, Ebenen, Filter, Drei-Tasten-Combo, Limit und al
   assert.deepStrictEqual({ ...api.createTypingStats({ "2_1": 3, layers: {} }, R).bigrams }, {});
 });
 
+test("Combo-Dialog: Hinweis auf die Schnellauswahl erscheint nur bei einem Vorschlag aus der Heatmap", () => {
+  const { w, dom } = uiHarness(section("js/editor-events.js", "function buildComboSuggestionQuickActions", "function applyComboPresetFromUI"));
+  const hint = dom.document.getElementById("comboSuggestionHint");
+  vm.runInContext("showComboSuggestionHint(true);", w);
+  assert.strictEqual(hint.style.display, "", "Hinweis muss sichtbar sein, wenn der Dialog aus einem Vorschlag kommt");
+  vm.runInContext("showComboSuggestionHint(false);", w);
+  assert.strictEqual(hint.style.display, "none", "Hinweis muss versteckt sein, wenn kein Vorschlag vorliegt (z. B. '+ Neue Combo hinzufügen')");
+});
+
+test("Combo-Dialog: Schnellauswahl-Buttons setzen nur die Aktion aus den Combo-Vorlagen, nicht das Tastenpaar", async () => {
+  const { w, dom } = uiHarness(section("js/editor-events.js", "function buildComboSuggestionQuickActions", "function applyComboPresetFromUI"));
+  vm.runInContext("buildComboSuggestionQuickActions();", w);
+  const box = dom.document.getElementById("comboSuggestionQuickActions");
+  const actionSelect = dom.document.getElementById("comboActionSelect");
+  const key1Select = dom.document.getElementById("comboKey1Select");
+  key1Select.value = "already,filled";
+  const expectedActions = [...new Set(Object.values(api.COMBO_PRESETS).map(p => p.action))];
+  assert.strictEqual(box.children.length, expectedActions.length, "Je Vorlagen-Aktion genau ein Button, ohne Dopplung");
+  for (let i = 0; i < expectedActions.length; i++) {
+    const expectedLabel = vm.runInContext(`keycodeLabel(${JSON.stringify(expectedActions[i])})`, w);
+    assert.strictEqual(box.children[i].textContent, expectedLabel);
+  }
+  await box.children[0].click();
+  assert.strictEqual(actionSelect.value, expectedActions[0]);
+  assert.strictEqual(key1Select.value, "already,filled", "Ein Klick auf die Schnellauswahl darf das vorausgefüllte Tastenpaar nicht ändern");
+  await box.children[expectedActions.length - 1].click();
+  assert.strictEqual(actionSelect.value, expectedActions[expectedActions.length - 1]);
+});
+
 test("Combo-Vorschläge: Anzeige zeigt Paare und ruft den Combo-Dialog mit dem Paar", async () => {
   const { w, dom } = uiHarness(`${section("js/heatmap.js", "function keyPositionLabel", "function updateFingerLoadUI")}
 ${section("js/heatmap.js", "function updateComboSuggestionsUI", "function onTypingStatsChanged")}
@@ -9136,7 +9182,8 @@ function openComboModal(pair) { openedPair = pair; }`);
     updateComboSuggestionsUI(typingStatsBySide.R);`, w);
   const list = dom.document.getElementById("comboSuggestions");
   assert.strictEqual(list.children.length, 1);
-  assert.ok(/R1C1.*\+.*R1C2.*\(1×\).*Einzeltasten bleiben erhalten/.test(list.children[0].children[0].textContent));
+  assert.ok(/R1C1.*\+.*R1C2.*\(1×\).*Einzeltasten bleiben erhalten.*Aktion wählst du im Dialog/.test(list.children[0].children[0].textContent),
+    list.children[0].children[0].textContent);
   await list.children[0].children[1].click();
   assert.deepStrictEqual(JSON.parse(vm.runInContext("JSON.stringify(openedPair)", w)), { a: { r: 1, c: 1 }, b: { r: 1, c: 2 } });
 });

@@ -2,7 +2,7 @@
 // Makros (1 Taste = Folge aus Tippen, Drücken, Loslassen und Pausen)
 // =============================================================================
 
-const MACRO_STEP_LABELS = { tap: "Tippen", down: "Drücken", up: "Loslassen", pause: "Pause" };
+const MACRO_STEP_LABELS = { tap: "Tippen", down: "Drücken", up: "Loslassen", pause: "Pause", repeat: "Wiederholen" };
 
 // Editor-Zustand: Index des bearbeiteten Makros (-1 = neues Makro) und Arbeitskopie der Schritte
 let macroEditIndex = -1;
@@ -18,6 +18,7 @@ let macroDebugInFlight = false;
 
 function macroStepLabel(step) {
   if (step.type === "pause") return `${MACRO_STEP_LABELS.pause} ${step.ms} ms`;
+  if (step.type === "repeat") return `${MACRO_STEP_LABELS.repeat}: letzte ${step.stepsBack} Schritte, ${step.count}× weiter`;
   return `${MACRO_STEP_LABELS[step.type]} ${keycodeLabel(step.code)}`;
 }
 
@@ -96,13 +97,13 @@ function renderMacroDraftSteps() {
   macroDraftSteps.forEach((step, i) => {
     const li = document.createElement("li");
     li.className = "macro-step";
-    if (macroDebug && i === macroDebug.current) li.className += " macro-step-active";
-    if (macroDebug && i === macroDebug.next) li.className += " macro-step-next";
+    if (macroDebug && i === macroDebug.plan[macroDebug.current]) li.className += " macro-step-active";
+    if (macroDebug && i === macroDebug.plan[macroDebug.next]) li.className += " macro-step-next";
     const text = document.createElement("span");
     text.textContent = `${i + 1}. ${macroStepLabel(step)}`;
     li.appendChild(text);
 
-    if (step.type !== "pause") {
+    if (step.type !== "pause" && step.type !== "repeat") {
       const stepSelect = document.createElement("select");
       stepSelect.className = "form-control macro-step-code";
       stepSelect.style.display = "none";
@@ -161,11 +162,14 @@ function moveMacroStep(i, delta) {
 }
 
 function updateMacroStepInputs() {
-  const isPause = document.getElementById("macroStepType").value === "pause";
-  document.getElementById("macroStepCodeWrap").style.display = isPause ? "none" : "";
+  const type = document.getElementById("macroStepType").value;
+  const isPause = type === "pause";
+  const isRepeat = type === "repeat";
+  document.getElementById("macroStepCodeWrap").style.display = isPause || isRepeat ? "none" : "";
   document.getElementById("macroStepMsWrap").style.display = isPause ? "" : "none";
-  // Eine Suche ohne Treffer sperrt "+ Schritt" nicht für eine Pause
-  if (isPause) clearSelectFilter("macroStepCode");
+  document.getElementById("macroStepRepeatWrap").style.display = isRepeat ? "" : "none";
+  // Eine Suche ohne Treffer sperrt "+ Schritt" nicht für eine Pause oder Wiederholung
+  if (isPause || isRepeat) clearSelectFilter("macroStepCode");
 }
 
 function addMacroStepFromUI() {
@@ -176,9 +180,17 @@ function addMacroStepFromUI() {
   const type = document.getElementById("macroStepType").value;
   const step = type === "pause"
     ? { type, ms: Number(document.getElementById("macroStepMs").value) }
-    : { type, code: document.getElementById("macroStepCode").value };
+    : type === "repeat"
+      ? { type, stepsBack: Number(document.getElementById("macroRepeatBack").value), count: Number(document.getElementById("macroRepeatCount").value) }
+      : { type, code: document.getElementById("macroStepCode").value };
   if (!isValidMacroStep(step)) {
-    showToast(type === "pause" ? `Pause: 1 bis ${MACRO_MAX_PAUSE_MS} ms.` : "Bitte eine normale Taste, einen Modifier oder eine Media-/Systemtaste wählen.");
+    showToast(type === "pause" ? `Pause: 1 bis ${MACRO_MAX_PAUSE_MS} ms.`
+      : type === "repeat" ? `Wiederholen: 1 bis ${MAX_MACRO_STEPS - 1} Schritte zurück, 1 bis ${MACRO_REPEAT_MAX_COUNT} Mal.`
+      : "Bitte eine normale Taste, einen Modifier oder eine Media-/Systemtaste wählen.");
+    return;
+  }
+  if (type === "repeat" && !hasValidMacroRepeats([...macroDraftSteps, step])) {
+    showToast("Wiederholen: der Ausschnitt muss im Makro liegen und darf keinen weiteren Wiederholen-Schritt enthalten.");
     return;
   }
   macroDraftSteps.push(step);
@@ -259,7 +271,7 @@ function updateMacroDebugUI() {
   const btn = document.getElementById("btnMacroDebugStep");
   const stop = document.getElementById("btnMacroDebugStop");
   if (!btn || !stop) return;
-  btn.textContent = macroDebug ? `Nächster Schritt (${macroDebug.next + 1} / ${macroDraftSteps.length})` : "Schrittweise testen";
+  btn.textContent = macroDebug ? `Nächster Schritt (${macroDebug.next + 1} / ${macroDebug.plan.length})` : "Schrittweise testen";
   btn.disabled = !!(macroDebug && macroDebug.busy);
   stop.style.display = macroDebug ? "" : "none";
 }
@@ -279,12 +291,14 @@ async function macroDebugStep() {
   const state = connectionState();
   if (macroDebugInFlight) return;
   if (!macroDebug) {
-    if (!macroDraftSteps.length) { showToast("Ein Makro braucht mindestens einen Schritt."); return; }
+    const plan = macroDebugPlan(macroDraftSteps);
+    if (!plan.length) { showToast("Ein Makro braucht mindestens einen Schritt, der etwas sendet."); return; }
     if (!state.serialUp || state.serialSide !== macroEditSide) {
       showToast("Schrittweise testen braucht eine USB-Verbindung zur Hälfte dieses Makros.");
       return;
     }
-    macroDebug = { next: 0, current: -1, busy: false, side: macroEditSide, signature: macroDebugSignature() };
+    // plan: Entwurfsindizes in Abspielreihenfolge; ein Wiederholen-Schritt rollt seinen Ausschnitt aus. next/current zählen im Plan.
+    macroDebug = { next: 0, current: -1, busy: false, side: macroEditSide, signature: macroDebugSignature(), plan };
   }
   if (macroDebug.busy) return;
   if (!state.serialUp || state.serialSide !== macroDebug.side) {
@@ -297,7 +311,7 @@ async function macroDebugStep() {
   }
   const run = macroDebug;
   const index = run.next;
-  const cmd = macroStepCommand(normalizeMacroStep(macroDraftSteps[index]));
+  const cmd = macroStepCommand(normalizeMacroStep(macroDraftSteps[run.plan[index]]));
   run.busy = true;
   macroDebugInFlight = true;
   updateMacroDebugUI();
@@ -319,7 +333,7 @@ async function macroDebugStep() {
   run.current = index;
   run.next = index + 1;
   // Nach dem letzten Schritt endet der Test: gehaltene Tasten werden losgelassen
-  if (run.next >= macroDraftSteps.length) {
+  if (run.next >= run.plan.length) {
     stopMacroDebug(true, "Schrittweise testen abgeschlossen.");
     return;
   }
@@ -348,7 +362,7 @@ function saveMacroFromUI() {
     return;
   }
   if (!isValidMacro(macro)) {
-    showToast("Das Makro enthält ungültige Schritte.");
+    showToast(macro.steps.every(isValidMacroStep) ? "Wiederholen: der Ausschnitt muss im Makro liegen und darf keinen weiteren Wiederholen-Schritt enthalten." : "Das Makro enthält ungültige Schritte.");
     return;
   }
   const isNew = macroEditIndex < 0;
@@ -497,6 +511,8 @@ function initMacrosUI() {
   });
   codeSel.value = "KEY_A";
   document.getElementById("macroStepMs").max = String(MACRO_MAX_PAUSE_MS);
+  document.getElementById("macroRepeatBack").max = String(MAX_MACRO_STEPS - 1);
+  document.getElementById("macroRepeatCount").max = String(MACRO_REPEAT_MAX_COUNT);
   document.getElementById("macroStepType").addEventListener("change", updateMacroStepInputs);
   document.getElementById("btnAddMacroStep").addEventListener("click", addMacroStepFromUI);
   document.getElementById("macroTextInput").addEventListener("input", updateMacroTextPreview);

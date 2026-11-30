@@ -27,15 +27,6 @@ Rules for this file:
 
 ## Priority 5
 
-### Macro loop and repeat step (`MACRO_STEP_REPEAT`)
-
-- **Rank:** Feature model. Total 15/40 (typing 3, configuration 4, harmony 4, safety 4). Effort S. Estimate.
-- **Area:** feature, firmware, macros, app.
-- **Code:** `firmware/dactyl_right/DactylCommon.h`, `firmware/dactyl_right/DactylLogic.h`, `js/macros-ui.js`, `server.py`.
-- **Problem:** Repeating identical step patterns rapidly exhausts the 32-step limit in NVS macro storage.
-- **Goal:** Add macro step type `MACRO_STEP_REPEAT` (`type: 4, count: 1..10, stepsBack: 1..31`). The engine re-executes the preceding slice of steps without consuming extra storage slots.
-- **Acceptance test:** A firmware test defines a 3-step sequence followed by `REPEAT(count=2, stepsBack=3)` and expects 9 total events sent to the host.
-
 ### Debounce algorithm selection (`eagerDebounceMode`)
 
 - **Rank:** Feature model. Total 13/40 (typing 3, configuration 4, harmony 3, safety 3). Effort S. Estimate.

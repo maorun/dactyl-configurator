@@ -284,8 +284,12 @@ static_assert(sizeof(LeaderSeq) == 6, "LeaderSeq ist das 6-Byte-NVS-Format");
 #define MACRO_STEP_DOWN          2   // Code drücken (bleibt bis UP oder Makro-Ende gedrückt)
 #define MACRO_STEP_UP            3   // Code loslassen
 #define MACRO_STEP_PAUSE         4   // ms warten
+#define MACRO_STEP_REPEAT        5   // die letzten code (= stepsBack) Schritte ms (= count) weitere Male spielen; kein HID-Ereignis
+#define MACRO_REPEAT_MAX_COUNT   10
+#define MACRO_REPEAT_MAX_BACK    (MAX_MACRO_STEPS - 1)
 
 // Makro-Schritt (exakt 4 Bytes, NVS-Format): Code 0x01..0xFF für TAP/DOWN/UP, ms 1..MACRO_MAX_PAUSE_MS für PAUSE.
+// REPEAT: code = stepsBack 1..MACRO_REPEAT_MAX_BACK, ms = count 1..MACRO_REPEAT_MAX_COUNT.
 // Eine Consumer-Aktion (ACT_MEDIA_FIRST..ACT_MEDIA_LAST) steht bei TAP/DOWN/UP mit code 0 und der Aktion in ms.
 struct MacroStep {
   uint8_t type;

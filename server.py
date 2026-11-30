@@ -390,7 +390,8 @@ MAX_MACROS = 16
 MAX_MACRO_STEPS = 32
 MACRO_MAX_PAUSE_MS = 5000
 # Schritt-Typen identisch zu MACRO_STEP_* in DactylCommon.h
-MACRO_STEP_TYPES = {"tap": 1, "down": 2, "up": 3, "pause": 4}
+MACRO_STEP_TYPES = {"tap": 1, "down": 2, "up": 3, "pause": 4, "repeat": 5}
+MACRO_REPEAT_MAX_COUNT = 10
 MAX_BODY_BYTES = 2 * 1024 * 1024
 COMPILE_TIMEOUT_S = 300
 UPLOAD_TIMEOUT_S = 180
@@ -1011,15 +1012,25 @@ def generate_key_pairs_cpp(pairs):
     ]
     return "\n".join(lines)
 
-def macro_step_cpp(step, label):
+def macro_step_cpp(step, label, steps=None, pos=0):
     """Ein Makro-Schritt: tap/down/up mit Tastatur-Code 1..255 oder einer Consumer-Taste (code 0, Aktion in ms),
-    pause mit ms 1..MACRO_MAX_PAUSE_MS."""
+    pause mit ms 1..MACRO_MAX_PAUSE_MS, repeat mit stepsBack 1..MAX_MACRO_STEPS-1 und count 1..MACRO_REPEAT_MAX_COUNT.
+    repeat spielt die letzten stepsBack Schritte count weitere Male: der Ausschnitt liegt im Makro (stepsBack <= pos)
+    und enthält keinen weiteren repeat (keine Schachtelung)."""
     if not isinstance(step, dict) or step.get("type") not in MACRO_STEP_TYPES:
-        raise ValueError(f"{label}: Typ tap, down, up oder pause erwartet.")
+        raise ValueError(f"{label}: Typ tap, down, up, pause oder repeat erwartet.")
     step_type = step["type"]
     if step_type == "pause":
         ms = validate_int(step.get("ms"), 1, MACRO_MAX_PAUSE_MS, f"{label} ms")
         return f"{{ {MACRO_STEP_TYPES[step_type]}, 0, {ms} }}"
+    if step_type == "repeat":
+        count = validate_int(step.get("count"), 1, MACRO_REPEAT_MAX_COUNT, f"{label} count")
+        back = validate_int(step.get("stepsBack"), 1, MAX_MACRO_STEPS - 1, f"{label} stepsBack")
+        if back > pos:
+            raise ValueError(f"{label}: stepsBack {back} reicht über den Anfang des Makros hinaus.")
+        if any(isinstance(prev, dict) and prev.get("type") == "repeat" for prev in (steps or [])[pos - back:pos]):
+            raise ValueError(f"{label}: Der wiederholte Ausschnitt darf keinen repeat-Schritt enthalten.")
+        return f"{{ {MACRO_STEP_TYPES[step_type]}, {back}, {count} }}"
     code = step.get("code")
     if isinstance(code, str) and code in MACRO_CONSUMER_CPP:
         return f"{{ {MACRO_STEP_TYPES[step_type]}, 0, {MACRO_CONSUMER_CPP[code]} }}"
@@ -1045,7 +1056,7 @@ def generate_macros_cpp(macros):
             raise ValueError(f"Makro {m_idx}: 'repeat' muss true oder false sein.")
         repeats.append("true" if macro.get("repeat") else "false")
         lengths.append(str(len(steps)))
-        cells = [macro_step_cpp(st, f"Makro {m_idx} Schritt {s_idx}") for s_idx, st in enumerate(steps)]
+        cells = [macro_step_cpp(st, f"Makro {m_idx} Schritt {s_idx}", steps, s_idx) for s_idx, st in enumerate(steps)]
         rows.append("  { " + (", ".join(cells) if cells else "{ 0, 0, 0 }") + " }")
     lines = [
         "// [[[START_MACROS]]]",

@@ -1202,6 +1202,61 @@ class TestServerAndCodegen(unittest.TestCase):
         with self.assertRaises(ValueError):
             server.validate_config({"layers": [[]], "macros": [{"steps": [{"type": "pause", "ms": 0}]}]})
 
+    def test_macro_repeat_step_codegen_and_validation(self):
+        tap = lambda c: {"type": "tap", "code": c}
+        cpp = server.generate_macros_cpp([{"name": "R", "steps": [
+            tap("KEY_A"), tap("KEY_B"), tap("KEY_C"), {"type": "repeat", "stepsBack": 3, "count": 2}]}])
+        # stepsBack steht im Feld code, count im Feld ms (wie MacroStep in DactylCommon.h)
+        self.assertIn("{ { 1, 'a', 0 }, { 1, 'b', 0 }, { 1, 'c', 0 }, { 5, 3, 2 } }", cpp)
+        self.assertIn("uint8_t macroLengths[MAX_MACROS] = { 4 };", cpp)
+        # Grenzen: stepsBack 1..31, count 1..10
+        server.generate_macros_cpp([{"steps": [tap("KEY_A")] * 31 + [{"type": "repeat", "stepsBack": 31, "count": 10}]}])
+        bad = [
+            {"type": "repeat", "stepsBack": 0, "count": 1}, {"type": "repeat", "stepsBack": 32, "count": 1},
+            {"type": "repeat", "stepsBack": 1, "count": 0}, {"type": "repeat", "stepsBack": 1, "count": 11},
+            {"type": "repeat", "stepsBack": "1", "count": 1}, {"type": "repeat", "stepsBack": True, "count": 1},
+            {"type": "repeat", "stepsBack": 1}, {"type": "repeat", "count": 1},
+            # reicht über den Anfang hinaus
+            {"type": "repeat", "stepsBack": 2, "count": 1},
+        ]
+        for step in bad:
+            with self.assertRaises(ValueError, msg=repr(step)):
+                server.generate_macros_cpp([{"steps": [tap("KEY_A"), step]}])
+        # Am Anfang des Makros gibt es nichts zu wiederholen
+        with self.assertRaises(ValueError):
+            server.generate_macros_cpp([{"steps": [{"type": "repeat", "stepsBack": 1, "count": 1}]}])
+        # Keine Schachtelung: der Ausschnitt darf keinen repeat enthalten
+        one = {"type": "repeat", "stepsBack": 1, "count": 2}
+        server.generate_macros_cpp([{"steps": [tap("KEY_A"), tap("KEY_B"), one, tap("KEY_C"), one]}])
+        for nested in ([tap("KEY_A"), one, dict(one)], [tap("KEY_A"), tap("KEY_B"), one, {"type": "repeat", "stepsBack": 3, "count": 1}]):
+            with self.assertRaises(ValueError, msg=repr(nested)):
+                server.generate_macros_cpp([{"steps": nested}])
+        with self.assertRaises(ValueError):
+            server.validate_config({"layers": [[]], "macros": [{"steps": [{"type": "repeat", "stepsBack": 1, "count": 1}]}]})
+
+    def test_macro_repeat_shared_slice_cases(self):
+        import json
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "macro_repeat_cases.json")
+        with open(path, encoding="utf-8") as f:
+            cases = json.load(f)
+        self.assertGreaterEqual(len(cases), 11)
+        for case in cases:
+            steps = []
+            for tok in case["steps"]:
+                if tok == "t":
+                    steps.append({"type": "tap", "code": "KEY_A"})
+                elif tok == "p":
+                    steps.append({"type": "pause", "ms": 10})
+                else:
+                    _, back, count = tok.split(":")
+                    steps.append({"type": "repeat", "stepsBack": int(back), "count": int(count)})
+            try:
+                server.generate_macros_cpp([{"steps": steps}])
+                valid = True
+            except ValueError:
+                valid = False
+            self.assertEqual(valid, case["valid"], case["id"])
+
     def test_macro_action_code_and_combo_rejection(self):
         self.assertEqual(server.code_to_cpp("MACRO_0"), "(ACT_MACRO_BASE + 0)")
         self.assertEqual(server.code_to_cpp("MACRO_15"), "(ACT_MACRO_BASE + 15)")

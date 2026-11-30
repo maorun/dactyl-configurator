@@ -1,0 +1,13 @@
+[
+{"id":"basic","steps":["t","t","t","r:3:2"],"valid":true},
+{"id":"first_step","steps":["r:1:1"],"valid":false},
+{"id":"too_far_back","steps":["t","r:2:1"],"valid":false},
+{"id":"nested_adjacent","steps":["t","r:1:1","r:1:1"],"valid":false},
+{"id":"nested_wide","steps":["t","r:1:1","r:2:1"],"valid":false},
+{"id":"second_repeat_after_gap","steps":["t","t","r:1:2","t","r:1:1"],"valid":true},
+{"id":"pause_in_slice","steps":["t","p","r:2:1"],"valid":true},
+{"id":"count_zero","steps":["t","r:1:0"],"valid":false},
+{"id":"count_eleven","steps":["t","r:1:11"],"valid":false},
+{"id":"back_zero","steps":["t","r:0:1"],"valid":false},
+{"id":"max_back_and_count","steps":["t","t","t","t","t","t","t","t","t","t","t","t","t","t","t","t","t","t","t","t","t","t","t","t","t","t","t","t","t","t","t","r:31:10"],"valid":true}
+]

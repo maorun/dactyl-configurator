@@ -875,6 +875,10 @@ function revertResolvedPairs(pairs, layers, firstIdx, count, sequences) {
 function isValidMacroStep(step) {
   if (!step || typeof step !== "object" || !Object.prototype.hasOwnProperty.call(MACRO_STEP_TYPES, step.type)) return false;
   if (step.type === "pause") return Number.isInteger(step.ms) && step.ms >= 1 && step.ms <= MACRO_MAX_PAUSE_MS;
+  if (step.type === "repeat") {
+    return Number.isInteger(step.count) && step.count >= 1 && step.count <= MACRO_REPEAT_MAX_COUNT &&
+      Number.isInteger(step.stepsBack) && step.stepsBack >= 1 && step.stepsBack <= MAX_MACRO_STEPS - 1;
+  }
   return isStandardKeyOrModifier(step.code) || isMacroConsumerCode(step.code);
 }
 
@@ -887,12 +891,15 @@ function isMacroConsumerCode(code) {
 // Firmware-Triple [typ, code, ms] eines tap/down/up-Schritts: eine Consumer-Taste steht als code 0 mit der Aktion in ms
 function macroStepTuple(step) {
   if (step.type === "pause") return [MACRO_STEP_TYPES.pause, 0, step.ms];
+  if (step.type === "repeat") return [MACRO_STEP_TYPES.repeat, step.stepsBack, step.count];
   const n = actionCodeToNumeric(step.code);
   return isConsumerActionNumber(n) ? [MACRO_STEP_TYPES[step.type], 0, n] : [MACRO_STEP_TYPES[step.type], n, 0];
 }
 
 // USB-Befehl für einen einzelnen Schritt (schrittweiser Test im Makro-Editor): DEBUG_MACRO_STEP <typ> <code> <ms>
 function macroStepCommand(step) {
+  // REPEAT sendet nichts: der Test spielt seinen Ausschnitt Schritt für Schritt aus (macroDebugPlan)
+  if (step.type === "repeat") throw new Error("DEBUG_MACRO_STEP führt keinen repeat-Schritt aus.");
   return `DEBUG_MACRO_STEP ${macroStepTuple(step).join(" ")}`;
 }
 
@@ -903,7 +910,30 @@ function macroTupleActionNumber(st) {
 
 function isValidMacro(macro) {
   return !!macro && typeof macro === "object" && Array.isArray(macro.steps) &&
-    macro.steps.length <= MAX_MACRO_STEPS && macro.steps.every(isValidMacroStep);
+    macro.steps.length <= MAX_MACRO_STEPS && macro.steps.every(isValidMacroStep) && hasValidMacroRepeats(macro.steps);
+}
+
+// Ein repeat-Schritt wiederholt höchstens die Schritte vor ihm (stepsBack <= Position) und keinen weiteren repeat
+// (keine Schachtelung), wie isValidMacroRepeatSlice in der Firmware. Setzt gültige Einzelschritte voraus.
+function isValidMacroRepeatSlice(steps, pos, stepsBack) {
+  return stepsBack >= 1 && stepsBack <= pos && !steps.slice(pos - stepsBack, pos).some(prev => prev.type === "repeat");
+}
+
+function hasValidMacroRepeats(steps) {
+  return steps.every((st, pos) => st.type !== "repeat" || isValidMacroRepeatSlice(steps, pos, st.stepsBack));
+}
+
+// Abspielfolge des schrittweisen Tests: die Indizes der Entwurfsschritte, die etwas senden, mit ausgerollten repeat-Schritten.
+// Ein repeat sendet selbst nichts; sein Ausschnitt kommt count weitere Male. Ein ungültiger Ausschnitt wird übersprungen wie in der Firmware.
+function macroDebugPlan(steps) {
+  const plan = [];
+  steps.forEach((st, pos) => {
+    if (st.type !== "repeat") { plan.push(pos); return; }
+    if (!isValidMacroRepeatSlice(steps, pos, st.stepsBack)) return;
+    const slice = plan.filter(i => i >= pos - st.stepsBack && i < pos);
+    for (let n = 0; n < st.count; n++) plan.push(...slice);
+  });
+  return plan;
 }
 
 // Text als Makro: Zeichen -> Schritte für das macOS-Layout "U.S." (reine Funktion, ohne DOM).
@@ -972,7 +1002,9 @@ function textToMacroSteps(text, maxSteps = MAX_MACRO_STEPS) {
 
 // Schritt in die gespeicherte Form bringen (nur die Felder seines Typs)
 function normalizeMacroStep(step) {
-  return step.type === "pause" ? { type: "pause", ms: step.ms } : { type: step.type, code: step.code };
+  if (step.type === "pause") return { type: "pause", ms: step.ms };
+  if (step.type === "repeat") return { type: "repeat", count: step.count, stepsBack: step.stepsBack };
+  return { type: step.type, code: step.code };
 }
 
 // Exportdatei eines einzelnen Makros: Name, Wiederholen-Flag und Schritte (ohne Slot, ohne Verweise von Tasten)
@@ -1000,8 +1032,8 @@ function parseMacroImport(jsonStr, existingMacros) {
   }
   if (!Array.isArray(data.steps) || !data.steps.length) return { ok: false, error: "Das Makro braucht mindestens einen Schritt." };
   if (data.steps.length > MAX_MACRO_STEPS) return { ok: false, error: `Ein Makro hat maximal ${MAX_MACRO_STEPS} Schritte (Datei: ${data.steps.length}).` };
-  if (!data.steps.every(isValidMacroStep)) {
-    return { ok: false, error: `Das Makro enthält ungültige Schritte (tap/down/up mit normaler Taste, pause 1..${MACRO_MAX_PAUSE_MS} ms).` };
+  if (!data.steps.every(isValidMacroStep) || !hasValidMacroRepeats(data.steps)) {
+    return { ok: false, error: `Das Makro enthält ungültige Schritte (tap/down/up mit normaler Taste, pause 1..${MACRO_MAX_PAUSE_MS} ms, repeat mit stepsBack 1..${MAX_MACRO_STEPS - 1} und count 1..${MACRO_REPEAT_MAX_COUNT} über vorhandene Schritte ohne Schachtelung).` };
   }
   const index = macroSaveIndex(existingMacros, -1);
   if (index === null) return { ok: false, error: `Alle ${MAX_MACROS} Makro-Plätze sind belegt.` };
@@ -1221,7 +1253,7 @@ function validateConfigShape(cfg, profile) {
     }
     cfg.macros.forEach((m, i) => {
       if (!isValidMacro(m)) {
-        throw new Error(`Makro ${i} ist ungültig (max. ${MAX_MACRO_STEPS} Schritte; tap/down/up mit normaler Taste, pause 1..${MACRO_MAX_PAUSE_MS} ms).`);
+        throw new Error(`Makro ${i} ist ungültig (max. ${MAX_MACRO_STEPS} Schritte; tap/down/up mit normaler Taste, pause 1..${MACRO_MAX_PAUSE_MS} ms, repeat nur über vorhandene Schritte ohne Schachtelung).`);
       }
     });
   }
@@ -2157,11 +2189,14 @@ function captureListLine(snapshot, line) {
     if (prefix === "MACRO_DATA:") {
       const count = snapshot.counts.macros;
       if (count === null || !isValidIndex(data.i, count) || !Number.isInteger(data.n) || data.n < 0 || data.n > MAX_MACRO_STEPS ||
-          !Array.isArray(data.s) || !data.s.every(e => nums(e, 3, t => t[0] >= 1 && t[0] <= 4)) ||
+          !Array.isArray(data.s) || !data.s.every(e => nums(e, 3, t => t[0] >= 1 && t[0] <= 5 && (t[0] !== MACRO_STEP_TYPES.repeat || (t[1] >= 1 && t[1] <= MAX_MACRO_STEPS - 1 && t[2] >= 1 && t[2] <= MACRO_REPEAT_MAX_COUNT)))) ||
           (data.r !== undefined && data.r !== 1)) return fail();
       if (snapshot.macroLens[data.i] === undefined) { snapshot.macroLens[data.i] = data.n; snapshot.macros[data.i] = []; snapshot.macroRep[data.i] = data.r === 1; }
       const steps = snapshot.macros[data.i];
       if (snapshot.macroLens[data.i] !== data.n || data.o !== steps.length || steps.length + data.s.length > data.n) return fail();
+      // Ein repeat-Schritt mit ungültigem Ausschnitt (hinter den Anfang oder mit Schachtelung) bricht die Liste wie ein ungültiger Wert
+      const merged = [...steps, ...data.s].map(t => t[0] === MACRO_STEP_TYPES.repeat ? { type: "repeat", stepsBack: t[1] } : { type: "other" });
+      if (!merged.every((st, pos) => st.type !== "repeat" || isValidMacroRepeatSlice(merged, pos, st.stepsBack))) return fail();
       steps.push(...data.s);
       return true;
     }
@@ -2273,7 +2308,7 @@ function localMacroSteps(cfg) {
   return (cfg.macros || []).slice(0, MAX_MACROS).map(m => m.steps.map(macroStepTuple));
 }
 
-const MACRO_STEP_NAMES = { 1: "Tippen", 2: "Drücken", 3: "Loslassen", 4: "Pause" };
+const MACRO_STEP_NAMES = { 1: "Tippen", 2: "Drücken", 3: "Loslassen", 4: "Pause", 5: "Wiederholen" };
 
 function describeComboTuple(t) {
   const behavior = ["", " (Modifier halten)", " (Ebene umschalten)"][t[4]] || "";
@@ -2306,7 +2341,7 @@ function describeLeaderTuple(t) {
 function describeMacroSteps(steps) {
   if (!steps) return "—";
   if (steps.length === 0) return "leer";
-  return steps.map(st => st[0] === 4 ? `Pause ${st[2]} ms` : `${MACRO_STEP_NAMES[st[0]] || "?"} ${findDefinitionByCode(st[1]).label}`).join(", ");
+  return steps.map(st => st[0] === 4 ? `Pause ${st[2]} ms` : st[0] === 5 ? `Wiederholen ${st[2]}× die letzten ${st[1]}` : `${MACRO_STEP_NAMES[st[0]] || "?"} ${findDefinitionByCode(st[1]).label}`).join(", ");
 }
 
 // Speichert eine Matrix aus GET_CONFIG als Zahlencodes. Gibt true zurück, wenn übernommen.
@@ -2540,7 +2575,10 @@ function buildConfigFromSnapshot(snapshot, baseCfg, profile) {
       name: `Makro ${i}`,
       ...(snapshot.macroRep[i] === true ? { repeat: true } : {}),
       steps: snapshot.macros[i].map(st => st[0] === MACRO_STEP_TYPES.pause
-        ? { type: "pause", ms: st[2] } : { type: stepNames[st[0]], code: tapOf(macroTupleActionNumber(st)) })
+        ? { type: "pause", ms: st[2] }
+        : st[0] === MACRO_STEP_TYPES.repeat
+          ? { type: "repeat", count: st[2], stepsBack: st[1] }
+          : { type: stepNames[st[0]], code: tapOf(macroTupleActionNumber(st)) })
     })),
     settings: settingsFromDeviceInfo(snapshot.info, baseCfg && baseCfg.settings)
   };
@@ -2686,7 +2724,7 @@ function lintActionSends(cfg, action, key) {
   const macroIdx = macroIndexFromCode(action);
   if (macroIdx >= 0) {
     const macro = Array.isArray(cfg.macros) ? cfg.macros[macroIdx] : null;
-    return !!macro && Array.isArray(macro.steps) && macro.steps.some(st => st && st.type !== "pause" && lintSameKey(st.code, key));
+    return !!macro && Array.isArray(macro.steps) && macro.steps.some(st => st && st.type !== "pause" && st.type !== "repeat" && lintSameKey(st.code, key));
   }
   return false;
 }
@@ -2817,7 +2855,7 @@ function findActionUsages(config, code, side = null) {
   });
   (Array.isArray(config.macros) ? config.macros : []).forEach((m, macro) => {
     (m && Array.isArray(m.steps) ? m.steps : []).forEach((st, step) => {
-      if (st && st.type !== "pause" && st.code === code) hits.push({ kind: "macro", side, macro, step, type: st.type });
+      if (st && st.type !== "pause" && st.type !== "repeat" && st.code === code) hits.push({ kind: "macro", side, macro, step, type: st.type });
     });
   });
   return hits;

@@ -195,7 +195,7 @@ Keys in the matrix use `uint16_t` action codes:
 | `0x118` | Layer +1 Up (`LAYER_UP`) | `ACT_LAYER_UP` (`0x118`) steps +1 to next layer (wrapping `7 -> 0`) |
 | `0x119` | Layer -1 Down (`LAYER_DOWN`) | `ACT_LAYER_DOWN` (`0x119`) steps -1 to previous layer (wrapping `0 -> 7`) |
 | `0x16A` | Layer Lock (`LAYER_LOCK`) | Locks the highest held `MO_n` layer as a toggle layer; a second press, or a press without a held `MO_n`, releases it; see `FEATURES.md`, section "Layer lock" |
-| `0x180` .. `0x187` | One-Shot Layer (`OSL_0`..`OSL_7`) | A tap arms the layer for the next key press of either half; a second tap disarms it; a hold acts like `MO_n`; see `FEATURES.md`, section "One-shot layer" |
+| `0x180` .. `0x187` | One-Shot Layer (`OSL_0`..`OSL_7`) | A tap arms the layer for the next key press of either half; a second tap disarms it, a second tap within the tapping term locks the layer until the next tap; a hold acts like `MO_n`; see `FEATURES.md`, section "One-shot layer" |
 | `0x120` .. `0x126` | Media Keys | Play/Pause (0x120), Mute (0x121), Vol+ (0x122), Vol- (0x123), Next (0x124), Prev (0x125), Stop (0x126) |
 | `0x128` .. `0x12B` | macOS System Keys | Brightness Up (0x128), Brightness Down (0x129), Mission Control (0x12A), Launchpad (0x12B) via the 24-bit Consumer report; see `FEATURES.md`, section "Consumer report and macOS system keys" |
 | `0x127` | Apple Mac Globe / Fn Key | Emits HID Consumer Usage `0x029D` (*AC Next Keyboard Layout Select* / Globe 🌐) |

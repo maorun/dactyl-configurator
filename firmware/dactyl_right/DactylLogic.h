@@ -208,6 +208,7 @@ uint8_t oslUsedToSend = 0;
 uint8_t remoteOslIgnore = 0;
 unsigned long remoteOslIgnoreMs = 0;
 unsigned long oslPressTime[NUM_LAYERS] = {};
+unsigned long oslTapEndMs[NUM_LAYERS] = {};   // Loslassen des Tipps, der die Ebene vormerkte (Fenster für den Doppel-Tipp)
 uint16_t oslTerm[NUM_LAYERS] = {};
 unsigned long remoteOslRxMs = 0;
 uint8_t oslSeenArmed = 0;     // oslArmed beim letzten oslExpireLocal(): ein anderer Wert startet die Frist neu
@@ -846,7 +847,20 @@ void oslRelease(uint16_t action) {
     oslAnnounce(before);
     return;
   }
-  oslArmed ^= bit;
+  unsigned long now = millis();
+  // OSL_DOUBLE_TAP_LOCK: ein zweiter Tipp innerhalb des Tapping-Terms nach dem ersten rastet die Ebene ein (TG-Ebene wie
+  // LAYER_LOCK); ein weiterer Tipp auf die Taste löst sie. OSL_0 rastet nicht ein (Ebene 0 ist immer die Basis).
+  if (n > 0 && (layerLockedMask & bit) && toggleLayers[n]) {
+    toggleLayers[n] = false;
+    layerLockedMask &= (uint8_t)~bit;
+  } else if (n > 0 && (oslArmed & bit) && (unsigned long)(now - oslTapEndMs[n]) < oslTerm[n]) {
+    oslArmed &= (uint8_t)~bit;
+    toggleLayers[n] = true;
+    layerLockedMask |= bit;
+  } else {
+    oslArmed ^= bit;
+    oslTapEndMs[n] = now;
+  }
   oslAnnounce(before);
 }
 

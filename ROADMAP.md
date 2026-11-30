@@ -36,15 +36,6 @@ Rules for this file:
 - **Goal:** Add macro step type `MACRO_STEP_REPEAT` (`type: 4, count: 1..10, stepsBack: 1..31`). The engine re-executes the preceding slice of steps without consuming extra storage slots.
 - **Acceptance test:** A firmware test defines a 3-step sequence followed by `REPEAT(count=2, stepsBack=3)` and expects 9 total events sent to the host.
 
-### One-Shot Layer double-tap latching (`OSL_DOUBLE_TAP_LOCK`)
-
-- **Rank:** Feature model. Total 14/40 (typing 4, configuration 2, harmony 4, safety 4). Effort S. Estimate.
-- **Area:** feature, firmware, app, keymap.
-- **Code:** `firmware/dactyl_right/DactylLogic.h`, `firmware/dactyl_right/DactylOneShot.h`, `firmware/dactyl_right/DactylCommon.h`.
-- **Problem:** Tapping an OSL key primes the layer for exactly one key press. Typing numbers or formulas requires holding the key or switching via a separate toggle.
-- **Goal:** Tapping an OSL key twice within `tappingTermMs` locks the layer permanently until the next tap on that OSL key releases it.
-- **Acceptance test:** A firmware test double-taps `OSL_1`, types three keys from layer 1, and verifies that all three keys resolve to layer 1 until a fourth tap releases the layer.
-
 ### Debounce algorithm selection (`eagerDebounceMode`)
 
 - **Rank:** Feature model. Total 13/40 (typing 3, configuration 4, harmony 3, safety 3). Effort S. Estimate.

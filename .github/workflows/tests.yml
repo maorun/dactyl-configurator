@@ -47,7 +47,6 @@ jobs:
 
   firmware-compile:
     name: Arduino CLI Firmware Compile Check
-    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
@@ -56,9 +55,16 @@ jobs:
       - name: Install Arduino CLI
         uses: arduino/setup-arduino-cli@v2
 
+      # Der ESP32-Core ist groß; der Cache-Schlüssel enthält die Core-Version
+      - name: Cache ESP32 Core
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.arduino15
+          key: ${{ runner.os }}-arduino15-esp32-3.3.12
+
       - name: Install ESP32 Core
         run: |
-          arduino-cli config init
+          arduino-cli config init --overwrite
           arduino-cli config set board_manager.additional_urls https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json
           arduino-cli core update-index
           arduino-cli core install esp32:esp32@3.3.12
@@ -69,12 +75,20 @@ jobs:
           bash scripts/generate-split-key.sh
 
       # Keine externe BleKeyboard-Bibliothek: Keycodes & HID-Report-Typen liegen in DactylKeycodes.h
+      # min_spiffs: BLE + ESP-NOW-Empfang passt nicht in die Standard-App-Partition.
+      # Die Ausgabe bleibt in Dateien: scripts/check-firmware-size.py liest die Programmgröße daraus.
       - name: Compile Dactyl Firmware
+        shell: bash
         run: |
-          # min_spiffs: BLE + ESP-NOW-Empfang passt nicht in die Standard-App-Partition
-          arduino-cli compile --fqbn esp32:esp32:lolin32-lite:PartitionScheme=min_spiffs firmware/dactyl_right
+          arduino-cli compile --fqbn esp32:esp32:lolin32-lite:PartitionScheme=min_spiffs firmware/dactyl_right 2>&1 | tee "$RUNNER_TEMP/compile-right.txt"
 
+      # Linke Hälfte bindet DactylLogic.h & Co. aus ../dactyl_right ein (BLE-Config + ESP-NOW -> min_spiffs)
       - name: Compile Dactyl Left Firmware
+        shell: bash
         run: |
-          # Linke Hälfte bindet DactylLogic.h & Co. aus ../dactyl_right ein (BLE-Config + ESP-NOW -> min_spiffs)
-          arduino-cli compile --fqbn esp32:esp32:lolin32-lite:PartitionScheme=min_spiffs firmware/dactyl_left
+          arduino-cli compile --fqbn esp32:esp32:lolin32-lite:PartitionScheme=min_spiffs firmware/dactyl_left 2>&1 | tee "$RUNNER_TEMP/compile-left.txt"
+
+      # Weniger als 64 KB freier App-Platz in einer Hälfte stoppt den Job
+      - name: Check Free App Space
+        run: |
+          python3 scripts/check-firmware-size.py "right=$RUNNER_TEMP/compile-right.txt" "left=$RUNNER_TEMP/compile-left.txt"

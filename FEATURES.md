@@ -1115,3 +1115,12 @@ Rules for this file:
 - It sets `selectEl.value`, clears filter block flags, and dispatches the `change` event.
 - Existing event handlers process the change immediately.
 - The picker also supports dynamic macro step selects (`.macro-step-code`) in `js/macros-ui.js`.
+
+### Firmware compile and size check in CI (`firmware-compile`, `scripts/check-firmware-size.py`)
+
+- The job `firmware-compile` in `.github/workflows/tests.yml` runs on each push and each pull request. It compiles both sketches with `PartitionScheme=min_spiffs` and `esp32:esp32@3.3.12`. A compile error, for example in `DactylLogic.h`, fails the job.
+- The job caches `~/.arduino15` (key `${{ runner.os }}-arduino15-esp32-3.3.12`). Change the key when you change the core version. The `actions/cache` step pins a full commit SHA.
+- `tee` stores the compile output of each half. `scripts/check-firmware-size.py right=<file> left=<file>` reads the line "Sketch uses N bytes ... Maximum is M bytes." Exit code 1: a half has less than 64 KB (`--min-free`, default 65536 bytes) free app space, or the output has no size line. Exit code 2: wrong usage.
+- The script prints a table (used, maximum, free per half) and appends it to `GITHUB_STEP_SUMMARY`.
+- Local use: `arduino-cli compile ... > out.txt` for each half, then run the script on the files. Run `bash scripts/generate-split-key.sh --if-missing` before the compile.
+- Tests: `FirmwareSizeCheckTests` in `tests/test_server.py`.

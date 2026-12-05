@@ -73,7 +73,8 @@ function startServer(callback) {
   const serverScript = path.join(SERVER_DIR, 'server.py');
   serverProcess = spawn('python3', [serverScript], {
     cwd: SERVER_DIR,
-    env: { ...process.env, DACTYL_DATA_DIR: DATA_DIR },
+    // DACTYL_PORT gehört nur den Tests: die App erwartet den Server immer auf PORT (8088)
+    env: (({ DACTYL_PORT, ...rest }) => ({ ...rest, DACTYL_DATA_DIR: DATA_DIR }))(process.env),
     detached: false,
     stdio: 'ignore'
   });

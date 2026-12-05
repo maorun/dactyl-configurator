@@ -38,7 +38,18 @@ for _p in EXTRA_PATHS:
         _current_paths.insert(0, _p)
 os.environ["PATH"] = os.pathsep.join(_current_paths)
 
-PORT = 8088
+# DACTYL_PORT erlaubt dem UI-Smoke-Test (tests/test_ui_smoke.py) einen freien Port; die App nutzt immer 8088.
+def parse_port(value):
+    """Port aus DACTYL_PORT: leer = 8088, sonst ganze Zahl 1..65535. Ein anderer Wert beendet den Start mit einer Meldung."""
+    if not value:
+        return 8088
+    text = str(value).strip()
+    if not re.fullmatch(r"[0-9]{1,5}", text) or not 1 <= int(text) <= 65535:
+        raise SystemExit(f"DACTYL_PORT muss eine Zahl von 1 bis 65535 sein (gelesen: {value!r}).")
+    return int(text)
+
+
+PORT = parse_port(os.environ.get("DACTYL_PORT"))
 DIRECTORY = os.path.dirname(os.path.abspath(__file__))
 # Schreibbarer Laufzeitzustand. Die Desktop-App setzt DACTYL_DATA_DIR, weil ihr Paket signiert und schreibgeschützt
 # ist; ohne die Variable (python3 server.py im Repository) liegt alles neben server.py.
@@ -396,8 +407,8 @@ MAX_BODY_BYTES = 2 * 1024 * 1024
 COMPILE_TIMEOUT_S = 300
 UPLOAD_TIMEOUT_S = 180
 REQUEST_SOCKET_TIMEOUT_S = 10
-ALLOWED_HOSTS = {"localhost:8088", "127.0.0.1:8088"}
-ALLOWED_ORIGINS = {"http://localhost:8088", "http://127.0.0.1:8088"}
+ALLOWED_HOSTS = {f"localhost:{PORT}", f"127.0.0.1:{PORT}"}
+ALLOWED_ORIGINS = {f"http://localhost:{PORT}", f"http://127.0.0.1:{PORT}"}
 # Nur diese Web-Assets werden statisch ausgeliefert (kein .git, server.py, Firmware-Quelltext)
 STATIC_ALLOWLIST = {
     "/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/style.css": "style.css",

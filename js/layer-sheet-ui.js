@@ -21,6 +21,7 @@ function sheetKeyElement(key) {
   add("sheet-tap", key.transparent ? (key.tap ? `▽ ${key.tap}` : "▽") : (key.tap || "·"));
   if (key.hold) add("sheet-hold", `Halten: ${key.hold}`);
   if (key.dtap) add("sheet-dtap", `2×: ${key.dtap}`);
+  if (key.ttap) add("sheet-dtap", `3×: ${key.ttap}`);
   return el;
 }
 

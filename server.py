@@ -482,6 +482,32 @@ def cell_actions(cell):
     return "NONE", "NONE", "NONE"
 
 
+def cell_ttap(cell):
+    """Dreifach-Tipp-Aktion einer Taste (TTAPMAP). Sie wirkt nur mit Tap- und Doppel-Tipp-Aktion (wie in der Firmware):
+    sonst "NONE"."""
+    if not isinstance(cell, dict):
+        return "NONE"
+    tap, _hold, dtap = cell_actions(cell)
+    if tap in ("", "NONE") or dtap in ("", "NONE"):
+        return "NONE"
+    ttap = cell.get("ttap", "NONE")
+    return ttap if isinstance(ttap, str) and ttap != "" else "NONE"
+
+
+def check_cell_ttap(cell, where="Taste"):
+    """Prüft das Feld "ttap": fehlt es oder ist null, gilt keine Aktion; sonst muss es ein Aktionscode (Text) sein.
+    Ein ungültiger Code wird wie bei den anderen Aktionen vom Codegen zu 0; ein Nicht-Text wird abgelehnt."""
+    if not isinstance(cell, dict) or "ttap" not in cell or cell["ttap"] is None:
+        return
+    if not isinstance(cell["ttap"], str):
+        raise ValueError(f"Ungültige Dreifach-Tipp-Aktion für {where}: Aktionscode (Text) erwartet.")
+
+
+def cell_all_actions(cell):
+    """Alle Aktionen einer Taste: Tap, Hold, Doppel-Tipp und Dreifach-Tipp (für die Prüfungen der Hälften)."""
+    return (*cell_actions(cell), cell_ttap(cell))
+
+
 def cell_hold_flavor(cell, where="Taste"):
     """Eigene Hold-Tap-Variante einer Taste: 0 (holdTapMode der Hälfte) oder 1..3 (Modus + 1). Fehlt das Feld, gilt 0."""
     if not isinstance(cell, dict) or "holdFlavor" not in cell:
@@ -570,6 +596,10 @@ def generate_holdmap_cpp(layers):
 
 def generate_dtapmap_cpp(layers):
     return generate_matrix_cpp(layers, "DTAPMAP", "DTAPMAP", lambda cell: code_to_cpp(cell_actions(cell)[2]))
+
+
+def generate_ttapmap_cpp(layers):
+    return generate_matrix_cpp(layers, "TTAPMAP", "TTAPMAP", lambda cell: code_to_cpp(cell_ttap(cell)))
 
 
 def generate_holdflavor_cpp(layers):
@@ -1198,7 +1228,8 @@ def render_ino_content(content, config, defaults_id=None, side="R"):
     content = replace_marked_block(content, "KEYMAP", generate_keymap_cpp(layers), required=True)
     content = replace_marked_block(content, "HOLDMAP", generate_holdmap_cpp(layers), required=True)
     content = replace_marked_block(content, "DTAPMAP", generate_dtapmap_cpp(layers), required=True)
-    # Ältere Vorlagen ohne Block bleiben gültig (kein eigener Term)
+    # Ältere Vorlagen ohne Block bleiben gültig (keine Dreifach-Tipp-Aktion, kein eigener Term)
+    content = replace_marked_block(content, "TTAPMAP", generate_ttapmap_cpp(layers))
     content = replace_marked_block(content, "TAPTERMMAP", generate_tapterm_cpp(layers))
     content = replace_marked_block(content, "HOLDFLAVORMAP", generate_holdflavor_cpp(layers))
     content = replace_marked_block(content, "QUICKTAPMAP", generate_quicktap_cpp(layers))
@@ -1306,15 +1337,16 @@ def validate_config(config, side="R"):
                     raise ValueError(f"Ungültige Taste R{r_idx}C{c_idx} in Ebene {l_idx}: Objekt oder Code erwartet.")
                 # Linke Hälfte: fehlende Tasten tragen keine Aktion (die rechte Vorlage hat dort historisch Werte)
                 cell_tap_term(cell, f"R{r_idx}C{c_idx} in Ebene {l_idx}")
+                check_cell_ttap(cell, f"R{r_idx}C{c_idx} in Ebene {l_idx}")
                 cell_hold_flavor(cell, f"R{r_idx}C{c_idx} in Ebene {l_idx}")
                 cell_quick_tap(cell, f"R{r_idx}C{c_idx} in Ebene {l_idx}")
-                if side == "L" and (r_idx, c_idx) in ABSENT_KEYS["L"] and any(a not in ("", "NONE", "0") for a in cell_actions(cell)):
+                if side == "L" and (r_idx, c_idx) in ABSENT_KEYS["L"] and any(a not in ("", "NONE", "0") for a in cell_all_actions(cell)):
                     raise ValueError(f"Taste R{r_idx}C{c_idx} existiert auf der linken Hälfte nicht (Ebene {l_idx}).")
-                if side == "L" and any(code_to_cpp(a) in DYNAMIC_MACRO_CPP for a in cell_actions(cell)):
+                if side == "L" and any(code_to_cpp(a) in DYNAMIC_MACRO_CPP for a in cell_all_actions(cell)):
                     raise ValueError(f"Dynamische Makros (DM_REC, DM_PLAY, DM_SAVE) gelten nur für die rechte Hälfte (Master), Taste R{r_idx}C{c_idx} in Ebene {l_idx}.")
-                if side == "L" and any(code_to_cpp(a) in KEEP_AWAKE_CPP for a in cell_actions(cell)):
+                if side == "L" and any(code_to_cpp(a) in KEEP_AWAKE_CPP for a in cell_all_actions(cell)):
                     raise ValueError(f"Keep-awake (KEEP_AWAKE) gilt nur für die rechte Hälfte (Master), Taste R{r_idx}C{c_idx} in Ebene {l_idx}.")
-                if side == "L" and any(code_to_cpp(a) in BLE_HOST_CPP for a in cell_actions(cell)):
+                if side == "L" and any(code_to_cpp(a) in BLE_HOST_CPP for a in cell_all_actions(cell)):
                     raise ValueError(f"BLE-Host-Slots (HOST_1 .. HOST_3) gelten nur für die rechte Hälfte (Master), Taste R{r_idx}C{c_idx} in Ebene {l_idx}.")
     # Codegen prüft Combos und Einstellungen vollständig (Bereiche identisch zur Firmware)
     generate_combos_cpp(config.get("combos"))

@@ -288,6 +288,10 @@ Keys in the matrix use `uint16_t` action codes:
 ### Tap-Dance / Double-Tap (`DTAPMAP`)
 - Details: `FEATURES.md`, section "Tap-Dance / Double-Tap". Read it only before you change this feature.
 
+### Triple-tap action (`TTAPMAP`)
+- Details: `FEATURES.md`, section "Triple-tap action per key". Read it only before you change this feature.
+- Write `ttapmap` before `keymap_crc`. The checksum counts it only while `ttapmapStored()` is true.
+
 ### Auto Shift (`autoShift`, `autoShiftMs`)
 - Details: `FEATURES.md`, section "Auto Shift". Read it only before you change this feature.
 - Keys with a hold or double-tap action, modifiers and layer keys never wait for Auto Shift. `DEVICE_INFO` uses the short fields `as` and `at`: the line must stay under 512 bytes.

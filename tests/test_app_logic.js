@@ -41,7 +41,7 @@ this.api = { keyToNumericActions, sanitizeCommandText, clampSetting, normalizeTr
              SIDE_PROFILES,
              applyLayerOperation, swapLayersWithRefs, transparentLayer, isUndoBlocked, swapLayerKeys, mirrorLayerAcrossSides, swappedSelectionPosition, parseKeyDragPayload,
              ACT_KEY_PAIR_BASE, MAX_KEY_PAIRS, pairIndexFromCode, isKeyPairMember, isStandardKeyOrModifier, keyPairLabel,
-             applyMatrixData, MATRIX_DATA_FIELDS, chordalExNormalize, chordalExHas, chordalExSet, chordalExList, captureChordalExLine, normalizeKeyCell, keyTapTerm, keyHoldFlavor, HOLD_FLAVOR_MAX, keyQuickTap,
+             applyMatrixData, MATRIX_DATA_FIELDS, chordalExNormalize, chordalExHas, chordalExSet, chordalExList, captureChordalExLine, normalizeKeyCell, keyTapTerm, keyTtapCode, keyHoldFlavor, HOLD_FLAVOR_MAX, keyQuickTap,
              createDeviceSnapshot, captureListLine, buildConfigFromSnapshot, settingsFromDeviceInfo, deviceNameFromInfo, diffSettings, snapshotListsKnown, snapshotListsState, captureMatrixData, isDeviceSnapshotComplete, diffKeymap, staleLayoutState, describeKeyActions,
              DE_MAC_CHARS, charPairCode, charPairIndexFromCode, findKeyPairIndex, deMacCharForCode,
              resolveCharPairActions, keycodeOptionMatches, isKeyPairUsed, appendResolvedPairs, revertResolvedPairs,
@@ -3547,7 +3547,7 @@ asyncTests.push(["Sync: Schrittzahl passt zu den gesendeten Schritten", async ()
   assert.strictEqual(progress[0], 2);
   assert.strictEqual(progress.at(-1), 0);
   const steps = progress.slice(1, -1);
-  const settings = sent.filter(c => /^(SET_(STANDBY|SLEEP|DEV_NAME|DEBOUNCE|DEBOUNCE_MODE|COMBO_TIMEOUT|TAPPING_TERM|HOLD_MODE|QUICK_TAP|PRIOR_IDLE|CHORDAL_HOLD|CHORDAL_EX|TRI_LAYER|CAPS_LED|LEADER_TIMEOUT|LAYER_TIMEOUT|LAYER_LOCK_TIMEOUT|AUTO_MOUSE_LAYER|MOUSE_TIMEOUT|ONESHOT_TIMEOUT|AUTO_SHIFT|AUTO_SHIFT_TERM|RETRO_TAP|NUM_WORD_LAYER|BOOT_LAYER) |CLEAR_TAP_TERMS$|CLEAR_HOLD_FLAVORS$|CLEAR_QUICK_TAPS$)/.test(c)).length;
+  const settings = sent.filter(c => /^(SET_(STANDBY|SLEEP|DEV_NAME|DEBOUNCE|DEBOUNCE_MODE|COMBO_TIMEOUT|TAPPING_TERM|HOLD_MODE|QUICK_TAP|PRIOR_IDLE|CHORDAL_HOLD|CHORDAL_EX|TRI_LAYER|CAPS_LED|LEADER_TIMEOUT|LAYER_TIMEOUT|LAYER_LOCK_TIMEOUT|AUTO_MOUSE_LAYER|MOUSE_TIMEOUT|ONESHOT_TIMEOUT|AUTO_SHIFT|AUTO_SHIFT_TERM|RETRO_TAP|NUM_WORD_LAYER|BOOT_LAYER) |CLEAR_TAP_TERMS$|CLEAR_TTAPS$|CLEAR_HOLD_FLAVORS$|CLEAR_QUICK_TAPS$)/.test(c)).length;
   const names = sent.filter(c => c.startsWith("SET_NAME ")).length;
   const keys = sent.filter(c => c.startsWith("SET_K ")).length;
   const combos = sent.filter(c => c.startsWith("ADD_COMBO ")).length;
@@ -3618,6 +3618,106 @@ test("Sync: CLEAR_TAP_TERMS ist optional, hasKeyTapTerms erkennt eigene Werte", 
   assert.strictEqual(ctx.has([[[{ tap: "KEY_J", tapTerm: 300 }]]]), false);
   assert.strictEqual(ctx.has(undefined), false);
 });
+
+test("Dreifach-Tipp je Taste: keyTtapCode, normalizeKeyCell, TTAP_DATA, Diff, Inspektor und SET_KTT", () => {
+  // Wirkt nur mit Tap- und Doppel-Tipp-Aktion (wie Firmware und server.py)
+  assert.strictEqual(api.keyTtapCode({ tap: "KEY_J", dtap: "KEY_ESC", ttap: "KEY_TAB" }), api.actionCodeToNumeric("KEY_TAB"));
+  assert.strictEqual(api.keyTtapCode({ tap: "KEY_J", dtap: "NONE", ttap: "KEY_TAB" }), 0);
+  assert.strictEqual(api.keyTtapCode({ tap: "NONE", dtap: "KEY_ESC", ttap: "KEY_TAB" }), 0);
+  assert.strictEqual(api.keyTtapCode({ tap: "KEY_J", dtap: "KEY_ESC", ttap: "NONE" }), 0);
+  assert.strictEqual(api.keyTtapCode({ tap: "KEY_J", dtap: "KEY_ESC" }), 0);
+  assert.strictEqual(api.keyTtapCode("KEY_J"), 0);
+  // keyToNumericActions bleibt bei drei Werten: SET_K trägt keinen vierten
+  assert.deepStrictEqual({ ...api.keyToNumericActions({ tap: "KEY_J", dtap: "KEY_ESC", ttap: "KEY_TAB" }) }, { tapCode: 106, holdCode: 0, dtapCode: api.actionCodeToNumeric("KEY_ESC") });
+  assert.strictEqual(api.normalizeKeyCell({ label: "J", tap: "KEY_J", dtap: "KEY_ESC", ttap: "KEY_TAB" }).ttap, "KEY_TAB");
+  assert.ok(!("ttap" in api.normalizeKeyCell({ label: "J", tap: "KEY_J", ttap: "NONE" })));
+  assert.ok(!("ttap" in api.normalizeKeyCell({ label: "J", tap: "KEY_J", ttap: 5 })));
+
+  // TTAP_DATA setzt das Feld und löscht es bei 0
+  assert.strictEqual(api.MATRIX_DATA_FIELDS["TTAP_DATA:"], "ttap");
+  const layers = [[[{ label: "J", tap: "KEY_J", hold: "NONE", dtap: "KEY_ESC" }, { label: "K", tap: "KEY_K", hold: "NONE", dtap: "NONE", ttap: "KEY_TAB" }]]];
+  assert.ok(api.applyMatrixData(layers, "ttap", { l: 0, k: [[api.actionCodeToNumeric("KEY_TAB"), 0]] }));
+  assert.strictEqual(layers[0][0][0].ttap, "KEY_TAB");
+  assert.ok(!("ttap" in layers[0][0][1]));
+
+  // Diff: gleiche Belegung, nur die Dreifach-Tipp-Aktion unterscheidet sich; ohne TTAP_DATA kein Vergleich (Firmware davor)
+  const cfg = api.normalizeConfig(JSON.parse(JSON.stringify(R.defaultConfig)), R);
+  cfg.layers[0][2][1] = { label: "J", tap: "KEY_J", hold: "NONE", dtap: "KEY_ESC", ttap: "KEY_TAB" };
+  const snap = snapshotOf(cfg);
+  assert.strictEqual(api.diffKeymap(cfg, snap, R).keys.length, 0);
+  const zero = Array.from({ length: 6 }, () => Array(7).fill(0));
+  for (let l = 0; l < 8; l++) assert.ok(api.captureMatrixData(snap, "ttap", { l, k: zero }));
+  const diff = api.diffKeymap(cfg, snap, R);
+  assert.strictEqual(diff.keys.length, 1);
+  assert.deepStrictEqual([diff.keys[0].l, diff.keys[0].r, diff.keys[0].c], [0, 2, 1]);
+  assert.ok(api.describeKeyActions(diff.keys[0].local).includes("· 3×: TAB"), api.describeKeyActions(diff.keys[0].local));
+  const same = zero.map(row => row.slice());
+  same[2][1] = api.actionCodeToNumeric("KEY_TAB");
+  assert.ok(api.captureMatrixData(snap, "ttap", { l: 0, k: same }));
+  assert.strictEqual(api.diffKeymap(cfg, snap, R).keys.length, 0);
+
+  // Nutzungssuche und Verweise: eine Dreifach-Tipp-Aktion zählt wie Tap, Halten und Doppel-Tipp
+  const hits = api.findActionUsages({ layers: [[[{ tap: "KEY_J", dtap: "KEY_ESC", ttap: "MACRO_0" }]]] }, "MACRO_0");
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(hits)).map(h => h.slot), ["ttap"]);
+  assert.strictEqual(api.isMacroUsed([[[{ tap: "KEY_J", dtap: "KEY_ESC", ttap: "MACRO_3" }]]], 3, []), true);
+  assert.strictEqual(api.isKeyPairUsed([[[{ tap: "KEY_J", dtap: "KEY_ESC", ttap: "PAIR_2" }]]], 2), true);
+
+  // Inspektor: Auswahl im HTML, in editor.js befüllt und in editor-events.js übernommen
+  assert.ok(read("index.html").includes('id="ttapActionSelect"') && read("index.html").includes("Dreifach-Tipp-Aktion"));
+  assert.ok(read("js/editor.js").includes('document.getElementById("ttapActionSelect")'));
+  assert.ok(read("js/editor-events.js").includes('document.getElementById("ttapActionSelect").value'));
+  assert.ok(read("js/editor-events.js").includes("newKey.ttap = ttap"));
+  assert.ok(read("js/editor.js").includes("3× Tippen"));
+});
+
+test("Dreifach-Tipp je Taste: CLEAR_TTAPS ist optional, hasKeyTtaps erkennt eigene Werte", () => {
+  const ctx = { NUM_LAYERS: 8, NUM_ROWS: 6, NUM_COLS: 7, clampSetting: api.clampSetting, normalizeTriLayers: api.normalizeTriLayers, sanitizeCommandText: api.sanitizeCommandText, chordalExNormalize: api.chordalExNormalize, keyTtapCode: api.keyTtapCode };
+  vm.createContext(ctx);
+  vm.runInContext(`${section("js/config-sync.js", "// Einstellungs-Befehle des vollen Syncs", "// One-Shot-Auto-Sync")}
+    this.build = buildSettingCommands; this.has = hasKeyTtaps;`, ctx);
+  const cmds = JSON.parse(JSON.stringify(ctx.build({}, R)));
+  const i = cmds.findIndex(c => c.ack === "CLEAR_TTAPS");
+  assert.ok(i > 0);
+  assert.deepStrictEqual(cmds[i], { cmd: "CLEAR_TTAPS", ack: "CLEAR_TTAPS", optional: true, quietUnknown: true });
+  assert.strictEqual(ctx.has([[[{ tap: "KEY_J", dtap: "KEY_ESC", ttap: "KEY_TAB" }]]]), true);
+  assert.strictEqual(ctx.has([[[{ tap: "KEY_J", dtap: "NONE", ttap: "KEY_TAB" }]]]), false);   // ohne Doppel-Tipp wirkungslos
+  assert.strictEqual(ctx.has([[[{ tap: "KEY_J", dtap: "KEY_ESC" }]]]), false);
+  assert.strictEqual(ctx.has(undefined), false);
+});
+
+asyncTests.push(["Sync: Dreifach-Tipp-Aktionen gehen als SET_KTT nach den Tasten, alte Firmware wird übersprungen", async () => {
+  const setTtap = w => { w.cfgRef.layers[0][2][1] = { label: "J", tap: "KEY_J", hold: "NONE", dtap: "KEY_ESC", ttap: "KEY_TAB" }; };
+  const tab = api.actionCodeToNumeric("KEY_TAB");
+  const esc = api.actionCodeToNumeric("KEY_ESC");
+  const a = fullSyncHarness(okReply);
+  setTtap(a.w);
+  await a.w.write();
+  assert.deepStrictEqual(a.sent.filter(c => c.startsWith("SET_KTT ")), [`SET_KTT 0 2 1 ${tab}`]);
+  assert.ok(a.sent.indexOf("CLEAR_TTAPS") < a.sent.indexOf(`SET_KTT 0 2 1 ${tab}`));
+  assert.ok(a.sent.indexOf(`SET_KTT 0 2 1 ${tab}`) < a.sent.indexOf("SAVE_NVS"));
+  // SET_K bleibt bei sechs Werten und trägt die Dreifach-Tipp-Aktion nicht
+  assert.ok(a.sent.indexOf(`SET_K 0 2 1 106 0 ${esc}`) >= 0 && a.sent.indexOf(`SET_K 0 2 1 106 0 ${esc}`) < a.sent.indexOf(`SET_KTT 0 2 1 ${tab}`));
+  assert.ok(a.sent.filter(c => c.startsWith("SET_K ")).every(c => c.split(" ").length <= 7));
+
+  // Ohne Werte: CLEAR_TTAPS löscht alte Werte des Geräts, kein SET_KTT
+  const b = fullSyncHarness(okReply);
+  await b.w.write();
+  assert.ok(b.sent.includes("CLEAR_TTAPS"));
+  assert.strictEqual(b.sent.filter(c => c.startsWith("SET_KTT ")).length, 0);
+
+  // Firmware davor: ERR UNKNOWN. Mit Werten erscheint der Flash-Hinweis, ohne Werte bleibt der Sync still.
+  const oldFw = cmd => cmd.startsWith("SET_K ") ? null : (cmd === "CLEAR_TTAPS" ? `ERR UNKNOWN ${cmd}` : `OK ${cmd}`);
+  const c = fullSyncHarness(oldFw);
+  setTtap(c.w);
+  await c.w.write();
+  assert.strictEqual(c.sent.filter(x => x.startsWith("SET_KTT ")).length, 0);
+  assert.ok(c.toasts.some(t => t.includes("CLEAR_TTAPS")));
+  assert.ok(c.sent.includes("SAVE_MACROS"));
+  const d = fullSyncHarness(oldFw);
+  await d.w.write();
+  assert.ok(!d.toasts.some(t => t.includes("CLEAR_TTAPS")));
+  assert.ok(d.sent.includes("SAVE_MACROS"));
+}]);
 
 test("Hold-Tap-Variante je Taste: keyHoldFlavor, normalizeKeyCell, GET_CONFIG-Zeile, Diff und Sync-Befehl", () => {
   // Nur mit Halte- oder Doppel-Tipp-Aktion (mit Tap) und im Bereich 1..3 wirksam
@@ -3755,8 +3855,8 @@ test("Sync: countSyncSteps zählt jeden Einstellungs-Befehl und jede Combo", () 
   assert.strictEqual(ctx.count(6, 8, 0, 0, 0) - ctx.count(6, 8, 0), 1);
   assert.strictEqual(ctx.count(6, 8, 0, 0, 3) - ctx.count(6, 8, 0, 0, 0), 3);
   const cmds = ctx.build({}, R);
-  assert.strictEqual(cmds.length, 28);
-  assert.deepStrictEqual(JSON.parse(JSON.stringify(cmds.filter(c => c.optional).map(c => c.ack))), ["SET_TAPPING_TERM", "SET_HOLD_MODE", "SET_QUICK_TAP", "SET_PRIOR_IDLE", "SET_CHORDAL_HOLD", "SET_TRI_LAYER", "SET_CAPS_LED", "SET_LEADER_TIMEOUT", "SET_LAYER_TIMEOUT", "SET_LAYER_LOCK_TIMEOUT", "SET_AUTO_MOUSE_LAYER", "SET_MOUSE_TIMEOUT", "SET_ONESHOT_TIMEOUT", "SET_AUTO_SHIFT", "SET_AUTO_SHIFT_TERM", "SET_RETRO_TAP", "SET_DEBOUNCE_MODE", "SET_NUM_WORD_LAYER", "SET_BOOT_LAYER", "SET_CHORDAL_EX", "CLEAR_TAP_TERMS", "CLEAR_HOLD_FLAVORS", "CLEAR_QUICK_TAPS"]);
+  assert.strictEqual(cmds.length, 29);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(cmds.filter(c => c.optional).map(c => c.ack))), ["SET_TAPPING_TERM", "SET_HOLD_MODE", "SET_QUICK_TAP", "SET_PRIOR_IDLE", "SET_CHORDAL_HOLD", "SET_TRI_LAYER", "SET_CAPS_LED", "SET_LEADER_TIMEOUT", "SET_LAYER_TIMEOUT", "SET_LAYER_LOCK_TIMEOUT", "SET_AUTO_MOUSE_LAYER", "SET_MOUSE_TIMEOUT", "SET_ONESHOT_TIMEOUT", "SET_AUTO_SHIFT", "SET_AUTO_SHIFT_TERM", "SET_RETRO_TAP", "SET_DEBOUNCE_MODE", "SET_NUM_WORD_LAYER", "SET_BOOT_LAYER", "SET_CHORDAL_EX", "CLEAR_TTAPS", "CLEAR_TAP_TERMS", "CLEAR_HOLD_FLAVORS", "CLEAR_QUICK_TAPS"]);
   assert.strictEqual(cmds[7].cmd, "SET_QUICK_TAP 0");
   assert.strictEqual(ctx.build({ quickTapMs: 120 }, R)[7].cmd, "SET_QUICK_TAP 120");
   assert.strictEqual(ctx.build({ quickTapMs: 900 }, R)[7].cmd, "SET_QUICK_TAP 500");
@@ -3774,7 +3874,7 @@ test("Sync: countSyncSteps zählt jeden Einstellungs-Befehl und jede Combo", () 
   assert.strictEqual(cmds[11].cmd, "SET_CAPS_LED 0");
   assert.strictEqual(ctx.build({ capsLed: 1 }, R)[11].cmd, "SET_CAPS_LED 1");
   // Die linke Hälfte hat keinen Host: kein Befehl
-  assert.strictEqual(ctx.build({ capsLed: 1 }, L).length, 27);
+  assert.strictEqual(ctx.build({ capsLed: 1 }, L).length, 28);
   // Auto Shift: Modus 0..4, Zeitlimit 50..500 (Standard 175); beide Befehle sind optional (ältere Firmware)
   const asCmd = (c, a) => c.find(x => x.ack === a);
   assert.strictEqual(asCmd(cmds, "SET_AUTO_SHIFT").cmd, "SET_AUTO_SHIFT 0");
@@ -10176,7 +10276,8 @@ test("Chordal-Hold-Ausnahmen: Maske, Normalisierung, Config, GET_CONFIG-Zeile, D
   assert.ok(idx > 0 && cmds[idx].optional === true);
   assert.strictEqual(cmds[idx - 1].ack, "SET_BOOT_LAYER");
   assert.strictEqual(cmds[idx].cmd, "SET_CHORDAL_EX 0000000000000006");
-  assert.strictEqual(cmds[idx + 1].ack, "CLEAR_TAP_TERMS");
+  assert.strictEqual(cmds[idx + 1].ack, "CLEAR_TTAPS");
+  assert.strictEqual(cmds[idx + 2].ack, "CLEAR_TAP_TERMS");
   assert.strictEqual(JSON.parse(JSON.stringify(sctx.build({}, R)))[idx].cmd, "SET_CHORDAL_EX 0000000000000000");
   // Key-Inspector: Checkbox, Anzeige und Übernahme
   assert.ok(read("index.html").includes('id="keyChordalExCheckbox"') && read("index.html").includes("Chordal-Hold-Ausnahme"));
@@ -10446,4 +10547,17 @@ test("Makro schrittweise testen: Befehl, Button, Serial-Abbau und Firmware-Befeh
   const logic = read("firmware/dactyl_right/DactylLogic.h");
   assert.ok(logic.includes('cmd.startsWith("DEBUG_MACRO_STEP ")') && logic.includes('"DEBUG_MACRO_STEP RELEASE"'));
   assert.ok(Number(/DACTYL_FW_VERSION (\d+)/.exec(read("firmware/dactyl_right/DactylVersion.h"))[1]) >= 62);
+});
+
+test("Ebenen-Auslöser: findLayerTriggerKey findet MO_n, TG_n und TT_n auch in der Dreifach-Tipp-Aktion", () => {
+  const ctxT = {};
+  vm.createContext(ctxT);
+  vm.runInContext(`${section("js/keyboard-hooks.js", "// Find key on Layer 0", "// Beim keydown aufgelöste Tasten")}
+var editSide = "R";
+var cfg = { layers: [Array.from({ length: 6 }, () => Array.from({ length: 7 }, () => ({ tap: "NONE" })))] };
+cfg.layers[0][3][2] = { tap: "KEY_A", dtap: "KEY_B", ttap: "MO_4", label: "A" };
+function configFor() { return cfg; }
+this.find = findLayerTriggerKey;`, ctxT);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(ctxT.find(4))), { r: 3, c: 2, label: "A" });
+  assert.strictEqual(ctxT.find(5), null);
 });

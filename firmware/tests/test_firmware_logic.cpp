@@ -25,6 +25,7 @@ static uint16_t KEYMAP[NUM_LAYERS][NUM_ROWS][NUM_COLS] = {{{0}}};
 static uint16_t HOLDMAP[NUM_LAYERS][NUM_ROWS][NUM_COLS] = {{{0}}};
 static uint16_t DTAPMAP[NUM_LAYERS][NUM_ROWS][NUM_COLS] = {{{0}}};
 static uint16_t TAPTERMMAP[NUM_LAYERS][NUM_ROWS][NUM_COLS] = {{{0}}};
+static uint16_t TTAPMAP[NUM_LAYERS][NUM_ROWS][NUM_COLS] = {{{0}}};
 static uint16_t HOLDFLAVORMAP[NUM_LAYERS][NUM_ROWS][NUM_COLS] = {{{0}}};
 static uint16_t QUICKTAPMAP[NUM_LAYERS][NUM_ROWS][NUM_COLS] = {{{0}}};
 static String layerNames[NUM_LAYERS] = {
@@ -195,7 +196,7 @@ void resetState() {
   }
   for (int l = 0; l < NUM_LAYERS; l++)
     for (int r = 0; r < NUM_ROWS; r++)
-      for (int c = 0; c < NUM_COLS; c++) { HOLDMAP[l][r][c] = 0; DTAPMAP[l][r][c] = 0; TAPTERMMAP[l][r][c] = 0; HOLDFLAVORMAP[l][r][c] = 0; QUICKTAPMAP[l][r][c] = 0; }
+      for (int c = 0; c < NUM_COLS; c++) { HOLDMAP[l][r][c] = 0; DTAPMAP[l][r][c] = 0; TTAPMAP[l][r][c] = 0; TAPTERMMAP[l][r][c] = 0; HOLDFLAVORMAP[l][r][c] = 0; QUICKTAPMAP[l][r][c] = 0; }
   resetTapHold();
   resetMouseMove();
   resetDoubleTap();
@@ -2822,6 +2823,353 @@ TEST(test_double_tap_commands_and_persistence) {
   DTAPMAP[1][2][1] = 0;
   loadKeymapFromNVS();                                  // gleiche Defaults: NVS-Belegung bleibt
   assert(DTAPMAP[1][2][1] == KEY_ESC);
+}
+
+// -----------------------------------------------------------------------------
+// Dreifach-Tipp-Aktion (TTAPMAP): drei schnelle Tipps senden nur die Dreifach-Tipp-Aktion
+// -----------------------------------------------------------------------------
+// J: Tap j, Doppel-Tipp Esc, Dreifach-Tipp Tab (SET_KTT wie SET_K ohne Bestätigung)
+static void ttapSetup() {
+  resetState();
+  handleConfigCommand("SET_K 0 2 1 106 0 177", false);
+  handleConfigCommand(("SET_KTT 0 2 1 " + std::to_string(KEY_TAB)).c_str(), false);
+}
+
+TEST(test_triple_tap_sends_only_ttap_action) {
+  ttapSetup();
+  assert(TTAPMAP[0][2][1] == KEY_TAB);
+  tapKeyAt(2, 1, 1000, 1040);
+  tapKeyAt(2, 1, 1080, 1120);
+  assert(bleKeyboard.pressHistory.empty());             // zweiter Tipp wartet auf einen dritten
+  assert(anyDoubleTapWaiting());
+  setMillis(1160);
+  keyState[2][1] = true;
+  onMatrixKeyChange(2, 1, true);                        // dritter Druck im Fenster
+  assert(bleKeyboard.pressedKeys.size() == 1 && bleKeyboard.pressedKeys[0] == KEY_TAB);  // gehalten
+  setMillis(1200);
+  keyState[2][1] = false;
+  onMatrixKeyChange(2, 1, false);
+  assert(bleKeyboard.pressedKeys.empty());
+  setMillis(3000);
+  processDeferredKeys(millis());
+  assert(countPresses(KEY_TAB) == 1);
+  assert(countPresses('j') == 0 && countPresses(KEY_ESC) == 0);
+  assert(!anyDoubleTapWaiting());
+}
+
+TEST(test_triple_tap_two_taps_still_send_dtap_action_after_window) {
+  ttapSetup();
+  tapKeyAt(2, 1, 1000, 1040);
+  tapKeyAt(2, 1, 1080, 1120);
+  setMillis(1120 + TAPPING_TERM_MS - 1);
+  processDeferredKeys(millis());
+  assert(bleKeyboard.pressHistory.empty());             // Fenster noch offen
+  setMillis(1120 + TAPPING_TERM_MS);
+  processDeferredKeys(millis());
+  assert(countPresses(KEY_ESC) == 1);
+  assert(countPresses('j') == 0 && countPresses(KEY_TAB) == 0);
+  assert(bleKeyboard.pressedKeys.empty() && !anyDoubleTapWaiting());
+}
+
+TEST(test_triple_tap_held_second_press_is_held_dtap_action) {
+  ttapSetup();
+  tapKeyAt(2, 1, 1000, 1040);
+  setMillis(1080);
+  keyState[2][1] = true;
+  onMatrixKeyChange(2, 1, true);                        // zweiter Druck, noch unentschieden
+  assert(bleKeyboard.pressHistory.empty());
+  setMillis(1080 + TAPPING_TERM_MS);
+  processDeferredKeys(millis());                        // länger als der Term gehalten: Esc gedrückt
+  assert(bleKeyboard.pressedKeys.size() == 1 && bleKeyboard.pressedKeys[0] == KEY_ESC);
+  setMillis(1500);
+  keyState[2][1] = false;
+  onMatrixKeyChange(2, 1, false);
+  assert(bleKeyboard.pressedKeys.empty());
+  assert(countPresses(KEY_ESC) == 1 && countPresses(KEY_TAB) == 0 && countPresses('j') == 0);
+}
+
+TEST(test_triple_tap_held_second_press_released_late_before_tick) {
+  ttapSetup();
+  tapKeyAt(2, 1, 1000, 1040);
+  setMillis(1080);
+  keyState[2][1] = true;
+  onMatrixKeyChange(2, 1, true);
+  setMillis(1080 + TAPPING_TERM_MS + 5);                // Loslassen vor dem Tick, aber nach dem Term
+  keyState[2][1] = false;
+  onMatrixKeyChange(2, 1, false);
+  assert(countPresses(KEY_ESC) == 1 && bleKeyboard.pressedKeys.empty());
+  assert(!anyDoubleTapWaiting());
+}
+
+TEST(test_triple_tap_without_ttap_action_keeps_timing) {
+  resetState();
+  handleConfigCommand("SET_K 0 2 1 106 0 177", false);  // nur Doppel-Tipp, keine Dreifach-Tipp-Aktion
+  tapKeyAt(2, 1, 1000, 1040);
+  setMillis(1080);
+  keyState[2][1] = true;
+  onMatrixKeyChange(2, 1, true);                        // zweiter Druck: Esc sofort, ohne Wartezeit
+  assert(bleKeyboard.pressedKeys.size() == 1 && bleKeyboard.pressedKeys[0] == KEY_ESC);
+  keyState[2][1] = false;
+  onMatrixKeyChange(2, 1, false);
+  assert(countPresses(KEY_ESC) == 1 && countPresses('j') == 0);
+  assert(!anyDoubleTapWaiting());                       // kein zweites Fenster
+}
+
+TEST(test_triple_tap_first_tap_only_sends_tap_after_window) {
+  ttapSetup();
+  tapKeyAt(2, 1, 1000, 1040);
+  setMillis(1040 + TAPPING_TERM_MS);
+  processDeferredKeys(millis());
+  assert(countPresses('j') == 1 && countPresses(KEY_ESC) == 0 && countPresses(KEY_TAB) == 0);
+}
+
+TEST(test_triple_tap_other_key_flushes_second_tap_in_order) {
+  ttapSetup();
+  KEYMAP[0][2][0] = 'h';
+  tapKeyAt(2, 1, 1000, 1040);
+  tapKeyAt(2, 1, 1080, 1120);                           // zweiter Tipp wartet
+  tapKeyAt(2, 0, 1150, 1190);                           // andere Taste: erst Esc, dann h
+  assert(bleKeyboard.pressHistory.size() == 2);
+  assert(bleKeyboard.pressHistory[0] == KEY_ESC && bleKeyboard.pressHistory[1] == 'h');
+  assert(bleKeyboard.pressedKeys.empty());
+}
+
+TEST(test_triple_tap_other_half_flush_sends_second_tap) {
+  ttapSetup();
+  tapKeyAt(2, 1, 1000, 1040);
+  tapKeyAt(2, 1, 1080, 1120);
+  assert(anyDoubleTapWaiting());                        // TAP_PENDING bleibt gesetzt
+  setMillis(1130);
+  flushAllDoubleTaps();                                 // Druck der anderen Hälfte
+  assert(countPresses(KEY_ESC) == 1 && bleKeyboard.pressedKeys.empty());
+  assert(!anyDoubleTapWaiting());
+}
+
+TEST(test_triple_tap_held_second_flushed_by_other_key) {
+  ttapSetup();
+  KEYMAP[0][2][0] = 'h';
+  tapKeyAt(2, 1, 1000, 1040);
+  setMillis(1080);
+  keyState[2][1] = true;
+  onMatrixKeyChange(2, 1, true);                        // zweiter Druck gehalten, unentschieden
+  assert(anyDoubleTapWaiting());
+  setMillis(1100);
+  keyState[2][0] = true;
+  onMatrixKeyChange(2, 0, true);                        // andere Taste: Esc wird zuerst gedrückt
+  assert(bleKeyboard.pressHistory.size() >= 2 && bleKeyboard.pressHistory[0] == KEY_ESC);
+}
+
+TEST(test_triple_tap_ttap_without_dtap_or_tap_has_no_effect) {
+  resetState();
+  handleConfigCommand(("SET_KTT 0 2 1 " + std::to_string(KEY_TAB)).c_str(), false);
+  KEYMAP[0][2][1] = 'j';                                // Tap ohne Doppel-Tipp: Tipp sofort, TTAPMAP wirkungslos
+  tapKeyAt(2, 1, 1000, 1040);
+  assert(countPresses('j') == 1 && !anyDoubleTapWaiting());
+  uint16_t t, h, d, tt;
+  resolveKeyActions(0, 2, 1, t, h, d, tt);
+  assert(tt == 0);
+}
+
+TEST(test_triple_tap_commands_get_config_and_persistence) {
+  resetState();
+  loadKeymapFromNVS();
+  handleConfigCommand("SET_KTT 0 2 1 177", false);
+  assert(TTAPMAP[0][2][1] == KEY_ESC);
+  for (const char* bad : { "SET_KTT 0 2 1 65536", "SET_KTT 8 2 1 5", "SET_KTT 0 6 1 5", "SET_KTT 0 2 7 5", "SET_KTT 0 2 1", "SET_KTT 0 2 1 5 9", "SET_KTT 0 2 1 -1" }) {
+    handleConfigCommand(bad, false);
+    assert(mockChar.value == std::string("ERR ARGS ") + bad);
+  }
+  assert(TTAPMAP[0][2][1] == KEY_ESC);                  // fehlerhafte Befehle ändern nichts
+  handleConfigCommand("SET_K 0 2 1 106 0 177 5", false);
+  assert(mockChar.value.rfind("ERR ARGS", 0) == 0);     // SET_K bleibt bei sechs Werten
+  handleConfigCommand("SAVE_NVS", false);
+  assert(mockChar.value == "OK SAVE_NVS");
+  assert(preferences.getBytesLength("ttapmap") == sizeof(TTAPMAP));
+  assert(!storedLayoutChecksumInvalid());
+
+  mockChar.notifications.clear();
+  handleConfigCommand("GET_CONFIG", false);
+  bool found = false;
+  for (const auto& n : mockChar.notifications)
+    if (n.rfind("TTAP_DATA:{\"l\":0,", 0) == 0 && n.find("[0,0,0,0,0,0,0],[0,0,0,0,0,0,0],[0,177,0,0,0,0,0]") != std::string::npos) found = true;
+  assert(found);
+
+  TTAPMAP[0][2][1] = 0;                                 // Neustart: einkompilierte Defaults im RAM
+  loadKeymapFromNVS();
+  assert(TTAPMAP[0][2][1] == KEY_ESC);                  // gleiche Defaults: NVS-Belegung bleibt
+
+  handleConfigCommand("CLEAR_TTAPS", false);
+  assert(mockChar.value == "OK CLEAR_TTAPS");
+  assert(TTAPMAP[0][2][1] == 0);
+  handleConfigCommand("SAVE_NVS", false);
+  assert(!preferences.isKey("ttapmap"));                // ohne Bedarf entfällt der Schlüssel
+  assert(!storedLayoutChecksumInvalid());
+}
+
+TEST(test_triple_tap_checksum_and_fingerprint_count_ttapmap_only_when_set) {
+  resetState();
+  loadKeymapFromNVS();
+  const uint32_t crcEmpty = nvsLayoutCrcOfRam();
+  const uint32_t fpEmpty = keymapDefaultsFingerprint();
+  TTAPMAP[0][2][1] = KEY_ESC;
+  assert(nvsLayoutCrcOfRam() != crcEmpty);
+  assert(keymapDefaultsFingerprint() != fpEmpty);
+  TTAPMAP[0][2][1] = 0;
+  assert(nvsLayoutCrcOfRam() == crcEmpty && keymapDefaultsFingerprint() == fpEmpty);   // leer: Stand älterer Firmware
+
+  // Beschädigter Blob: die Prüfsumme meldet es und der Start fällt auf die Defaults zurück
+  TTAPMAP[0][2][1] = KEY_ESC;
+  assert(saveKeymapToNVS());
+  assert(!storedLayoutChecksumInvalid());
+  uint16_t bad[NUM_LAYERS][NUM_ROWS][NUM_COLS] = {{{0}}};
+  bad[0][2][1] = KEY_TAB;
+  preferences.putBytes("ttapmap", bad, sizeof(bad));
+  assert(storedLayoutChecksumInvalid());
+  Serial.clear();
+  loadKeymapFromNVS();
+  bool logged = false;
+  for (const auto& l : Serial.outputLines)
+    if (l.find("Checksumme ung") != std::string::npos) logged = true;
+  assert(logged);
+}
+
+TEST(test_triple_tap_update_from_older_firmware_keeps_layout) {
+  resetState();
+  loadKeymapFromNVS();                                  // Zustand der Vorgänger-Firmware: kein "ttapmap", Summe über drei Blobs
+  assert(!preferences.isKey("ttapmap"));
+  assert(!storedLayoutChecksumInvalid());
+  KEYMAP[0][2][2] = 'q';
+  assert(saveKeymapToNVS());
+  KEYMAP[0][2][2] = 0;
+  loadKeymapFromNVS();
+  assert(KEYMAP[0][2][2] == 'q' && !storedLayoutChecksumInvalid());
+}
+
+TEST(test_triple_tap_compiled_in_defaults_survive_empty_save) {
+  resetState();
+  TTAPMAP[0][2][1] = KEY_ESC;                           // einkompilierte Defaults tragen eine Dreifach-Tipp-Aktion
+  testDefaultsId = 0x77;
+  loadKeymapFromNVS();
+  assert(TTAPMAP[0][2][1] == KEY_ESC);
+  handleConfigCommand("CLEAR_TTAPS", false);
+  handleConfigCommand("SAVE_NVS", false);
+  assert(preferences.getBytesLength("ttapmap") == sizeof(TTAPMAP));   // Null-Blob statt fehlendem Schlüssel
+  assert(!storedLayoutChecksumInvalid());
+  TTAPMAP[0][2][1] = KEY_ESC;                           // Neustart mit denselben Defaults
+  testDefaultsId = 0x77;
+  loadKeymapFromNVS();
+  assert(TTAPMAP[0][2][1] == 0);
+}
+
+// Der späte Entscheid über den zweiten Druck meldet die Ebene des zweiten Drucks, nicht die aktuelle Ebene
+TEST(test_triple_tap_held_second_press_reports_press_layer) {
+  resetState();
+  handleConfigCommand("SET_K 0 2 1 106 0 257", false);   // Doppel-Tipp MO_1: das KEY_PRESS nennt die Ebene
+  handleConfigCommand(("SET_KTT 0 2 1 " + std::to_string(KEY_TAB)).c_str(), false);
+  tapKeyAt(2, 1, 1000, 1040);
+  setMillis(1080);
+  keyState[2][1] = true;
+  onMatrixKeyChange(2, 1, true);                        // zweiter Druck auf Ebene 0
+  momentaryLayers[3] = true;                            // danach wechselt die Ebene (zum Beispiel durch die andere Hälfte)
+  setMillis(1080 + TAPPING_TERM_MS);
+  processDeferredKeys(millis());
+  bool found = false;
+  for (const auto& l : Serial.outputLines)
+    if (l.rfind("KEY_PRESS:", 0) == 0 && l.find("\"key\":\"MO_1\"") != std::string::npos) {
+      found = true;
+      assert(l.find("\"layer\":0,") != std::string::npos);
+    }
+  assert(found);
+}
+
+// Eine Combo verbraucht die Taste, während der zweite Druck unentschieden ist: keine Aktion, auch nicht beim Loslassen
+TEST(test_triple_tap_combo_cancel_while_second_press_is_held_sends_nothing) {
+  ttapSetup();
+  tapKeyAt(2, 1, 1000, 1040);
+  setMillis(1080);
+  keyState[2][1] = true;
+  onMatrixKeyChange(2, 1, true);
+  assert(doubleTap[2][1].secondDown);
+  cancelTapHoldForCombo(2, 1);
+  assert(!doubleTap[2][1].secondDown && !doubleTap[2][1].active);
+  setMillis(1200);
+  keyState[2][1] = false;
+  onMatrixKeyChange(2, 1, false);
+  setMillis(3000);
+  processDeferredKeys(millis());
+  assert(bleKeyboard.pressHistory.empty());
+  assert(bleKeyboard.pressedKeys.empty());
+}
+
+// Ein eigener Tapping-Term der Taste gilt für das Fenster des dritten Drucks und für den Zeitpunkt des Nachholens
+TEST(test_triple_tap_uses_per_key_tapping_term_for_third_tap_window) {
+  ttapSetup();
+  handleConfigCommand("SET_KT 0 2 1 400", false);
+  assert(effectiveTapTerm(TAPTERMMAP[0][2][1]) == 400);
+  tapKeyAt(2, 1, 1000, 1040);
+  tapKeyAt(2, 1, 1080, 1120);
+  setMillis(1120 + 300);                                // länger als der Term der Hälfte, kürzer als der eigene Term
+  processDeferredKeys(millis());
+  assert(bleKeyboard.pressHistory.empty() && anyDoubleTapWaiting());
+  keyState[2][1] = true;
+  onMatrixKeyChange(2, 1, true);                        // dritter Druck noch im eigenen Fenster
+  assert(bleKeyboard.pressedKeys.size() == 1 && bleKeyboard.pressedKeys[0] == KEY_TAB);
+  keyState[2][1] = false;
+  setMillis(1120 + 320);
+  onMatrixKeyChange(2, 1, false);
+  assert(countPresses(KEY_TAB) == 1 && countPresses(KEY_ESC) == 0);
+  // Ohne dritten Druck wird der zweite Tipp erst nach dem eigenen Term nachgeholt
+  ttapSetup();
+  handleConfigCommand("SET_KT 0 2 1 400", false);
+  tapKeyAt(2, 1, 1000, 1040);
+  tapKeyAt(2, 1, 1080, 1120);
+  setMillis(1120 + 399);
+  processDeferredKeys(millis());
+  assert(bleKeyboard.pressHistory.empty());
+  setMillis(1120 + 400);
+  processDeferredKeys(millis());
+  assert(countPresses(KEY_ESC) == 1 && countPresses(KEY_TAB) == 0);
+}
+
+// Migration einer Belegung ohne Prüfsumme mit einkompilierten Dreifach-Tipp-Aktionen: der Blob "ttapmap" steht vor
+// der Summe, sonst setzt der nächste Start die Belegung des Nutzers zurück
+TEST(test_triple_tap_migration_writes_ttapmap_before_checksum) {
+  resetState();
+  TTAPMAP[0][2][1] = KEY_ESC;                           // einkompilierte Defaults tragen eine Dreifach-Tipp-Aktion
+  testDefaultsId = 0;
+  KEYMAP[0][2][2] = 'q';
+  preferences.putBytes("keymap", KEYMAP, sizeof(KEYMAP));
+  preferences.putBytes("holdmap", HOLDMAP, sizeof(HOLDMAP));
+  preferences.putBytes("dtapmap", DTAPMAP, sizeof(DTAPMAP));
+  preferences.putUInt("defaults_fp", keymapDefaultsFingerprint());
+  assert(!preferences.isKey("keymap_crc") && !preferences.isKey("ttapmap"));
+  loadKeymapFromNVS();
+  assert(preferences.isKey("keymap_crc") && preferences.isKey("ttapmap"));
+  assert(!storedLayoutChecksumInvalid());
+  TTAPMAP[0][2][1] = KEY_ESC;
+  loadKeymapFromNVS();
+  assert(KEYMAP[0][2][2] == 'q');                       // die Belegung des Nutzers bleibt
+}
+
+// SET_K und SET_KEY ohne Doppel-Tipp-Aktion löschen eine verwaiste Dreifach-Tipp-Aktion
+TEST(test_triple_tap_set_k_without_dtap_clears_orphan_ttap) {
+  resetState();
+  handleConfigCommand("SET_K 0 2 1 106 0 177", false);
+  handleConfigCommand(("SET_KTT 0 2 1 " + std::to_string(KEY_TAB)).c_str(), false);
+  assert(TTAPMAP[0][2][1] == KEY_TAB);
+  handleConfigCommand("SET_K 0 2 1 106 0 177", false);  // mit Doppel-Tipp-Aktion bleibt sie
+  assert(TTAPMAP[0][2][1] == KEY_TAB);
+  handleConfigCommand("SET_K 0 2 1 106 0 0", false);
+  assert(TTAPMAP[0][2][1] == 0);
+  handleConfigCommand("SET_K 0 2 1 106 0 177", false);  // kehrt nach erneutem Setzen nicht zurück
+  assert(TTAPMAP[0][2][1] == 0);
+  handleConfigCommand(("SET_KTT 0 2 1 " + std::to_string(KEY_TAB)).c_str(), false);
+  handleConfigCommand("SET_KEY 0 2 1 106 0 0", false);
+  assert(TTAPMAP[0][2][1] == 0);
+}
+
+TEST(test_triple_tap_fw_version_is_raised) {
+  assert(DACTYL_FW_VERSION >= 65);
 }
 
 // -----------------------------------------------------------------------------

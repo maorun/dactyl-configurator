@@ -630,6 +630,8 @@ function normalizeKeyCell(cell) {
     tap: typeof cell.tap === "string" ? cell.tap : "NONE",
     hold: typeof cell.hold === "string" ? cell.hold : "NONE",
     dtap: typeof cell.dtap === "string" ? cell.dtap : "NONE",
+    // Dreifach-Tipp-Aktion (TTAPMAP): fehlt das Feld, gilt keine Aktion
+    ...(typeof cell.ttap === "string" && cell.ttap !== "" && cell.ttap !== "NONE" ? { ttap: cell.ttap } : {}),
     // Eigener Tapping-Term in ms (100..500); ohne gültigen Wert fehlt das Feld (= Wert der Hälfte)
     ...(Number.isInteger(cell.tapTerm) && cell.tapTerm >= 100 && cell.tapTerm <= 500 ? { tapTerm: cell.tapTerm } : {}),
     // Eigene Hold-Tap-Variante (1..3 = Modus + 1); ohne gültigen Wert fehlt das Feld (= holdTapMode der Hälfte)
@@ -812,7 +814,7 @@ function remapLeaderSequences(sequences, prefix, idx) {
 // Alte Zellen im String-Format ("PAIR_2") zählen als Tap-Aktion.
 function isKeyPairUsed(layers, idx) {
   const code = `PAIR_${idx}`;
-  const uses = k => (typeof k === "string" ? k === code : !!k && (k.tap === code || k.hold === code || k.dtap === code));
+  const uses = k => (typeof k === "string" ? k === code : !!k && (k.tap === code || k.hold === code || k.dtap === code || k.ttap === code));
   return (layers || []).some(layer => (layer || []).some(row => (row || []).some(uses)));
 }
 
@@ -844,7 +846,7 @@ function removeKeyPairAt(config, idx) {
   const layers = JSON.parse(JSON.stringify(config.layers || []));
   layers.forEach(layer => (layer || []).forEach(row => (row || []).forEach((k, c) => {
     if (typeof k === "string") row[c] = remap(k);
-    else if (k && typeof k === "object") ["tap", "hold", "dtap"].forEach(f => { if (f in k) k[f] = remap(k[f]); });
+    else if (k && typeof k === "object") ["tap", "hold", "dtap", "ttap"].forEach(f => { if (f in k) k[f] = remap(k[f]); });
   })));
   const combos = JSON.parse(JSON.stringify(config.combos || [])).map(cb => (cb && "action" in cb ? { ...cb, action: remap(cb.action) } : cb));
   const leaderSequences = remapLeaderSequences(config.leaderSequences, "PAIR_", idx).sequences;
@@ -1092,7 +1094,7 @@ function macroSaveIndex(macros, editIndex) {
 function isMacroUsed(layers, idx, sequences) {
   const code = `MACRO_${idx}`;
   if (isLeaderActionUsed(sequences, code)) return true;
-  const uses = k => (typeof k === "string" ? k === code : !!k && (k.tap === code || k.hold === code || k.dtap === code));
+  const uses = k => (typeof k === "string" ? k === code : !!k && (k.tap === code || k.hold === code || k.dtap === code || k.ttap === code));
   return (layers || []).some(layer => (layer || []).some(row => (row || []).some(uses)));
 }
 
@@ -1102,7 +1104,7 @@ function remapLayerCodes(layers, remap) {
   const next = JSON.parse(JSON.stringify(layers || []));
   next.forEach((layer, l) => (layer || []).forEach((row, r) => (row || []).forEach((k, c) => {
     if (typeof k === "string") row[c] = remap(k, { l, r, c, field: null });
-    else if (k && typeof k === "object") ["tap", "hold", "dtap"].forEach(f => { if (f in k) k[f] = remap(k[f], { l, r, c, field: f }); });
+    else if (k && typeof k === "object") ["tap", "hold", "dtap", "ttap"].forEach(f => { if (f in k) k[f] = remap(k[f], { l, r, c, field: f }); });
   })));
   return next;
 }
@@ -1275,7 +1277,7 @@ function validateConfigShape(cfg, profile) {
   // Den Slot hat nur der Master: auf der anderen Hälfte tun DM_REC, DM_PLAY und DM_SAVE nichts (wie validate_config in server.py)
   if (profile && !profile.master && Array.isArray(cfg.layers) &&
       cfg.layers.some(layer => Array.isArray(layer) && layer.some(row => Array.isArray(row) && row.some(cell => {
-        const actions = typeof cell === "string" ? [cell] : (cell && typeof cell === "object" ? [cell.tap, cell.hold, cell.dtap] : []);
+        const actions = typeof cell === "string" ? [cell] : (cell && typeof cell === "object" ? [cell.tap, cell.hold, cell.dtap, cell.ttap] : []);
         return actions.some(isDynamicMacroCode);
       })))) {
     throw new Error(`Dynamische Makros (DM_REC, DM_PLAY, DM_SAVE) gelten nur für die ${Dactyl.SIDE_PROFILES[Dactyl.getMasterSide()].label} (Master).`);
@@ -1283,14 +1285,14 @@ function validateConfigShape(cfg, profile) {
   // Auch den Host-Slot hat nur der Master (wie validate_config in server.py)
   if (profile && !profile.master && Array.isArray(cfg.layers) &&
       cfg.layers.some(layer => Array.isArray(layer) && layer.some(row => Array.isArray(row) && row.some(cell => {
-        const actions = typeof cell === "string" ? [cell] : (cell && typeof cell === "object" ? [cell.tap, cell.hold, cell.dtap] : []);
+        const actions = typeof cell === "string" ? [cell] : (cell && typeof cell === "object" ? [cell.tap, cell.hold, cell.dtap, cell.ttap] : []);
         return actions.some(isBleHostCode);
       })))) {
     throw new Error(`BLE-Host-Slots (HOST_1 .. HOST_3) gelten nur für die ${Dactyl.SIDE_PROFILES[Dactyl.getMasterSide()].label} (Master).`);
   }
   if (profile && !profile.master && Array.isArray(cfg.layers) &&
       cfg.layers.some(layer => Array.isArray(layer) && layer.some(row => Array.isArray(row) && row.some(cell => {
-        const actions = typeof cell === "string" ? [cell] : (cell && typeof cell === "object" ? [cell.tap, cell.hold, cell.dtap] : []);
+        const actions = typeof cell === "string" ? [cell] : (cell && typeof cell === "object" ? [cell.tap, cell.hold, cell.dtap, cell.ttap] : []);
         return actions.some(isKeepAwakeCode);
       })))) {
     throw new Error(`Keep-awake (KEEP_AWAKE) gilt nur für die ${Dactyl.SIDE_PROFILES[Dactyl.getMasterSide()].label} (Master).`);
@@ -1351,7 +1353,7 @@ function swapLayersWithRefs(config, layerA, layerB) {
     if (typeof cell === "string") return mapAction(cell);
     if (!cell || typeof cell !== "object") return cell;
     const next = { ...cell };
-    for (const f of ["tap", "hold", "dtap"]) if (f in next) next[f] = mapAction(next[f]);
+    for (const f of ["tap", "hold", "dtap", "ttap"]) if (f in next) next[f] = mapAction(next[f]);
     return next;
   }) : row)) : layer));
   if (Array.isArray(config.layerNames)) {
@@ -1458,7 +1460,8 @@ function mirrorLayerAcrossSides(layer, srcProfile, dstProfile) {
       if (!cell || typeof cell !== "object") continue;
       const out = JSON.parse(JSON.stringify(normalizeKeyCell(cell)));
       const originalTap = out.tap;
-      for (const field of ["tap", "hold", "dtap"]) {
+      for (const field of ["tap", "hold", "dtap", "ttap"]) {
+        if (!(field in out)) continue;
         out[field] = mirrorActionCode(out[field]);
         // Tastenpaare und Makros sind Listen je Hälfte: der Index würde auf der Zielhälfte etwas anderes meinen
         if (pairIndexFromCode(out[field]) >= 0 || macroIndexFromCode(out[field]) >= 0) out[field] = "NONE";
@@ -2146,7 +2149,7 @@ function topCorrectedKeys(stats, limit = CORRECTION_TOP) {
 
 function createDeviceSnapshot() {
   return {
-    names: null, tap: [], hold: [], dtap: [], term: [], flavor: [], qtap: [],
+    names: null, tap: [], hold: [], dtap: [], ttap: [], term: [], flavor: [], qtap: [],
     chordalEx: null, // CHORDAL_EX-Zeile (Firmware vor Stand 53 sendet keine): 16-stelliger Hex-String oder null
     counts: { combos: null, pairs: null, macros: null, overrides: null, leader: null, altrep: null }, combos: [], pairs: [], macros: [], overrides: [], leader: [], altrep: [], macroLens: [], macroRep: [], listsBroken: false,
     // DEVICE_INFO der Hälfte (nur beim Laden der kompletten Config gelesen), sonst null
@@ -2348,7 +2351,7 @@ function describeMacroSteps(steps) {
 
 // Speichert eine Matrix aus GET_CONFIG als Zahlencodes. Gibt true zurück, wenn übernommen.
 function captureMatrixData(snapshot, field, data) {
-  if (!snapshot || !["tap", "hold", "dtap", "term", "flavor", "qtap"].includes(field)) return false;
+  if (!snapshot || !["tap", "hold", "dtap", "ttap", "term", "flavor", "qtap"].includes(field)) return false;
   if (!data || !isValidIndex(data.l, NUM_LAYERS) || !Array.isArray(data.k)) return false;
   const matrix = [];
   for (let r = 0; r < NUM_ROWS; r++) {
@@ -2388,6 +2391,12 @@ function diffKeymap(cfg, snapshot, profile) {
         if (!isPhysicalKey(r, c, profile)) continue;
         const local = keyToNumericActions((layer[r] || [])[c]);
         const device = normalizeDeviceActions(snapshot.tap[l][r][c], snapshot.hold[l][r][c], snapshot.dtap[l][r][c]);
+        // Dreifach-Tipp-Aktion: nur vergleichen, wenn das Gerät TTAP_DATA meldet (Firmware davor kennt sie nicht);
+        // sie wirkt nur mit Tap- und Doppel-Tipp-Aktion
+        if (snapshot.ttap && snapshot.ttap[l]) {
+          local.ttapCode = keyTtapCode((layer[r] || [])[c]);
+          device.ttapCode = device.tapCode && device.dtapCode ? (snapshot.ttap[l][r][c] || 0) : 0;
+        }
         // Eigener Tapping-Term: nur vergleichen, wenn das Gerät TERM_DATA meldet (Firmware davor kennt ihn nicht)
         if (snapshot.term && snapshot.term[l]) {
           local.tapTerm = keyTapTerm((layer[r] || [])[c]);
@@ -2404,7 +2413,7 @@ function diffKeymap(cfg, snapshot, profile) {
           device.quickTap = device.holdCode && !device.dtapCode ? (snapshot.qtap[l][r][c] || 0) : 0;
         }
         if (local.tapCode !== device.tapCode || local.holdCode !== device.holdCode || local.dtapCode !== device.dtapCode ||
-            (local.tapTerm || 0) !== (device.tapTerm || 0) || (local.holdFlavor || 0) !== (device.holdFlavor || 0) || (local.quickTap || 0) !== (device.quickTap || 0)) {
+            (local.ttapCode || 0) !== (device.ttapCode || 0) || (local.tapTerm || 0) !== (device.tapTerm || 0) || (local.holdFlavor || 0) !== (device.holdFlavor || 0) || (local.quickTap || 0) !== (device.quickTap || 0)) {
           keys.push({ l, r, c, device, local });
         }
       }
@@ -2524,8 +2533,8 @@ function buildConfigFromSnapshot(snapshot, baseCfg, profile) {
   const tapOf = code => findDefinitionByCode(code).tap;
   const layers = Array.from({ length: NUM_LAYERS }, () => transparentLayer());
   for (let l = 0; l < NUM_LAYERS; l++) {
-    for (const field of ["tap", "hold", "dtap", "term", "flavor", "qtap"]) {
-      if ((field === "term" || field === "flavor" || field === "qtap") && !snapshot[field][l]) continue;
+    for (const field of ["tap", "hold", "dtap", "ttap", "term", "flavor", "qtap"]) {
+      if ((field === "ttap" || field === "term" || field === "flavor" || field === "qtap") && !snapshot[field][l]) continue;
       applyMatrixData(layers, field, { l, k: snapshot[field][l] });
     }
   }
@@ -2618,6 +2627,7 @@ function describeKeyActions(actions) {
   let text = findDefinitionByCode(actions.tapCode).label;
   if (actions.holdCode) text += ` · Halten: ${findDefinitionByCode(actions.holdCode).label}`;
   if (actions.dtapCode) text += ` · 2×: ${findDefinitionByCode(actions.dtapCode).label}`;
+  if (actions.ttapCode) text += ` · 3×: ${findDefinitionByCode(actions.ttapCode).label}`;
   if (actions.tapTerm) text += ` · Term: ${actions.tapTerm} ms`;
   if (actions.quickTap) text += ` · Quick-Tap: ${actions.quickTap === QUICK_TAP_KEY_OFF ? "aus" : actions.quickTap + " ms"}`;
   if (actions.holdFlavor) text += ` · Variante: ${HOLD_FLAVOR_LABELS[actions.holdFlavor]}`;
@@ -2678,13 +2688,13 @@ function removeLayoutProfile(profiles, name) {
 // Tap, Halten und Doppel-Tipp einer Zelle; "NONE" steht für keine Aktion (auch "", "0" und fehlende Werte)
 function lintCellActions(cell) {
   const norm = v => (typeof v === "string" && v !== "" && v !== "0") ? v : "NONE";
-  if (typeof cell === "string") return { tap: norm(cell), hold: "NONE", dtap: "NONE" };
+  if (typeof cell === "string") return { tap: norm(cell), hold: "NONE", dtap: "NONE", ttap: "NONE" };
   const c = cell && typeof cell === "object" ? cell : {};
-  return { tap: norm(c.tap), hold: norm(c.hold), dtap: norm(c.dtap) };
+  return { tap: norm(c.tap), hold: norm(c.hold), dtap: norm(c.dtap), ttap: norm(c.ttap) };
 }
 
 function lintHasAction(a) {
-  return a.tap !== "NONE" || a.hold !== "NONE" || a.dtap !== "NONE";
+  return a.tap !== "NONE" || a.hold !== "NONE" || a.dtap !== "NONE" || a.ttap !== "NONE";
 }
 
 function lintCellAt(cfg, layer, r, c) {
@@ -2698,7 +2708,9 @@ function lintCellAt(cfg, layer, r, c) {
 function lintResolvedCell(cfg, layer, r, c) {
   let a = lintCellAt(cfg, layer, r, c);
   if (layer > 0 && !lintHasAction(a)) a = lintCellAt(cfg, 0, r, c);
-  if (a.tap === "NONE") return { tap: a.hold, hold: "NONE", dtap: "NONE" };
+  if (a.tap === "NONE") return { tap: a.hold, hold: "NONE", dtap: "NONE", ttap: "NONE" };
+  // Wie die Firmware: ohne Doppel-Tipp-Aktion bleibt eine Dreifach-Tipp-Aktion ohne Wirkung
+  if (a.dtap === "NONE" && a.ttap !== "NONE") return { ...a, ttap: "NONE" };
   return a;
 }
 
@@ -2757,7 +2769,7 @@ function lintOverrideKeyMapped(configs, sides, profiles, o) {
 // Alle Aktionen, die diese aufgelöste Taste auslösen kann
 function lintEffectiveActions(cfg, layer, r, c) {
   const a = lintResolvedCell(cfg, layer, r, c);
-  return [a.tap, a.hold, a.dtap].filter(x => x !== "NONE");
+  return [a.tap, a.hold, a.dtap, a.ttap].filter(x => x !== "NONE");
 }
 
 // MO_n / TG_n / OSL_n / TT_n / LAYER_UP / LAYER_DOWN / LAYER_LOCK (auch als Firmware-Name ACT_...); sonst null
@@ -2795,7 +2807,7 @@ function lintLayerHasOwnContent(cfg, profile, layer) {
       const own = lintCellAt(cfg, layer, r, c);
       if (!lintHasAction(own)) continue;
       const base = lintCellAt(cfg, 0, r, c);
-      if (own.tap !== base.tap || own.hold !== base.hold || own.dtap !== base.dtap) return true;
+      if (own.tap !== base.tap || own.hold !== base.hold || own.dtap !== base.dtap || own.ttap !== base.ttap) return true;
     }
   }
   return false;
@@ -2829,7 +2841,7 @@ function findActionUsages(config, code, side = null) {
   const layers = Array.isArray(config.layers) ? config.layers : [];
   layers.forEach((layer, l) => (Array.isArray(layer) ? layer : []).forEach((row, r) => (Array.isArray(row) ? row : []).forEach((_, c) => {
     const a = lintCellActions(row[c]);
-    for (const slot of ["tap", "hold", "dtap"]) {
+    for (const slot of ["tap", "hold", "dtap", "ttap"]) {
       // Alte Configs speichern Modifier-Aktionen für Halten und Doppel-Tipp als MOD_*; sie zählen wie die KEY_*-Modifier
       const value = slot !== "tap" ? normalizeHoldCode(a[slot]) : a[slot];
       if (value === code) hits.push({ kind: "key", side, layer: l, r, c, slot });
@@ -3153,7 +3165,7 @@ function buildLayerOverview(cfg, profile) {
         return {
           r, c, isThumb, exists: false, transparent: false, empty: true,
           hasOwn: false, conflict: false, conflictReason: "", label: "",
-          tap: "NONE", hold: "NONE", dtap: "NONE", inheritedLabel: ""
+          tap: "NONE", hold: "NONE", dtap: "NONE", ttap: "NONE", inheritedLabel: ""
         };
       }
       const own = lintCellAt(cfg, l, r, c);
@@ -3196,6 +3208,7 @@ function buildLayerOverview(cfg, profile) {
         tap: own.tap,
         hold: own.hold,
         dtap: own.dtap,
+        ttap: own.ttap,
         conflict: false,
         conflictReason: ""
       };
@@ -3281,15 +3294,15 @@ function buildLayerSheet(configs, profiles, labelFor, sideOrder) {
   for (const side of sides) overviews[side] = buildLayerOverview(configs[side], profiles[side]);
 
   const sheetKey = key => {
-    if (!key.exists) return { r: key.r, c: key.c, isThumb: key.isThumb, exists: false, transparent: false, tap: "", hold: "", dtap: "" };
+    if (!key.exists) return { r: key.r, c: key.c, isThumb: key.isThumb, exists: false, transparent: false, tap: "", hold: "", dtap: "", ttap: "" };
     if (key.transparent) {
-      return { r: key.r, c: key.c, isThumb: key.isThumb, exists: true, transparent: true, tap: (key.inheritedLabel === "---" || key.inheritedLabel === "•") ? "" : key.inheritedLabel, hold: "", dtap: "" };
+      return { r: key.r, c: key.c, isThumb: key.isThumb, exists: true, transparent: true, tap: (key.inheritedLabel === "---" || key.inheritedLabel === "•") ? "" : key.inheritedLabel, hold: "", dtap: "", ttap: "" };
     }
     // Eigene Beschriftung der Taste gewinnt; sonst die Beschriftung des Codes wie bei Halten und Doppel-Tipp
     const custom = key.ownLabel && key.ownLabel !== String(key.tap).replace(/^KEY_/, "");
     return {
       r: key.r, c: key.c, isThumb: key.isThumb, exists: true, transparent: false,
-      tap: custom ? key.ownLabel : nice(key.tap), hold: nice(key.hold), dtap: nice(key.dtap)
+      tap: custom ? key.ownLabel : nice(key.tap), hold: nice(key.hold), dtap: nice(key.dtap), ttap: nice(key.ttap)
     };
   };
 

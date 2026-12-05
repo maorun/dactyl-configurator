@@ -90,7 +90,7 @@
     if (!cell || typeof cell !== "object") return false;
     const tap = str(cell.tap ?? "NONE");
     if (tap === "" || tap === "NONE") return isAction(str(cell.hold ?? "NONE"));
-    return [tap, str(cell.hold ?? "NONE"), str(cell.dtap ?? "NONE")].some(isAction);
+    return [tap, str(cell.hold ?? "NONE"), str(cell.dtap ?? "NONE"), str(cell.ttap ?? "NONE")].some(isAction);
   }
 
   // Verstöße gegen die fehlenden Tasten der Hälfte, dieselben Regeln wie validate_config in server.py:

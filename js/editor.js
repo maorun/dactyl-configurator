@@ -475,7 +475,7 @@ function holdSublabel(code) {
 }
 
 // Präfix der Optionen in den Auswahllisten für Halte- und Doppel-Tipp-Aktion
-const OPTIONAL_ACTION_PREFIX = { holdActionSelect: "Halten = ", dtapActionSelect: "2× Tippen = " };
+const OPTIONAL_ACTION_PREFIX = { holdActionSelect: "Halten = ", dtapActionSelect: "2× Tippen = ", ttapActionSelect: "3× Tippen = " };
 
 // Gruppe "Sonderzeichen (macOS US)" als Daten; charPairs = auch Option-Zeichen, die ein Tastenpaar brauchen
 function deMacCharGroup({ charPairs = false, prefix = "" } = {}) {
@@ -773,7 +773,7 @@ function fillKeycodeSelect(select, options = {}) {
 
 // Text eines Treffers von findActionUsages. layerName: Name einer Ebene. Zeilen zählen ab 1, Tastenpaare und Makros ab 0 wie ihre Tabellen.
 function describeActionUsage(hit, layerName) {
-  const slots = { tap: "Tippen", hold: "Halten", dtap: "2× Tippen" };
+  const slots = { tap: "Tippen", hold: "Halten", dtap: "2× Tippen", ttap: "3× Tippen" };
   switch (hit.kind) {
     case "key": return `Ebene ${hit.layer} (${layerName(hit.layer)}), R${hit.r}C${hit.c}: ${slots[hit.slot]}`;
     case "combo": return `Combo in Zeile ${hit.index + 1}${hit.name ? ` (${hit.name})` : ""}`;
@@ -856,6 +856,7 @@ function populateKeycodeSelects() {
   fillKeycodeSelect(document.getElementById("comboActionSelect"));
   fillKeycodeSelect(document.getElementById("holdActionSelect"), { holdMode: true, charPairs: true });
   fillKeycodeSelect(document.getElementById("dtapActionSelect"), { holdMode: true, prefix: OPTIONAL_ACTION_PREFIX.dtapActionSelect, charPairs: true });
+  fillKeycodeSelect(document.getElementById("ttapActionSelect"), { holdMode: true, prefix: OPTIONAL_ACTION_PREFIX.ttapActionSelect, charPairs: true });
   Object.keys(FILTER_BLOCKS_BUTTON).forEach(id => {
     const input = document.querySelector(`[data-filter-for="${id}"]`);
     if (input) input.addEventListener("input", () => applySelectFilter(id));
@@ -894,7 +895,7 @@ function selectFilterHint(query, matches, selectedHidden, selectedText) {
 
 // Auswahl-IDs, deren Suche den Übernehmen- bzw. Speichern-Knopf sperrt
 const FILTER_BLOCKS_BUTTON = {
-  primaryActionSelect: "btnApplyKey", holdActionSelect: "btnApplyKey", dtapActionSelect: "btnApplyKey",
+  primaryActionSelect: "btnApplyKey", holdActionSelect: "btnApplyKey", dtapActionSelect: "btnApplyKey", ttapActionSelect: "btnApplyKey",
   comboActionSelect: "btnSaveCombo",
   keyPairFirstSelect: "btnAddKeyPair", keyPairSecondSelect: "btnAddKeyPair", macroStepCode: "btnAddMacroStep"
 };
@@ -1390,6 +1391,14 @@ function createKeycapElement(r, c, side, keyData, isThumb = false) {
     keyEl.appendChild(dtapEl);
   }
 
+  if (keyData.ttap && keyData.ttap !== "NONE") {
+    const ttapEl = document.createElement("span");
+    ttapEl.className = "key-sublabel";
+    ttapEl.textContent = `3× ${holdSublabel(keyData.ttap)}`;
+    ttapEl.title = `3× Tippen = ${keyData.ttap}`;
+    keyEl.appendChild(ttapEl);
+  }
+
   const posEl = document.createElement("span");
   posEl.className = "key-pos";
   posEl.textContent = `${side} R${r}C${c}`;
@@ -1474,11 +1483,12 @@ function updateInspector(r, c) {
   const layer = currentConfig.layers[activeLayerIndex] || currentConfig.layers[0];
   const keyData = (layer[r] && layer[r][c]) ? layer[r][c] : { label: "", tap: "NONE", hold: "NONE" };
 
-  ["primaryActionSelect", "holdActionSelect", "dtapActionSelect"].forEach(clearSelectFilter);
+  ["primaryActionSelect", "holdActionSelect", "dtapActionSelect", "ttapActionSelect"].forEach(clearSelectFilter);
   labelInput.value = keyData.label || "";
   primarySelect.value = keyData.tap || "KEY_SPACE";
   setOptionalActionSelect(holdSelect, normalizeHoldCode(keyData.hold));
   setOptionalActionSelect(document.getElementById("dtapActionSelect"), normalizeHoldCode(keyData.dtap));
+  setOptionalActionSelect(document.getElementById("ttapActionSelect"), normalizeHoldCode(keyData.ttap));
   const termInput = document.getElementById("keyTapTermInput");
   if (termInput) termInput.value = Number.isInteger(keyData.tapTerm) && keyData.tapTerm > 0 ? keyData.tapTerm : "";
   const quickTapInput = document.getElementById("keyQuickTapInput");

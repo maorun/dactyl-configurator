@@ -160,7 +160,7 @@ function findLayerTriggerKey(targetLayer, side = editSide) {
   for (let r = 0; r < 6; r++) {
     for (let c = 0; c < 7; c++) {
       const k = base[r] && base[r][c];
-      if (k && [k.tap, k.hold, k.dtap].some(a => a === moCode || a === tgCode || a === ttCode)) {
+      if (k && [k.tap, k.hold, k.dtap, k.ttap].some(a => a === moCode || a === tgCode || a === ttCode)) {
         return { r, c, label: k.label || moCode };
       }
     }

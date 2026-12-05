@@ -359,6 +359,67 @@ class TestServerAndCodegen(unittest.TestCase):
         self.assertNotIn("KEY_ESC", server.generate_keymap_cpp(layers))
         self.assertNotIn("KEY_ESC", server.generate_holdmap_cpp(layers))
 
+    def test_ttapmap_codegen(self):
+        layers = [[[{"tap": "KEY_J", "dtap": "KEY_ESC", "ttap": "KEY_TAB"},
+                    {"tap": "KEY_K", "ttap": "KEY_TAB"},                       # ohne Doppel-Tipp ohne Wirkung
+                    {"tap": "NONE", "dtap": "KEY_B", "ttap": "KEY_TAB"},       # ohne Tap ohne Wirkung
+                    {"tap": "KEY_L", "dtap": "KEY_ESC", "ttap": "DEEP_SLEEP"},
+                    {"tap": "KEY_M", "dtap": "KEY_ESC", "ttap": "MACRO_5"},
+                    {"tap": "KEY_N", "dtap": "KEY_ESC", "ttap": 5},            # ungültiger Typ: keine Aktion
+                    "KEY_O"]]]
+        block = server.generate_ttapmap_cpp(layers)
+        self.assertIn("// [[[START_TTAPMAP]]]", block)
+        self.assertIn("// [[[END_TTAPMAP]]]", block)
+        self.assertIn("uint16_t TTAPMAP[NUM_LAYERS][6][7]", block)
+        row0 = [ln for ln in block.splitlines() if ln.strip().startswith("{ KEY_TAB")][0]
+        cells = [c.strip() for c in row0.strip().strip("{},").split(",")]
+        self.assertEqual(cells[:7], ["KEY_TAB", "0", "0", "ACT_DEEP_SLEEP", "(ACT_MACRO_BASE + 5)", "0", "0"])
+        self.assertEqual(server.cell_ttap({"tap": "KEY_J", "dtap": "KEY_ESC", "ttap": "KEY_TAB"}), "KEY_TAB")
+        self.assertEqual(server.cell_ttap({"tap": "KEY_J", "dtap": "NONE", "ttap": "KEY_TAB"}), "NONE")
+        self.assertEqual(server.cell_ttap("KEY_J"), "NONE")
+        # Leere Doppel-Tipp-Aktion zählt wie "NONE" (die App liefert dann ebenfalls keine Dreifach-Tipp-Aktion)
+        self.assertEqual(server.cell_ttap({"tap": "KEY_J", "dtap": "", "ttap": "KEY_TAB"}), "NONE")
+        # Die anderen Maps tragen die Dreifach-Tipp-Aktion nicht
+        self.assertNotIn("KEY_TAB", server.generate_dtapmap_cpp(layers))
+        self.assertNotIn("KEY_TAB", server.generate_keymap_cpp(layers))
+        self.assertNotIn("KEY_TAB", server.generate_holdmap_cpp(layers))
+
+    def test_ttapmap_render_and_validation(self):
+        content = ("// [[[START_KEYMAP]]]\n// [[[END_KEYMAP]]]\n// [[[START_HOLDMAP]]]\n// [[[END_HOLDMAP]]]\n"
+                   "// [[[START_DTAPMAP]]]\n// [[[END_DTAPMAP]]]\n// [[[START_TTAPMAP]]]\nold\n// [[[END_TTAPMAP]]]\n")
+        layers = [[[{"tap": "KEY_J", "dtap": "KEY_ESC", "ttap": "KEY_TAB"}]]]
+        out = server.render_ino_content(content, {"layers": layers})
+        self.assertIn("KEY_TAB", out.split("START_TTAPMAP")[1])
+        self.assertNotIn("old", out)
+        # Ältere Vorlage ohne Block bleibt gültig
+        out = server.render_ino_content(content.split("// [[[START_TTAPMAP]]]")[0], {"layers": layers})
+        self.assertNotIn("TTAPMAP", out)
+        # Bereichsprüfung: ein Aktionscode muss Text sein; Zahlen, Listen und Objekte werden abgelehnt
+        for bad in (5, 1.5, True, ["KEY_TAB"], {"a": 1}):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    server.validate_config({"layers": [[[{"tap": "KEY_J", "dtap": "KEY_ESC", "ttap": bad}]]]})
+        for good in ("KEY_TAB", "NONE", "", None, "DEEP_SLEEP", "MACRO_3"):
+            with self.subTest(good=good):
+                server.validate_config({"layers": [[[{"tap": "KEY_J", "dtap": "KEY_ESC", "ttap": good}]]]})
+        # Die Prüfungen der Hälften gelten auch für die Dreifach-Tipp-Aktion
+        with self.assertRaises(ValueError):
+            server.validate_config({"layers": [[[{"tap": "KEY_J", "dtap": "KEY_ESC", "ttap": "HOST_2"}]]]}, "L")
+        with self.assertRaises(ValueError):
+            server.validate_config({"layers": [[[{"tap": "KEY_J", "dtap": "KEY_ESC", "ttap": "KEEP_AWAKE"}]]]}, "L")
+        with self.assertRaises(ValueError):
+            server.validate_config({"layers": [[[{"tap": "KEY_J", "dtap": "KEY_ESC", "ttap": "DM_REC"}]]]}, "L")
+        server.validate_config({"layers": [[[{"tap": "KEY_J", "dtap": "KEY_ESC", "ttap": "HOST_2"}]]]}, "R")
+
+    def test_ttapmap_marker_in_both_sketches_and_fw_version(self):
+        root = os.path.join(os.path.dirname(__file__), "..")
+        for sketch in ("firmware/dactyl_right/dactyl_right.ino", "firmware/dactyl_left/dactyl_left.ino"):
+            with self.subTest(sketch=sketch):
+                with open(os.path.join(root, sketch), encoding="utf-8") as f:
+                    src = f.read()
+                self.assertIn("// [[[START_TTAPMAP]]]\nuint16_t TTAPMAP[NUM_LAYERS][6][7] = {};\n// [[[END_TTAPMAP]]]", src)
+        self.assertGreaterEqual(server.read_firmware_version(), 65)
+
     def test_render_ino_requires_dtapmap_marker(self):
         content = "// [[[START_KEYMAP]]]\n// [[[END_KEYMAP]]]\n// [[[START_HOLDMAP]]]\n// [[[END_HOLDMAP]]]"
         with self.assertRaises(ValueError):

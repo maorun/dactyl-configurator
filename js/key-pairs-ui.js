@@ -12,7 +12,7 @@ function keycodeLabel(code) {
 
 // Tap- und Halte-Auswahl im Inspektor: Gruppe "Tastenpaare" mit den aktuell definierten Paaren
 function refreshKeyPairOptions() {
-  ["primaryActionSelect", "holdActionSelect", "dtapActionSelect"].forEach(id => {
+  ["primaryActionSelect", "holdActionSelect", "dtapActionSelect", "ttapActionSelect"].forEach(id => {
     const select = document.getElementById(id);
     if (!select) return;
     const prefix = OPTIONAL_ACTION_PREFIX[id] || "";

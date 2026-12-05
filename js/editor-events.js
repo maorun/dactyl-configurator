@@ -371,13 +371,19 @@ function setupEventListeners() {
     const resolved = resolveCharPairActions({
       tap: primarySelect.value,
       hold: holdSelect.value,
-      dtap: document.getElementById("dtapActionSelect").value
+      dtap: document.getElementById("dtapActionSelect").value,
+      ttap: document.getElementById("ttapActionSelect").value
     }, currentConfig.keyPairs);
     if (!resolved) {
       showToast(`Kein Platz für ein neues Tastenpaar: maximal ${MAX_KEY_PAIRS} Paare. Lösche zuerst ein Paar.`);
       return;
     }
-    const { tap, hold, dtap } = resolved.actions;
+    const { tap, hold, dtap, ttap } = resolved.actions;
+    // Die Dreifach-Tipp-Aktion wirkt nur mit Tap- und Doppel-Tipp-Aktion (wie Firmware und server.py): sonst nicht still verwerfen
+    if (ttap && ttap !== "NONE" && (!dtap || dtap === "NONE" || !tap || tap === "NONE")) {
+      showToast("Die Dreifach-Tipp-Aktion wirkt nur mit einer Tap- und einer Doppel-Tipp-Aktion.");
+      return;
+    }
     // Neue Paare gehören zur Tastenänderung: ein eigener Revert würde ein noch genutztes Paar entfernen
     const firstAddedIdx = appendResolvedPairs(currentConfig.keyPairs, resolved.added);
     if (resolved.added.length) renderKeyPairs();
@@ -388,6 +394,8 @@ function setupEventListeners() {
     const newDesc = label || (tap && tap !== "NONE" ? tap : (hold || "---"));
 
     const newKey = { label, tap, hold, dtap };
+    // Dreifach-Tipp-Aktion: das Feld steht nur an Tasten, die eine tragen
+    if (ttap && ttap !== "NONE") newKey.ttap = ttap;
     if (termValue > 0) newKey.tapTerm = termValue;
     const flavorValue = parseInt(document.getElementById("keyHoldFlavorSelect")?.value ?? "0", 10);
     if (flavorValue >= 1 && flavorValue <= HOLD_FLAVOR_MAX) newKey.holdFlavor = flavorValue;

@@ -620,6 +620,15 @@ function keyToNumericActions(k) {
   return { tapCode: actionCodeToNumeric(tap), holdCode: actionCodeToNumeric(hold), dtapCode: actionCodeToNumeric(dtap) };
 }
 
+// Dreifach-Tipp-Code einer Taste für SET_KTT (TTAPMAP). Er wirkt nur mit Tap- und Doppel-Tipp-Aktion (wie in
+// Firmware und server.py): sonst 0.
+function keyTtapCode(k) {
+  if (!k || typeof k !== "object") return 0;
+  const a = keyToNumericActions(k);
+  if (!a.tapCode || !a.dtapCode) return 0;
+  return (typeof k.ttap === "string" && k.ttap !== "NONE") ? actionCodeToNumeric(k.ttap) : 0;
+}
+
 // Eigener Tapping-Term einer Taste in ms: 0 = Wert der Hälfte. Wirkt nur bei einer Halte- oder Doppel-Tipp-Aktion
 // mit Tap (wie in Firmware und server.py): sonst 0.
 function keyTapTerm(k) {
@@ -650,9 +659,9 @@ function keyQuickTap(k) {
   return Number.isInteger(v) && v >= 10 && v <= 500 ? v : 0;
 }
 
-// GET_CONFIG sendet pro Ebene LAYER_DATA (Tap), HOLD_DATA (Halten), DTAP_DATA (Doppel-Tipp) und
+// GET_CONFIG sendet pro Ebene LAYER_DATA (Tap), HOLD_DATA (Halten), DTAP_DATA (Doppel-Tipp), TTAP_DATA (Dreifach-Tipp) und
 // TERM_DATA (eigener Tapping-Term in ms) und FLAVOR_DATA (eigene Hold-Tap-Variante)
-const MATRIX_DATA_FIELDS = { "LAYER_DATA:": "tap", "HOLD_DATA:": "hold", "DTAP_DATA:": "dtap", "TERM_DATA:": "term", "FLAVOR_DATA:": "flavor", "QTAP_DATA:": "qtap" };
+const MATRIX_DATA_FIELDS = { "LAYER_DATA:": "tap", "HOLD_DATA:": "hold", "DTAP_DATA:": "dtap", "TTAP_DATA:": "ttap", "TERM_DATA:": "term", "FLAVOR_DATA:": "flavor", "QTAP_DATA:": "qtap" };
 
 // Übernimmt eine Matrix aus GET_CONFIG in layers. LAYER_DATA setzt die Taste neu (Halten und
 // Doppel-Tipp folgen danach), HOLD_DATA/DTAP_DATA setzen nur ihr Feld. Gerätedaten nur innerhalb der
@@ -667,6 +676,13 @@ function applyMatrixData(layers, field, data) {
     for (let c = 0; c < Math.min(data.k[r].length, NUM_COLS); c++) {
       const code = data.k[r][c];
       if (!Number.isInteger(code) || code < 0 || code > 0xFFFF) continue;
+      if (field === "ttap") {
+        // Dreifach-Tipp-Aktion: das Feld steht nur an Tasten, die eine tragen (0 = keine)
+        if (!layer[r][c]) layer[r][c] = { label: "---", tap: "NONE", hold: "NONE", dtap: "NONE" };
+        if (code === 0) delete layer[r][c].ttap;
+        else layer[r][c].ttap = findDefinitionByCode(code).tap;
+        continue;
+      }
       if (field === "term") {
         if (!layer[r][c]) layer[r][c] = { label: "---", tap: "NONE", hold: "NONE", dtap: "NONE" };
         if (code >= 100 && code <= 500) layer[r][c].tapTerm = code;

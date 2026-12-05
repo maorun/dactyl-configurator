@@ -23,15 +23,6 @@ Rules for this file:
 
 ## Priority 3
 
-### Triple-tap action per key (`TTAPMAP`)
-
-- **Rank:** Feature model. Total 23/40 (typing 6, configuration 4, harmony 7, safety 6). Effort M. Estimate.
-- **Area:** feature, firmware, keymap, app.
-- **Code:** `firmware/dactyl_right/DactylLogic.h` (`DoubleTapKey`, `resolveKeyActions`, `DTAPMAP`, `saveKeymapToNVS`, `GET_CONFIG`), `firmware/dactyl_right/DactylSplitHid.h` (`SPLIT_OP_TAP_PENDING`), `server.py` (block `[[[START_DTAPMAP]]]`), `js/editor.js` (inspector), `js/config-sync.js` (`SET_K`).
-- **Problem:** A key has at most three actions: tap, hold and double-tap. A third quick tap has no own action. Rare actions, for example `DEEP_SLEEP`, `HOST_2` or a macro, need a free key or a layer.
-- **Goal:** Add an optional fourth action per key (`TTAPMAP`, `0` = none). A third press within the own tapping term (`effectiveTapTerm()`) after the second release sends the triple-tap action. A key without a triple-tap action keeps its current timing. Persist the map in the NVS key `ttapmap`, include it in `keymap_crc` and in `keymapDefaultsFingerprint()` only when it has a value, and send it with `GET_CONFIG` as `TTAP_DATA:`. Keep the character order with key presses of the other half (`TAP_PENDING`). Increase `DACTYL_FW_VERSION`.
-- **Acceptance test:** A firmware test sends three quick taps and expects one triple-tap action and no tap or double-tap action. Two quick taps still send the double-tap action. A key without a triple-tap action sends its double-tap action without extra delay. `tests/test_server.py` checks the codegen and the range check, and `tests/test_app_logic.js` checks the inspector field and the sync command.
-
 ### Config command parser in its own header (`DactylConfigCommands.h`)
 
 - **Rank:** Maintenance model. Total 22/40 (reach 7, safety 5, speed 6, unblocks 4). Effort M. Estimate.

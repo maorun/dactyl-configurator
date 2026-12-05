@@ -13,7 +13,7 @@
  * Die einbindende Übersetzungseinheit muss VOR dem #include deklarieren:
  *   NUM_LAYERS, NUM_ROWS, NUM_COLS, MAX_COMBOS, CONFIG_MODE_MAGIC,
  *   KeyCombo, ComboRuntime, comboRuntime[], userCombos[], numCombos,
- *   KEYMAP[][][], HOLDMAP[][][], DTAPMAP[][][], TAPTERMMAP[][][], HOLDFLAVORMAP[][][], QUICKTAPMAP[][][], layerNames[],
+ *   KEYMAP[][][], HOLDMAP[][][], DTAPMAP[][][], TTAPMAP[][][], TAPTERMMAP[][][], HOLDFLAVORMAP[][][], QUICKTAPMAP[][][], layerNames[],
  *   MAX_KEY_PAIRS, ACT_KEY_PAIR_BASE, KeyPair, userKeyPairs[], numKeyPairs,
  *   nur Master (DACTYL_KEY_OVERRIDES): KeyOverride, userKeyOverrides[], numKeyOverrides (DactylKeyOverride.h),
  *   MAX_ALT_REPEATS, AltRepeatPair, userAltRepeats[], numAltRepeats (eigene Alternate-Repeat-Paare),
@@ -1017,20 +1017,30 @@ void oslClearAll() {
 // Ermittelt Tap-, Halte- und Doppel-Tipp-Aktion einer Taste inkl. transparentem Fallback auf Layer 0.
 // Transparent ist eine Taste nur, wenn alle drei Aktionen 0 sind. Eine Taste nur mit Halte-Aktion
 // (Tap = 0) verhält sich wie eine normale Taste. Doppel-Tipp ohne Tap-Aktion bleibt ohne Wirkung.
-void resolveKeyActions(uint8_t layer, uint8_t r, uint8_t c, uint16_t &tapAct, uint16_t &holdAct, uint16_t &dtapAct) {
+// ttapAct (TTAPMAP): Dreifach-Tipp-Aktion. Sie wirkt nur mit einer Tap- und einer Doppel-Tipp-Aktion; sie erbt
+// von Ebene 0 zusammen mit den anderen Aktionen.
+void resolveKeyActions(uint8_t layer, uint8_t r, uint8_t c, uint16_t &tapAct, uint16_t &holdAct, uint16_t &dtapAct, uint16_t &ttapAct) {
   tapAct = KEYMAP[layer][r][c];
   holdAct = HOLDMAP[layer][r][c];
   dtapAct = DTAPMAP[layer][r][c];
+  ttapAct = TTAPMAP[layer][r][c];
   if (tapAct == 0 && holdAct == 0 && dtapAct == 0) {
     tapAct = KEYMAP[0][r][c];
     holdAct = HOLDMAP[0][r][c];
     dtapAct = DTAPMAP[0][r][c];
+    ttapAct = TTAPMAP[0][r][c];
   }
   if (tapAct == 0) dtapAct = 0;
+  if (dtapAct == 0) ttapAct = 0;
   if (tapAct == 0 && holdAct != 0) {
     tapAct = holdAct;
     holdAct = 0;
   }
+}
+
+void resolveKeyActions(uint8_t layer, uint8_t r, uint8_t c, uint16_t &tapAct, uint16_t &holdAct, uint16_t &dtapAct) {
+  uint16_t ttapAct;
+  resolveKeyActions(layer, r, c, tapAct, holdAct, dtapAct, ttapAct);
 }
 
 void resolveKeyActions(uint8_t layer, uint8_t r, uint8_t c, uint16_t &tapAct, uint16_t &holdAct) {
@@ -2850,16 +2860,25 @@ struct DoubleTapKey {
   unsigned long pressTime;     // Anschlag des ersten Tipps (für die Combo-Grace-Prüfung beim Nachholen)
   unsigned long releaseTime;
   uint16_t term;               // Eigener Tapping-Term der Taste (0 = Wert der Hälfte), gilt auch für das Fenster
+  // Dreifach-Tipp (TTAPMAP): nur mit ttapAction != 0. Der zweite Druck entscheidet dann erst beim Loslassen oder nach
+  // dem Tapping-Term: loslassen im Fenster -> waiting2 (wartet auf den dritten Druck), länger halten -> Doppel-Tipp-Aktion gehalten.
+  uint16_t ttapAction;
+  bool secondDown;             // Zweiter Druck gehalten, noch unentschieden
+  bool waiting2;               // Zweiter Tipp losgelassen, wartet auf den dritten Druck
+  unsigned long secondPress;   // Zeitpunkt des zweiten Drucks
 };
 DoubleTapKey doubleTap[NUM_ROWS][NUM_COLS];
 // Beim Anschlag aufgelöste Doppel-Tipp-Aktion (ein Layer-Wechsel während des Haltens ändert sie nicht)
 uint16_t tapHoldDtap[NUM_ROWS][NUM_COLS];
+// Ebenso die Dreifach-Tipp-Aktion (0 = keine)
+uint16_t tapHoldTtap[NUM_ROWS][NUM_COLS];
 
 void resetDoubleTap() {
   for (int r = 0; r < NUM_ROWS; r++) {
     for (int c = 0; c < NUM_COLS; c++) {
-      doubleTap[r][c] = { false, false, 0, 0, 0, 0, 0, 0 };
+      doubleTap[r][c] = { false, false, 0, 0, 0, 0, 0, 0, 0, false, false, 0 };
       tapHoldDtap[r][c] = 0;
+      tapHoldTtap[r][c] = 0;
     }
   }
 }
@@ -2870,19 +2889,47 @@ void sendKeyReleaseNotification(uint8_t r, uint8_t c) {
   sendConfigNotification(String(buf));
 }
 
-// Wartenden Einzel-Tipp jetzt als normalen Tipp senden
+// Die Doppel-Tipp-Aktion einer Taste wird jetzt gedrückt (gehalten, bis die Taste losgelassen wird). Gemeinsamer Schritt
+// für den zweiten Druck, den entschiedenen zweiten Druck mit Dreifach-Tipp-Aktion und den dritten Druck.
+void doubleTapPressActive(uint8_t r, uint8_t c, uint8_t layer, unsigned long now) {
+  DoubleTapKey &d = doubleTap[r][c];
+  d.active = true;
+  oslNoteKeyPress(d.dtapAction, 0, 0);
+  numWordNoteKeyPress(d.dtapAction, 0, 0, now);   // die Doppel-Tipp-Aktion steht schon fest
+  dispatchPress(r, c, d.dtapAction, layer);
+}
+
+// Zweiter Druck einer Taste mit Dreifach-Tipp-Aktion ist entschieden: die Doppel-Tipp-Aktion wird jetzt gedrückt.
+void doubleTapActivateSecond(uint8_t r, uint8_t c) {
+  doubleTap[r][c].secondDown = false;
+  // Ebene des zweiten Drucks (comboPressLayer1), nicht die Ebene beim späten Entscheiden
+  const uint8_t pressLayer = comboPressLayer1[r][c] > 0 ? (uint8_t)(comboPressLayer1[r][c] - 1) : getActiveLayer();
+  doubleTapPressActive(r, c, pressLayer, millis());
+}
+
+// Wartenden Einzel-Tipp jetzt als normalen Tipp senden. Eine Taste mit Dreifach-Tipp-Aktion kann im zweiten Schritt
+// warten: ein gehaltener zweiter Druck wird zur gehaltenen Doppel-Tipp-Aktion, ein losgelassener zweiter Tipp
+// zum Tipp der Doppel-Tipp-Aktion.
 void flushDoubleTap(uint8_t r, uint8_t c) {
   DoubleTapKey &d = doubleTap[r][c];
-  if (!d.waiting) return;
+  if (d.secondDown) {
+    doubleTapActivateSecond(r, c);
+    DOUBLE_TAP_FLUSHED();
+    return;
+  }
+  if (!d.waiting && !d.waiting2) return;
+  const bool secondTap = d.waiting2;
+  const uint16_t flushAction = secondTap ? d.dtapAction : d.tapAction;
   d.waiting = false;
+  d.waiting2 = false;
   // Der Tipp gehört zum ersten Anschlag: dessen Zeitstempel für wasComboRecentlyActive() herstellen
   unsigned long savedPressTime = keyPressTime[r][c];
   keyPressTime[r][c] = d.pressTime;
   // Die Combo-Ebenenmaske gilt für die Ebene des ersten Anschlags, nicht für die Ebene beim Nachholen
   uint8_t savedPressLayer = comboPressLayer1[r][c];
   comboPressLayer1[r][c] = (uint8_t)(d.layer + 1);
-  dispatchPress(r, c, d.tapAction, d.layer);
-  dispatchRelease(r, c, d.tapAction);
+  dispatchPress(r, c, flushAction, d.layer);
+  dispatchRelease(r, c, flushAction);
   comboPressLayer1[r][c] = savedPressLayer;
   keyPressTime[r][c] = savedPressTime;
   // Die UI hat KEY_RELEASE schon beim Loslassen erhalten; nach dem späten KEY_PRESS erneut senden
@@ -2913,7 +2960,7 @@ void flushAllDoubleTaps() {
 bool anyDoubleTapWaiting() {
   for (int r = 0; r < NUM_ROWS; r++) {
     for (int c = 0; c < NUM_COLS; c++) {
-      if (doubleTap[r][c].waiting || autoShiftKeys[r][c].pending) return true;
+      if (doubleTap[r][c].waiting || doubleTap[r][c].secondDown || doubleTap[r][c].waiting2 || autoShiftKeys[r][c].pending) return true;
     }
   }
   return false;
@@ -2922,8 +2969,11 @@ bool anyDoubleTapWaiting() {
 void doubleTapTick(unsigned long now) {
   for (int r = 0; r < NUM_ROWS; r++) {
     for (int c = 0; c < NUM_COLS; c++) {
-      if (doubleTap[r][c].waiting && (unsigned long)(now - doubleTap[r][c].releaseTime) >= effectiveTapTerm(doubleTap[r][c].term)) {
+      const DoubleTapKey &d = doubleTap[r][c];
+      if ((d.waiting || d.waiting2) && (unsigned long)(now - d.releaseTime) >= effectiveTapTerm(d.term)) {
         flushDoubleTap(r, c);
+      } else if (d.secondDown && (unsigned long)(now - d.secondPress) >= effectiveTapTerm(d.term)) {
+        flushDoubleTap(r, c);   // zweiter Druck länger als der Term gehalten: gehaltene Doppel-Tipp-Aktion
       }
     }
   }
@@ -3070,6 +3120,7 @@ void cancelTapHoldForCombo(uint8_t r, uint8_t c) {
   k.pending = false;
   autoShiftKeys[r][c].pending = false;
   DoubleTapKey &d = doubleTap[r][c];
+  d.secondDown = false;   // ein unentschiedener zweiter Druck der Dreifach-Tipp-Taste fällt mit der Combo weg
   if (d.active) {
     d.active = false;
     keySentToHost[r][c] = false;
@@ -3185,7 +3236,7 @@ void replayDeferredQueue() {
 
 // Gibt true zurück, wenn die Taste vom Tap-Hold-Automaten behandelt wurde.
 // dtapAct != 0: ein Tipp wird nicht sofort gesendet, sondern wartet auf einen möglichen zweiten Tipp.
-bool tapHoldOnRelease(uint8_t r, uint8_t c, unsigned long now, uint16_t dtapAct = 0) {
+bool tapHoldOnRelease(uint8_t r, uint8_t c, unsigned long now, uint16_t dtapAct = 0, uint16_t ttapAct = 0) {
   TapHoldKey &k = tapHold[r][c];
   // Release wird vor dem Tick verarbeitet: Tapping-Term hier erneut prüfen,
   // sonst würde ein Halten über tappingTermMs noch als Tap gewertet.
@@ -3195,7 +3246,7 @@ bool tapHoldOnRelease(uint8_t r, uint8_t c, unsigned long now, uint16_t dtapAct 
   if (k.pending) {
     k.pending = false;
     if (dtapAct != 0) {
-      doubleTap[r][c] = { true, false, k.tapAction, dtapAct, k.layer, k.pressTime, now, k.term };
+      doubleTap[r][c] = { true, false, k.tapAction, dtapAct, k.layer, k.pressTime, now, k.term, ttapAct, false, false, 0 };
       if (!anyTapHoldPending() && deferredQueue.count > 0) replayDeferredQueue();
       return true;
     }
@@ -3284,8 +3335,9 @@ void applyMatrixKeyChangeImpl(uint8_t r, uint8_t c, bool isPressed, unsigned lon
     flushDoubleTapsExcept(r, c);
     DoubleTapKey &d = doubleTap[r][c];
     bool isSecondTap = d.waiting && (unsigned long)(now - d.releaseTime) < effectiveTapTerm(d.term);
+    bool isThirdTap = d.waiting2 && (unsigned long)(now - d.releaseTime) < effectiveTapTerm(d.term);
     // Fenster abgelaufen, aber noch kein Tick: ersten Tipp vor dem neuen Anschlag nachholen
-    if (!isSecondTap) flushDoubleTap(r, c);
+    if (!isSecondTap && !isThirdTap) flushDoubleTap(r, c);
     keyPressTime[r][c] = now;
     keySentToHost[r][c] = false;
     capsWordBuffered[r][c] = false;
@@ -3298,28 +3350,42 @@ void applyMatrixKeyChangeImpl(uint8_t r, uint8_t c, bool isPressed, unsigned lon
     uint8_t layer = getActiveLayer();
     comboPressLayer1[r][c] = (uint8_t)(layer + 1);
     comboRemoteNoteKey(r, c, true, layer);   // Hälften-Combo: die linke Hälfte meldet dem Master den Druck
-    if (isSecondTap) {
-      d.waiting = false;
-      d.active = true;
-      swapNoteKeyPress();                        // auch dieser Druck verbraucht die Vormerkung
-      oslNoteKeyPress(d.dtapAction, 0, 0);
-      numWordNoteKeyPress(d.dtapAction, 0, 0, now);   // die Doppel-Tipp-Aktion steht schon fest
-      dispatchPress(r, c, d.dtapAction, layer);
+    if (isThirdTap) {
+      // Dritter Druck im Fenster: die Dreifach-Tipp-Aktion, gehalten bis zum Loslassen. Sie ersetzt die Doppel-Tipp-Aktion
+      // im Datensatz, damit Loslassen und Combo-Abbruch sie wie eine Doppel-Tipp-Aktion behandeln.
+      d.waiting2 = false;
+      d.dtapAction = d.ttapAction;
+      swapNoteKeyPress();
+      doubleTapPressActive(r, c, layer, now);
       return;
     }
-    uint16_t tapAct, holdAct, dtapAct;
-    resolveKeyActions(layer, r, c, tapAct, holdAct, dtapAct);
+    if (isSecondTap && d.ttapAction != 0) {
+      // Mit Dreifach-Tipp-Aktion entscheidet der zweite Druck erst beim Loslassen oder nach dem Term
+      d.waiting = false;
+      d.secondDown = true;
+      d.secondPress = now;
+      swapNoteKeyPress();
+      return;
+    }
+    if (isSecondTap) {
+      d.waiting = false;
+      swapNoteKeyPress();                        // auch dieser Druck verbraucht die Vormerkung
+      doubleTapPressActive(r, c, layer, now);
+      return;
+    }
+    uint16_t tapAct, holdAct, dtapAct, ttapAct;
+    resolveKeyActions(layer, r, c, tapAct, holdAct, dtapAct, ttapAct);
     // Num Word: eine Taste, die keine Zahl ist, beendet es und gilt auf der Ebene darunter
     if (numWordNoteKeyPress(tapAct, holdAct, dtapAct, now)) {
       layer = getActiveLayer();
       comboPressLayer1[r][c] = (uint8_t)(layer + 1);
-      resolveKeyActions(layer, r, c, tapAct, holdAct, dtapAct);
+      resolveKeyActions(layer, r, c, tapAct, holdAct, dtapAct, ttapAct);
     }
     // Swap hands: bei aktivem Wechsel gilt die gespiegelte Taste. Eine SWAP_HANDS-Taste bleibt an ihrem Platz,
     // sonst ließe sich eine Einrastung nicht lösen. Das Loslassen liest pressedAction[r][c] und bleibt sauber.
     bool isSwapKey = tapAct == ACT_SWAP_HANDS || holdAct == ACT_SWAP_HANDS;
     if (swapActive() && !isSwapKey) {
-      resolveKeyActions(layer, r, swapMirrorCol(r, c), tapAct, holdAct, dtapAct);
+      resolveKeyActions(layer, r, swapMirrorCol(r, c), tapAct, holdAct, dtapAct, ttapAct);
     }
     if (!isSwapKey) swapNoteKeyPress();
     // Dieser Druck verbraucht eine vorgemerkte One-Shot-Ebene (die Ebene der Taste ist schon aufgelöst)
@@ -3352,6 +3418,7 @@ void applyMatrixKeyChangeImpl(uint8_t r, uint8_t c, bool isPressed, unsigned lon
     if (holdAct != 0 || dtapAct != 0) {
       tapHoldOnPress(r, c, tapAct, holdAct, layer, now, resolveKeyTapTerm(layer, r, c), resolveKeyHoldFlavor(layer, r, c));
       tapHoldDtap[r][c] = dtapAct;
+      tapHoldTtap[r][c] = ttapAct;
     } else if (autoShift && autoShiftedAscii(tapAct) != 0 && autoShiftModeAllows(autoShift, tapAct) && !leaderState.active && heldModifierMask() == 0) {
       // Auto Shift (nicht bei gehaltenem Modifikator dieser Hälfte, z. B. Cmd+Z, und nicht in einer Leader-Erfassung): erst nach dem Zeitlimit oder beim Loslassen entscheiden; Tasten mit Halte- oder Doppel-Tipp-Aktion,
       // Modifikatoren und Layer-Tasten (kein ASCII-Zeichen) laufen nie hierher
@@ -3394,10 +3461,23 @@ void applyMatrixKeyChangeImpl(uint8_t r, uint8_t c, bool isPressed, unsigned lon
     } else if (d.active) {
       d.active = false;
       dispatchRelease(r, c, d.dtapAction);
-    } else if (!tapHoldOnRelease(r, c, now, tapHoldDtap[r][c])) {
+    } else if (d.secondDown) {
+      if ((unsigned long)(now - d.secondPress) >= effectiveTapTerm(d.term)) {
+        // Zweiter Druck länger als der Term: gehaltene Doppel-Tipp-Aktion, jetzt losgelassen
+        doubleTapActivateSecond(r, c);
+        d.active = false;
+        dispatchRelease(r, c, d.dtapAction);
+      } else {
+        // Zweiter Tipp im Fenster: wartet auf einen dritten Druck
+        d.secondDown = false;
+        d.waiting2 = true;
+        d.releaseTime = now;
+      }
+    } else if (!tapHoldOnRelease(r, c, now, tapHoldDtap[r][c], tapHoldTtap[r][c])) {
       dispatchRelease(r, c, pressedAction[r][c]);
     }
     tapHoldDtap[r][c] = 0;
+    tapHoldTtap[r][c] = 0;
     // KEY_RELEASE erst nach einem eventuellen Tap-KEY_PRESS senden, damit die UI nicht hängen bleibt
     sendKeyReleaseNotification(r, c);
 
@@ -3525,6 +3605,34 @@ void feedSerialChar(char ch, String &buf) {
 // -----------------------------------------------------------------------------
 // NVS-Persistenz (alle Schreibfunktionen melden Erfolg zurück)
 // -----------------------------------------------------------------------------
+// true, wenn mindestens eine Taste eine Dreifach-Tipp-Aktion hat (TTAPMAP)
+bool anyKeyTtap() {
+  for (int l = 0; l < NUM_LAYERS; l++)
+    for (int r = 0; r < NUM_ROWS; r++)
+      for (int c = 0; c < NUM_COLS; c++)
+        if (TTAPMAP[l][r][c] != 0) return true;
+  return false;
+}
+
+// true, wenn die einkompilierten Defaults Dreifach-Tipp-Aktionen tragen (gesetzt am Anfang von loadKeymapFromNVS,
+// bevor der NVS TTAPMAP überschreibt)
+bool ttapsCompiledIn = false;
+
+// true, wenn der Schlüssel "ttapmap" im NVS steht oder stehen soll: mit belegter TTAPMAP, oder wenn die einkompilierten
+// Defaults selbst Aktionen tragen (dann speichert eine leere TTAPMAP einen Null-Blob, sonst kämen sie beim Start zurück).
+// Die Prüfsumme keymap_crc zählt TTAPMAP genau dann mit.
+bool ttapmapStored() { return anyKeyTtap() || ttapsCompiledIn; }
+
+// Schreibt TTAPMAP als Blob "ttapmap" in den geöffneten Namespace "dactyl"; ohne Bedarf entfällt der Schlüssel
+// (fehlend = einkompilierte Werte, ältere Firmware).
+bool writeTtapsToOpenNVS() {
+  if (!ttapmapStored()) {
+    if (preferences.isKey("ttapmap")) preferences.remove("ttapmap");
+    return true;
+  }
+  return preferences.putBytes("ttapmap", TTAPMAP, sizeof(TTAPMAP)) == sizeof(TTAPMAP);
+}
+
 // true, wenn mindestens eine Taste einen eigenen Tapping-Term hat
 bool anyKeyTapTerm() {
   for (int l = 0; l < NUM_LAYERS; l++)
@@ -3594,7 +3702,7 @@ bool writeQuickTapsToOpenNVS() {
   return preferences.putBytes("quickflv", QUICKTAPMAP, sizeof(QUICKTAPMAP)) == sizeof(QUICKTAPMAP);
 }
 
-// CRC32 (IEEE, reflektiert) über KEYMAP + HOLDMAP + DTAPMAP. Der NVS-Schlüssel "keymap_crc" hält die Summe
+// CRC32 (IEEE, reflektiert) über KEYMAP + HOLDMAP + DTAPMAP (+ TTAPMAP, nur wenn belegt: ttapmapStored). Der NVS-Schlüssel "keymap_crc" hält die Summe
 // der zuletzt vollständig geschriebenen Belegung; eine abgebrochene oder beschädigte Schreibung fällt beim Start auf.
 uint32_t nvsCrc32Update(uint32_t crc, const uint8_t* data, size_t len) {
   for (size_t i = 0; i < len; i++) {
@@ -3609,6 +3717,7 @@ uint32_t nvsLayoutCrcOfRam() {
   crc = nvsCrc32Update(crc, (const uint8_t*)KEYMAP, sizeof(KEYMAP));
   crc = nvsCrc32Update(crc, (const uint8_t*)HOLDMAP, sizeof(HOLDMAP));
   crc = nvsCrc32Update(crc, (const uint8_t*)DTAPMAP, sizeof(DTAPMAP));
+  if (ttapmapStored()) crc = nvsCrc32Update(crc, (const uint8_t*)TTAPMAP, sizeof(TTAPMAP));
   return ~crc;
 }
 
@@ -3628,11 +3737,13 @@ bool writeLayoutCrcOrDropOpenNVS(bool blobsOk) {
 // andere Summe). Ohne "keymap_crc" (Firmware davor) gibt es nichts zu prüfen: false.
 bool storedLayoutChecksumInvalid() {
   if (!preferences.isKey("keymap_crc")) return false;
-  const char* keys[3] = { "keymap", "holdmap", "dtapmap" };
-  const size_t sizes[3] = { sizeof(KEYMAP), sizeof(HOLDMAP), sizeof(DTAPMAP) };
+  // "ttapmap" zählt mit, wenn der Schlüssel steht (der Schreiber entfernt ihn ohne Bedarf)
+  const char* keys[4] = { "keymap", "holdmap", "dtapmap", "ttapmap" };
+  const size_t sizes[4] = { sizeof(KEYMAP), sizeof(HOLDMAP), sizeof(DTAPMAP), sizeof(TTAPMAP) };
   uint32_t crc = 0xFFFFFFFFu;
   uint8_t buf[sizeof(KEYMAP) > sizeof(HOLDMAP) ? sizeof(KEYMAP) : sizeof(HOLDMAP)];
-  for (int i = 0; i < 3; i++) {
+  const int count = preferences.isKey("ttapmap") ? 4 : 3;
+  for (int i = 0; i < count; i++) {
     if (!preferences.isKey(keys[i]) || preferences.getBytesLength(keys[i]) != sizes[i] || sizes[i] > sizeof(buf)) return true;
     preferences.getBytes(keys[i], buf, sizes[i]);
     crc = nvsCrc32Update(crc, buf, sizes[i]);
@@ -3645,6 +3756,7 @@ bool saveKeymapToNVS() {
   bool ok = preferences.putBytes("keymap", KEYMAP, sizeof(KEYMAP)) == sizeof(KEYMAP);
   ok = (preferences.putBytes("holdmap", HOLDMAP, sizeof(HOLDMAP)) == sizeof(HOLDMAP)) && ok;
   ok = (preferences.putBytes("dtapmap", DTAPMAP, sizeof(DTAPMAP)) == sizeof(DTAPMAP)) && ok;
+  ok = writeTtapsToOpenNVS() && ok;   // vor der Prüfsumme: sie zählt den Schlüssel mit
   ok = writeLayoutCrcOrDropOpenNVS(ok) && ok;
   ok = writeTapTermsToOpenNVS() && ok;
   ok = writeHoldFlavorsToOpenNVS() && ok;
@@ -3670,9 +3782,10 @@ uint32_t keymapDefaultsFingerprint() {
   }
   // TAPTERMMAP zählt wie DTAPMAP nur mit, wenn sie belegt ist (Fingerprint älterer Firmware bleibt gleich)
   // HOLDFLAVORMAP und QUICKTAPMAP ebenso
-  const uint8_t* parts[7] = { (const uint8_t*)KEYMAP, (const uint8_t*)HOLDMAP, dtapBytes, (const uint8_t*)&id, (const uint8_t*)TAPTERMMAP, (const uint8_t*)HOLDFLAVORMAP, (const uint8_t*)QUICKTAPMAP };
-  const size_t sizes[7] = { sizeof(KEYMAP), sizeof(HOLDMAP), hasDtap ? sizeof(DTAPMAP) : 0, sizeof(id), anyKeyTapTerm() ? sizeof(TAPTERMMAP) : 0, anyKeyHoldFlavor() ? sizeof(HOLDFLAVORMAP) : 0, anyKeyQuickTap() ? sizeof(QUICKTAPMAP) : 0 };
-  for (int p = 0; p < 7; p++) {
+  // TTAPMAP ebenso (zuletzt angehängt, damit der Fingerprint ohne Dreifach-Tipp-Aktion unverändert bleibt)
+  const uint8_t* parts[8] = { (const uint8_t*)KEYMAP, (const uint8_t*)HOLDMAP, dtapBytes, (const uint8_t*)&id, (const uint8_t*)TAPTERMMAP, (const uint8_t*)HOLDFLAVORMAP, (const uint8_t*)QUICKTAPMAP, (const uint8_t*)TTAPMAP };
+  const size_t sizes[8] = { sizeof(KEYMAP), sizeof(HOLDMAP), hasDtap ? sizeof(DTAPMAP) : 0, sizeof(id), anyKeyTapTerm() ? sizeof(TAPTERMMAP) : 0, anyKeyHoldFlavor() ? sizeof(HOLDFLAVORMAP) : 0, anyKeyQuickTap() ? sizeof(QUICKTAPMAP) : 0, anyKeyTtap() ? sizeof(TTAPMAP) : 0 };
+  for (int p = 0; p < 8; p++) {
     for (size_t i = 0; i < sizes[p]; i++) {
       h ^= parts[p][i];
       h *= 16777619u;
@@ -3683,6 +3796,7 @@ uint32_t keymapDefaultsFingerprint() {
 
 void loadKeymapFromNVS() {
   tapTermsCompiledIn = anyKeyTapTerm();
+  ttapsCompiledIn = anyKeyTtap();
   holdFlavorsCompiledIn = anyKeyHoldFlavor();
   quickTapsCompiledIn = anyKeyQuickTap();
   preferences.begin("dactyl", false);
@@ -3714,6 +3828,7 @@ void loadKeymapFromNVS() {
     bool ok = preferences.putBytes("keymap", KEYMAP, sizeof(KEYMAP)) == sizeof(KEYMAP);
     ok = (preferences.putBytes("holdmap", HOLDMAP, sizeof(HOLDMAP)) == sizeof(HOLDMAP)) && ok;
     ok = (preferences.putBytes("dtapmap", DTAPMAP, sizeof(DTAPMAP)) == sizeof(DTAPMAP)) && ok;
+    ok = writeTtapsToOpenNVS() && ok;   // vor der Prüfsumme: sie zählt den Schlüssel mit
     // Eigene Tapping-Terme gehören zur Belegung: gespeicherte durch die einkompilierten ersetzen
     ok = writeLayoutCrcOrDropOpenNVS(ok) && ok;
     ok = writeTapTermsToOpenNVS() && ok;
@@ -3779,9 +3894,17 @@ void loadKeymapFromNVS() {
     if (hasDtapmap) {
       preferences.getBytes("dtapmap", DTAPMAP, sizeof(DTAPMAP));
     }
+    // Dreifach-Tipp-Aktionen: fehlender Schlüssel = einkompilierte Werte (ältere Firmware)
+    if (preferences.isKey("ttapmap") && preferences.getBytesLength("ttapmap") == sizeof(TTAPMAP)) {
+      preferences.getBytes("ttapmap", TTAPMAP, sizeof(TTAPMAP));
+    }
     // Firmware davor ohne Prüfsumme: die geladene Belegung gilt als gültig (ein früherer abgebrochener Schreibvorgang
     // ist ohne Summe nicht erkennbar), Summe nachtragen
-    if (!preferences.isKey("keymap_crc") && holdmapOk && dtapmapOk) writeLayoutCrcToOpenNVS();
+    if (!preferences.isKey("keymap_crc") && holdmapOk && dtapmapOk) {
+      // Die Summe zählt "ttapmap" mit, sobald ttapmapStored(): den Blob vorher schreiben, sonst meldet der nächste Start
+      // eine ungültige Summe und setzt die Belegung zurück
+      if (writeTtapsToOpenNVS()) writeLayoutCrcToOpenNVS();
+    }
     // Eigene Tapping-Terme: fehlender Schlüssel = einkompilierte Werte; ungültige Werte zählen als 0
     if (preferences.isKey("tapterms") && preferences.getBytesLength("tapterms") == sizeof(TAPTERMMAP)) {
       preferences.getBytes("tapterms", TAPTERMMAP, sizeof(TAPTERMMAP));
@@ -4989,6 +5112,7 @@ void handleConfigCommand(String cmd, bool fromBle) {
       KEYMAP[l][r][c] = (uint16_t)val;
       HOLDMAP[l][r][c] = (uint16_t)hold;
       DTAPMAP[l][r][c] = (uint16_t)dtap;
+      if (dtap == 0) TTAPMAP[l][r][c] = 0;   // ohne Doppel-Tipp-Aktion bleibt keine verwaiste Dreifach-Tipp-Aktion
       if (saveKeymapToNVS()) {
         sendConfigNotification("OK SET_KEY " + String(l) + " " + String(r) + " " + String(c) + " " + String(val) + " " + String(hold) + " " + String(dtap));
       } else {
@@ -5004,6 +5128,22 @@ void handleConfigCommand(String cmd, bool fromBle) {
       KEYMAP[l][r][c] = (uint16_t)val;
       HOLDMAP[l][r][c] = (uint16_t)hold;
       DTAPMAP[l][r][c] = (uint16_t)dtap;
+      if (dtap == 0) TTAPMAP[l][r][c] = 0;   // ohne Doppel-Tipp-Aktion bleibt keine verwaiste Dreifach-Tipp-Aktion
+    } else {
+      sendConfigNotification("ERR ARGS " + cmd);
+    }
+  } else if (cmd == "CLEAR_TTAPS") {
+    // RAM: alle Dreifach-Tipp-Aktionen löschen (der volle Sync sendet danach SET_KTT je Taste, SAVE_NVS speichert)
+    memset(TTAPMAP, 0, sizeof(TTAPMAP));
+    sendConfigNotification("OK CLEAR_TTAPS");
+  } else if (cmd.startsWith("SET_KTT ")) {
+    // "SET_KTT <l> <r> <c> <code>": Dreifach-Tipp-Aktion einer Taste (RAM, wie SET_K ohne OK; 0 = keine, sonst ein
+    // Aktionscode 0..0xFFFF). Sie wirkt nur mit Tap- und Doppel-Tipp-Aktion. SAVE_NVS schreibt sie.
+    int l, r, c, code;
+    char extra;
+    if (sscanf(cmd.c_str(), "SET_KTT %d %d %d %d %c", &l, &r, &c, &code, &extra) == 4 &&
+        l >= 0 && l < NUM_LAYERS && r >= 0 && r < NUM_ROWS && c >= 0 && c < NUM_COLS && code >= 0 && code <= 0xFFFF) {
+      TTAPMAP[l][r][c] = (uint16_t)code;  // wie SET_K: keine Bestätigung, nur ERR
     } else {
       sendConfigNotification("ERR ARGS " + cmd);
     }
@@ -5613,6 +5753,8 @@ void handleConfigCommand(String cmd, bool fromBle) {
         sendMatrixData("LAYER_DATA:", KEYMAP, l);
         sendMatrixData("HOLD_DATA:", HOLDMAP, l);
         sendMatrixData("DTAP_DATA:", DTAPMAP, l);
+        // Dreifach-Tipp-Aktionen je Taste (0 = keine); Firmware davor sendet keine TTAP_DATA-Zeile
+        sendMatrixData("TTAP_DATA:", TTAPMAP, l);
         // Eigene Tapping-Terme je Taste in ms (0 = Wert der Hälfte); Firmware davor sendet keine TERM_DATA-Zeile
         sendMatrixData("TERM_DATA:", TAPTERMMAP, l);
         // Eigene Hold-Tap-Varianten je Taste (0 = holdTapMode der Hälfte); Firmware davor sendet keine FLAVOR_DATA-Zeile

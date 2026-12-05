@@ -30,7 +30,7 @@ function macroSummary(macro) {
 
 // Tap-, Halte- und Doppel-Tipp-Auswahl im Inspektor: Gruppe "Makros". Combos unterstützen keine Makros.
 function refreshMacroOptions() {
-  ["primaryActionSelect", "holdActionSelect", "dtapActionSelect"].forEach(id => {
+  ["primaryActionSelect", "holdActionSelect", "dtapActionSelect", "ttapActionSelect"].forEach(id => {
     const select = document.getElementById(id);
     if (!select) return;
     const prefix = OPTIONAL_ACTION_PREFIX[id] || "";

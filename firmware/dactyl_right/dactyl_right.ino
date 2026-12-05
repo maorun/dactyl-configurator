@@ -540,6 +540,9 @@ uint16_t QUICKTAPMAP[NUM_LAYERS][6][7] = {};
 // [[[START_DTAPMAP]]]
 uint16_t DTAPMAP[NUM_LAYERS][6][7] = {};
 // [[[END_DTAPMAP]]]
+// [[[START_TTAPMAP]]]
+uint16_t TTAPMAP[NUM_LAYERS][6][7] = {};
+// [[[END_TTAPMAP]]]
 
 bool keyState[6][7] = {false};
 // Zuletzt gelesener Matrix-Zustand. keyState folgt ihm erst, wenn die Änderung ausgeführt ist: Wartet links ein

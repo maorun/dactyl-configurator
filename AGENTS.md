@@ -24,7 +24,7 @@ This repository versions the firmware, web-based configurator, macOS desktop app
    - Automatically checks and starts the local Python backend server (`server.py`) upon launch and opens Chrome in `--app=http://localhost:8088` mode with `--enable-features=WebBluetoothNewPermissionsBackend` and `--enable-experimental-web-platform-features` so `navigator.bluetooth.getDevices()` and `device.watchAdvertisements()` work out-of-the-box.
 
 4. **Local REST Server (`server.py`):**
-   - Python HTTP server bound strictly to `127.0.0.1:8088`. Every request requires an exact `Host` header (`localhost:8088` / `127.0.0.1:8088`, DNS-rebinding protection); POST requests with a foreign `Origin` are rejected. Static serving is limited to an allowlist (`index.html`, `app.js`, `style.css`, the `js/side-*.js` files, including `js/side-right.js` and `js/side-left.js`, and the app modules in `APP_MODULES`).
+   - Python HTTP server bound strictly to `127.0.0.1:8088`. The env variable `DACTYL_PORT` (1..65535) changes the port and the `Host`/`Origin` allowlist; only `tests/test_ui_smoke.py` sets it, and `main.js` removes it from the server environment. Every request requires an exact `Host` header (`localhost:8088` / `127.0.0.1:8088`, DNS-rebinding protection); POST requests with a foreign `Origin` are rejected. Static serving is limited to an allowlist (`index.html`, `app.js`, `style.css`, the `js/side-*.js` files, including `js/side-right.js` and `js/side-left.js`, and the app modules in `APP_MODULES`).
    - Configs are validated (each layer at most 6 rows x 7 keys, key cells object or code string, combo coordinates, firmware setting ranges; JSON `null` bodies return HTTP 400) and the `.ino` is rendered in memory before `current_config.json` and `dactyl_right.ino` are written atomically.
    - Ensures Homebrew paths (`/opt/homebrew/bin`, `/usr/local/bin`) are in `PATH` even when launched from macOS Finder/Dock.
    - Serves configurator web assets with no-cache headers.
@@ -349,6 +349,7 @@ npm run flash -- R   # backs up the NVS partition, then uploads
 python3 tests/test_server.py          # Codegen, validation, HTTP host/origin/static allowlist
 node tests/test_app_logic.js          # web app action codes, sanitizing, config validation
 node tests/test_side_profiles.js      # side profiles vs. firmware sources, per-half state, side routing and acks
+python3 tests/test_ui_smoke.py        # real page start in headless Chrome (server.py on a free port)
 bash firmware/tests/run_tests.sh      # DactylLogic.h, DactylLeftLogic.h, DactylSplitHid.h, left proxy
 python3 -m py_compile server.py
 node --check app.js && node --check main.js && for f in js/*.js; do node --check "$f"; done

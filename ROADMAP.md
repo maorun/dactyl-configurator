@@ -52,15 +52,6 @@ Rules for this file:
 - **Goal:** Add a packet counter and a short authentication tag to each split packet. Calculate the tag from the packet bytes and the counter with a key that both halves derive from `DactylSplitKey.h`. The receiver accepts a packet only with a valid tag and a counter above the last accepted counter of the current session. A new session after a reboot of a half starts with a new random session value in `SPLIT_OP_HEARTBEAT`. Keep the `SPLIT_LINK_TIMEOUT_MS` behavior. Increase `DACTYL_FW_VERSION`, because both halves need the new format.
 - **Acceptance test:** `firmware/tests/test_split_hid.cpp` rejects a packet with a wrong tag, a packet with a repeated counter and a packet with the old 4-byte format. A valid packet sequence still gives the same HID events as before. A test checks that a reboot of the left half starts a new session that the master accepts.
 
-### App start smoke test in headless Chrome (`uiSmokeTest`)
-
-- **Rank:** Maintenance model. Total 19/40 (reach 6, safety 6, speed 4, unblocks 3). Effort S. Estimate.
-- **Area:** tests, app, ci.
-- **Code:** `index.html` (script tags), `server.py` (`APP_MODULES`), `app.js` (`DOMContentLoaded`), `.github/workflows/tests.yml`, new `tests/test_ui_smoke.py`.
-- **Problem:** The app modules are classic scripts in one global scope. The Node tests load the modules in a `vm` context and read `index.html` only as text. No test starts the real page. A missing `<script>` tag, a wrong script order, a missing `APP_MODULES` entry or an exception at `DOMContentLoaded` is found only when the user opens the desktop app.
-- **Goal:** Start `server.py` on a free port with a temporary data directory. Load `index.html` in headless Chrome (installed on the CI runner, no npm dependency). Fail the test on each uncaught exception, each console error and each static file that `server.py` refuses. Check that the editor shows layer 0 of the right half after the start.
-- **Acceptance test:** The test passes on `master`. The test fails when one `<script>` tag is removed from `index.html`, and when one module name is removed from `APP_MODULES`. CI runs the test in the job `unit-tests`.
-
 ## Priority 5
 
 ## Deferred

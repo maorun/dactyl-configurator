@@ -3561,6 +3561,47 @@ class FirmwareSizeCheckTests(unittest.TestCase):
         self.assertIn("key: ${{ runner.os }}-arduino15-esp32-3.3.12", job)
 
 
+class ServerPortTests(unittest.TestCase):
+    """DACTYL_PORT (für tests/test_ui_smoke.py): Host- und Origin-Allowlist folgen dem Port."""
+
+    def _probe(self, value):
+        env = {k: v for k, v in os.environ.items() if k != "DACTYL_PORT"}
+        if value is not None:
+            env["DACTYL_PORT"] = value
+        code = "import server; print(server.PORT, sorted(server.ALLOWED_HOSTS), sorted(server.ALLOWED_ORIGINS))"
+        root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        return subprocess.run([sys.executable, "-c", code], cwd=root, env=env, capture_output=True, text=True)
+
+    def test_default_port_is_8088(self):
+        for value in (None, ""):
+            res = self._probe(value)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("8088 ['127.0.0.1:8088', 'localhost:8088'] ['http://127.0.0.1:8088', 'http://localhost:8088']",
+                          res.stdout)
+
+    def test_custom_port_changes_host_and_origin_allowlist(self):
+        res = self._probe("45678")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("45678 ['127.0.0.1:45678', 'localhost:45678'] ['http://127.0.0.1:45678', 'http://localhost:45678']",
+                      res.stdout)
+        self.assertNotIn("8088", res.stdout)
+
+    def test_invalid_port_stops_with_a_message(self):
+        for value in ("abc", "0", "65536", "-1", "99999", "80 80", "8088.5"):
+            res = self._probe(value)
+            self.assertNotEqual(res.returncode, 0, value)
+            self.assertIn("DACTYL_PORT", res.stderr, value)
+            self.assertNotIn("Traceback", res.stderr, value)
+
+    def test_desktop_app_does_not_pass_dactyl_port_to_the_server(self):
+        root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        with open(os.path.join(root, "main.js"), encoding="utf-8") as f:
+            text = f.read()
+        env_line = re.search(r"env:\s*\(\(\{\s*DACTYL_PORT,\s*\.\.\.rest\s*\}\)\s*=>[^\n]*\)\(process\.env\)", text)
+        self.assertIsNotNone(env_line, "main.js muss DACTYL_PORT aus der Umgebung des Servers entfernen")
+        self.assertNotRegex(text, r"env:\s*\{\s*\.\.\.process\.env")
+
+
 class GitHashTests(unittest.TestCase):
     ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 

@@ -21,15 +21,6 @@ Rules for this file:
 
 ## Priority 2
 
-### Firmware compile and size check on each pull request (`firmwareCompileCi`)
-
-- **Rank:** Maintenance model. Total 27/40 (reach 8, safety 9, speed 5, unblocks 5). Effort S. Estimate.
-- **Area:** ci, firmware, tooling.
-- **Code:** `.github/workflows/tests.yml` (job `firmware-compile`, `if: github.event_name == 'workflow_dispatch'`), new `scripts/check-firmware-size.py`, `tests/test_server.py`.
-- **Problem:** CI compiles the two sketches only on a manual start. A pull request can merge a firmware that does not compile. Commit `41e575c` (#161) fixed such compile errors in both sketches after they reached `master`. Also, no check reports the free space in the 1.875 MB app partition (`min_spiffs`). The firmware grows with each feature, and a full partition stops the build without a warning before.
-- **Goal:** Run the job `firmware-compile` on each push and each pull request. Cache the ESP32 core `esp32:esp32@3.3.12`. Read the program size of each half from the `arduino-cli compile` output. Stop the job when the free app space is less than 64 KB, and show the free space of both halves in the job summary.
-- **Acceptance test:** A pull request with a compile error in `DactylLogic.h` fails CI. A unit test gives `scripts/check-firmware-size.py` a sample `arduino-cli` output with less than 64 KB free space and expects exit code 1; with more free space it expects exit code 0.
-
 ## Priority 3
 
 ### Triple-tap action per key (`TTAPMAP`)

@@ -3478,6 +3478,89 @@ class TestServerHttp(unittest.TestCase):
         with self.assertRaises(ValueError):
             server.save_config_atomic({"layers": [[]] * 9})
 
+class FirmwareSizeCheckTests(unittest.TestCase):
+    SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts", "check-firmware-size.py")
+    MAX = 1966080
+
+    def _used_for_free(self, free):
+        return self.MAX - free
+
+    def _output(self, used):
+        return (f"Sketch uses {used} bytes ({used * 100 // self.MAX}%) of program storage space. "
+                f"Maximum is {self.MAX} bytes.\nGlobal variables use 51000 bytes (15%) of dynamic memory.\n")
+
+    def _run(self, *used_values, extra=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            args = [sys.executable, self.SCRIPT] + (extra or [])
+            for i, used in enumerate(used_values):
+                path = os.path.join(tmp, f"out{i}.txt")
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(used if isinstance(used, str) else self._output(used))
+                args.append(f"half{i}={path}")
+            summary = os.path.join(tmp, "summary.md")
+            env = dict(os.environ, GITHUB_STEP_SUMMARY=summary)
+            result = subprocess.run(args, capture_output=True, text=True, env=env)
+            text = open(summary, encoding="utf-8").read() if os.path.exists(summary) else ""
+            return result, text
+
+    def test_less_than_64kb_free_fails(self):
+        result, _ = self._run(self._used_for_free(65535), 1000000)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+
+    def test_exactly_64kb_free_passes(self):
+        result, _ = self._run(self._used_for_free(65536), 1000000)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_more_free_space_passes_and_summary_lists_both_halves(self):
+        result, summary = self._run(1500000, 1600000)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("half0", summary)
+        self.assertIn("half1", summary)
+        self.assertIn(str(self.MAX - 1500000), summary)
+
+    def test_missing_size_line_fails(self):
+        result, _ = self._run("error: compilation failed\n", 1000000)
+        self.assertEqual(result.returncode, 1)
+
+    def test_bad_usage_returns_2(self):
+        result = subprocess.run([sys.executable, self.SCRIPT], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 2)
+
+    def test_min_free_option_changes_the_limit(self):
+        result, _ = self._run(self._used_for_free(100000), extra=["--min-free", "200000"])
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        result, _ = self._run(self._used_for_free(100000), extra=["--min-free", "50000"])
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_unreadable_file_fails(self):
+        result = subprocess.run([sys.executable, self.SCRIPT, "right=/nonexistent/compile.txt"],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1)
+
+    def test_invalid_size_values_report_their_own_error(self):
+        bad = "Sketch uses 3000000 bytes (150%) of program storage space. Maximum is 1966080 bytes.\n"
+        result, summary = self._run(bad)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("ungültige Programmgröße", summary)
+        self.assertNotIn("keine Programmgröße", summary)
+
+    def test_workflow_runs_compile_job_on_every_push_and_pull_request(self):
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".github", "workflows", "tests.yml")
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        job = text[text.index("  firmware-compile:"):]
+        header = job.split("steps:")[0]
+        self.assertNotRegex(header, r"(?m)^    if:", "the job must run on every event")
+        # beide Compile-Schritte nutzen bash (pipefail), damit "| tee" einen Compile-Fehler nicht verdeckt
+        self.assertEqual(len(re.findall(r"(?m)^        shell: bash$", job)), 2)
+        order = [job.index(m) for m in ("actions/cache@", "core install esp32:esp32@3.3.12",
+                                        "firmware/dactyl_right 2>&1", "firmware/dactyl_left 2>&1",
+                                        "python3 scripts/check-firmware-size.py")]
+        self.assertEqual(order, sorted(order))
+        self.assertRegex(job, r"actions/cache@[0-9a-f]{40}")
+        self.assertIn("key: ${{ runner.os }}-arduino15-esp32-3.3.12", job)
+
+
 class GitHashTests(unittest.TestCase):
     ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 

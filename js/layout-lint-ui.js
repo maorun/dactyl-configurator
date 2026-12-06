@@ -10,7 +10,9 @@ function currentLayoutLint() {
   try {
     const configs = {};
     for (const side of Dactyl.SIDE_IDS) configs[side] = configFor(side);
-    return lintLayouts(configs, SIDE_PROFILES, keycodeLabel);
+    // Firmware-Stand je Hälfte (serial.js); noch nicht gemeldet = unbekannt
+    const fw = typeof firmwareVersions !== "undefined" ? firmwareVersions.status().versions : {};
+    return lintLayouts(configs, SIDE_PROFILES, keycodeLabel, fw);
   } catch (e) {
     console.warn("Layout-Prüfung fehlgeschlagen:", e);
     return [];

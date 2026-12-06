@@ -861,6 +861,36 @@ function setupActionSearch() {
   if (input) input.addEventListener("input", () => applySelectFilter("actionSearchSelect"));
   select.addEventListener("change", renderActionSearch);
   renderActionSearch();
+  refreshFirmwareMarks();
+}
+
+// Firmware-Version der bearbeiteten Hälfte; null = unbekannt (noch nicht gemeldet)
+function editSideFirmware() {
+  if (typeof firmwareVersions === "undefined") return null;
+  const v = firmwareVersions.status().versions[editSide];
+  return Number.isInteger(v) ? v : null;
+}
+
+const FIRMWARE_MARK_SELECTS = ["primaryActionSelect", "comboActionSelect", "holdActionSelect", "dtapActionSelect", "ttapActionSelect", "actionSearchSelect"];
+
+// Text einer Option mit Hinweis, wenn die Firmware der Hälfte die Aktion noch nicht kennt
+function firmwareOptionText(baseText, code, fw) {
+  return actionNeedsFlash(code, fw) ? `${baseText} ⚠ ab Firmware ${actionMinFw(code)}` : baseText;
+}
+
+// Markiert die Aktionen im Keycode-Select, die die Firmware der bearbeiteten Hälfte nicht kennt (Hälfte flashen).
+// Ändert weder die Auswahl noch die Sichtbarkeit; ohne bekannte Version bleibt der Text unverändert.
+function refreshFirmwareMarks() {
+  const fw = editSideFirmware();
+  for (const id of FIRMWARE_MARK_SELECTS) {
+    const select = document.getElementById(id);
+    if (!select) continue;
+    for (const opt of select.querySelectorAll("option")) {
+      if (opt.dataset.baseText === undefined) opt.dataset.baseText = opt.textContent;
+      opt.textContent = firmwareOptionText(opt.dataset.baseText, opt.value, fw);
+      opt.title = actionNeedsFlash(opt.value, fw) ? "Die Firmware dieser Hälfte kennt die Aktion nicht. Hälfte flashen." : "";
+    }
+  }
 }
 
 function populateKeycodeSelects() {
@@ -874,6 +904,7 @@ function populateKeycodeSelects() {
     const input = document.querySelector(`[data-filter-for="${id}"]`);
     if (input) input.addEventListener("input", () => applySelectFilter(id));
   });
+  refreshFirmwareMarks();
 }
 
 // Sichtbarkeit der Optionen bei einer Suche, als reine Funktion. nodes: Einträge { text } oder Gruppen
@@ -895,6 +926,13 @@ function filterOptionNodes(nodes, query, prefix = "") {
     return { visible };
   });
   return { nodes: result, matches };
+}
+
+// Text einer Option ohne den Firmware-Hinweis (Suche, Hinweis zur Auswahl, Combo-Name)
+function optionPlainText(opt) {
+  if (!opt) return "";
+  if (opt.dataset && opt.dataset.baseText !== undefined) return opt.dataset.baseText;
+  return opt.textContent !== undefined ? opt.textContent : (opt.text || "");
 }
 
 // Hinweis unter einer gefilterten Auswahl. Die Suche ändert die Auswahl nie: ohne Treffer wird das
@@ -922,8 +960,8 @@ function applySelectFilter(selectId) {
   const query = input.value;
   const children = Array.from(select.children);
   const nodes = children.map(child => (child.tagName === "OPTGROUP"
-    ? { label: child.label, options: Array.from(child.children).map(opt => ({ text: opt.textContent })) }
-    : { text: child.textContent }));
+    ? { label: child.label, options: Array.from(child.children).map(opt => ({ text: optionPlainText(opt) })) }
+    : { text: optionPlainText(child) }));
   const filtered = filterOptionNodes(nodes, query, OPTIONAL_ACTION_PREFIX[selectId] || "");
   children.forEach((child, i) => {
     const vis = filtered.nodes[i];
@@ -932,7 +970,7 @@ function applySelectFilter(selectId) {
   });
   const selected = select.options[select.selectedIndex];
   const selectedHidden = !!selected && (selected.hidden || (selected.parentElement && selected.parentElement.hidden));
-  const hint = selectFilterHint(query, filtered.matches, selectedHidden, selected ? selected.textContent : "");
+  const hint = selectFilterHint(query, filtered.matches, selectedHidden, selected ? optionPlainText(selected) : "");
   // Die reine Suche übernimmt nichts: der Hinweis zum Übernehmen passt dort nicht
   if (selectId === "actionSearchSelect" && hint.blocked) hint.text = "Keine Treffer. Suche ändern.";
   const insertTarget = (select.closest && select.closest(".select-picker-row")) || select;
@@ -997,6 +1035,7 @@ function switchEditSide(side) {
     updateTypingStatsUI();
   }
   updateSideLabels();
+  refreshFirmwareMarks();
   renderMatrix();
 }
 

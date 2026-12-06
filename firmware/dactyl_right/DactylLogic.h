@@ -4974,14 +4974,18 @@ const char* resetReasonName(esp_reset_reason_t reason) {
   }
 }
 
-// DIAG:{"reset":"<Grund>","uptime_s":n,"heap_free":n,"heap_min":n,"loop_max_us":n[,"sq_max":n,"sq_drop":n]}
-// sq_max und sq_drop (Sendewarteschlange) meldet nur die linke Hälfte (DIAG_SEND_QUEUE_MAX / DIAG_SEND_QUEUE_DROPPED)
+// DIAG:{"reset":"<Grund>","uptime_s":n,"heap_free":n,"heap_min":n,"loop_max_us":n[,"sq_max":n,"sq_drop":n][,"nvs_used":n,"nvs_free":n]}
+// sq_max und sq_drop (Sendewarteschlange) meldet nur die linke Hälfte (DIAG_SEND_QUEUE_MAX / DIAG_SEND_QUEUE_DROPPED).
+// nvs_used und nvs_free (NVS-Einträge à 32 Byte) melden beide Hälften (DIAG_NVS_STATS); ohne Messwert fehlen beide Felder.
+// Längste Zeile: unter 320 Byte (Puffer), weit unter dem Limit von 512 Byte einer BLE-Antwort.
 String buildDiagLine(esp_reset_reason_t reason, uint32_t uptimeS, uint32_t heapFree, uint32_t heapMin, uint32_t loopMaxUs,
-                     bool withQueue = false, uint32_t sqMax = 0, uint32_t sqDrop = 0) {
-  char buf[224];
+                     bool withQueue = false, uint32_t sqMax = 0, uint32_t sqDrop = 0,
+                     bool withNvs = false, uint32_t nvsUsed = 0, uint32_t nvsFree = 0) {
+  char buf[320];
   int n = snprintf(buf, sizeof(buf), "DIAG:{\"reset\":\"%s\",\"uptime_s\":%lu,\"heap_free\":%lu,\"heap_min\":%lu,\"loop_max_us\":%lu",
     resetReasonName(reason), (unsigned long)uptimeS, (unsigned long)heapFree, (unsigned long)heapMin, (unsigned long)loopMaxUs);
   if (withQueue) n += snprintf(buf + n, sizeof(buf) - n, ",\"sq_max\":%lu,\"sq_drop\":%lu", (unsigned long)sqMax, (unsigned long)sqDrop);
+  if (withNvs) n += snprintf(buf + n, sizeof(buf) - n, ",\"nvs_used\":%lu,\"nvs_free\":%lu", (unsigned long)nvsUsed, (unsigned long)nvsFree);
   snprintf(buf + n, sizeof(buf) - n, "}");
   return String(buf);
 }

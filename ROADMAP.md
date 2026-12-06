@@ -32,15 +32,6 @@ Rules for this file:
 
 ## Priority 3
 
-### NVS fill level in `GET_DIAG` with a warning before the sync (`nvsFillLevel`)
-
-- **Rank:** Feature model. Total 25/40 (typing 2, configuration 7, harmony 7, safety 9). Effort S. Estimate.
-- **Area:** firmware, app.
-- **Code:** `firmware/dactyl_right/DactylLogic.h` (`buildDiagLine`), `firmware/dactyl_right/dactyl_right.ino` and `firmware/dactyl_left/dactyl_left.ino` (`nvs_get_stats`, only in the `STATUS:` line), `js/side-routing.js` (`parseDiagLine`), `js/diagnostics-ui.js`, `js/config-sync.js`.
-- **Problem:** Macros, combos, key pairs, leader sequences, overrides and the per-key maps share the 20 KB NVS partition. Only the serial `STATUS:` line shows the free entries. A sync on a full partition fails with `ERR NVS`, and the user does not know the cause.
-- **Goal:** Add `nvs_used` and `nvs_free` (entries of 32 bytes) to the `DIAG:` line of both halves. Keep the line below 512 bytes. The diagnostics panel shows the fill level per half. Before a sync, the app requests `GET_DIAG` and shows a warning when fewer than 40 entries are free. Increase `DACTYL_FW_VERSION`.
-- **Acceptance test:** `firmware/tests/test_firmware_logic.cpp` checks the new fields and the maximum line length. `tests/test_app_logic.js` checks `parseDiagLine` with and without the new fields and the warning threshold.
-
 ### Send failure counter of the left half in `GET_DIAG` (`splitTxFail`)
 
 - **Rank:** Feature model. Total 25/40 (typing 2, configuration 7, harmony 7, safety 9). Effort S. Estimate.

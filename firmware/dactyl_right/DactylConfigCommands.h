@@ -974,12 +974,22 @@ static void cfgCmd_GET_INFO([[maybe_unused]] String &cmd, [[maybe_unused]] bool 
 
 static void cfgCmd_GET_DIAG([[maybe_unused]] String &cmd, [[maybe_unused]] bool fromBle) {
   // Über BLE im Tastaturmodus schon oben abgelehnt; hier: USB-Serial und Config-Modus
-  sendConfigNotification(buildDiagLine((esp_reset_reason_t)diagBootReason, (uint32_t)(esp_timer_get_time() / 1000000LL),
-    (uint32_t)ESP.getFreeHeap(), (uint32_t)ESP.getMinFreeHeap(), diagLoopMaxUs
+  bool withQueue = false;
+  uint32_t sqMax = 0, sqDrop = 0;
 #ifdef DIAG_SEND_QUEUE_MAX
-    , true, (uint32_t)DIAG_SEND_QUEUE_MAX(), (uint32_t)DIAG_SEND_QUEUE_DROPPED()
+  withQueue = true;
+  sqMax = (uint32_t)DIAG_SEND_QUEUE_MAX();
+  sqDrop = (uint32_t)DIAG_SEND_QUEUE_DROPPED();
 #endif
-    ));
+  // NVS-Füllstand beider Hälften (Einträge à 32 Byte); ohne Messwert fehlen die Felder
+  bool withNvs = false;
+  uint32_t nvsUsed = 0, nvsFree = 0;
+#ifdef DIAG_NVS_STATS
+  withNvs = DIAG_NVS_STATS(&nvsUsed, &nvsFree);
+#endif
+  sendConfigNotification(buildDiagLine((esp_reset_reason_t)diagBootReason, (uint32_t)(esp_timer_get_time() / 1000000LL),
+    (uint32_t)ESP.getFreeHeap(), (uint32_t)ESP.getMinFreeHeap(), diagLoopMaxUs,
+    withQueue, sqMax, sqDrop, withNvs, nvsUsed, nvsFree));
 }
 
 static void cfgCmd_TEST_MATRIX_1([[maybe_unused]] String &cmd, [[maybe_unused]] bool fromBle) {

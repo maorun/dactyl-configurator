@@ -1951,6 +1951,8 @@ const firmwareVersions = { noteDeviceInfo() {} };
 const deviceInfoByRole = {}, gitHashByRole = {}, gitHashFresh = {};
 const splitLinkStatus = { noteDeviceInfo() {} };
 function updateFirmwareVersionUI() {}
+const diagByRole = {};
+function noteDiagArrived(side, answered = true) { (calls.diagNoted = calls.diagNoted || []).push(side + ":" + answered); }
 function updateDiagUI() {}
 function updateSplitLinkUI() {}
 function noteBleRssi(dbm) { calls.rssi = dbm; }
@@ -3432,6 +3434,7 @@ function setPendingFor() {}
 function renderPendingSyncUI() {}
 async function disconnectBle() { return true; }
 async function sendBleCommand() { return false; }
+async function checkNvsHeadroom(side) { sent.push("#NVS_CHECK " + side); return null; }
 const ackRegistry = Dactyl.createAckRegistry({ set: () => 0, clear: () => {} });
 const waitForAck = (p, t, side, unknownOk) => ackRegistry.wait(p, t, side, unknownOk);
 const resolveAcksForLine = (line, side) => ackRegistry.resolveLine(line, side);
@@ -10752,3 +10755,172 @@ test("Combo-Marker: Text, Spickzettel und Hover-Hervorhebung", () => {
   assert.deepStrictEqual([toggled[0][1], toggled[0][2], toggled[2][2]], ["combo-member-hover", true, false]);
   assert.ok(read("js/editor.js").includes("combosForLayer(configFor(side), activeLayerIndex, side)"));
 });
+
+// NVS-Füllstand (GET_DIAG nvs_used/nvs_free) und Warnung vor dem Sync
+test("NVS-Füllstand: parseDiagLine mit und ohne die neuen Felder, Warnschwelle und Sync-Prüfung", () => {
+  const ctx = {};
+  vm.createContext(ctx);
+  vm.runInContext(`${read("js/matrix-constants.js")}\n${read("js/side-profiles.js")}\n${read("js/side-right.js")}\n${read("js/side-left.js")}\n${read("js/side-routing.js")}`, ctx);
+  const D = ctx.Dactyl;
+  const base = '"reset":"power_on","uptime_s":5,"heap_free":1,"heap_min":1,"loop_max_us":1';
+  const withNvs = JSON.parse(JSON.stringify(D.parseDiagLine(`DIAG:{${base},"nvs_used":100,"nvs_free":500}`)));
+  assert.strictEqual(withNvs.nvsUsed, 100);
+  assert.strictEqual(withNvs.nvsFree, 500);
+  const without = D.parseDiagLine(`DIAG:{${base}}`);
+  assert.strictEqual(without.nvsUsed, undefined);
+  assert.strictEqual(without.nvsFree, undefined);
+  // Nur ein Feld, negativer oder falscher Wert: kein Füllstand, die Zeile bleibt gültig
+  for (const extra of ['"nvs_used":1', '"nvs_free":1', '"nvs_used":-1,"nvs_free":5', '"nvs_used":"x","nvs_free":5']) {
+    const d = D.parseDiagLine(`DIAG:{${base},${extra}}`);
+    assert.ok(d && d.nvsFree === undefined && d.nvsUsed === undefined, extra);
+  }
+  // Mit Warteschlange der linken Hälfte
+  const both = D.parseDiagLine(`DIAG:{${base},"sq_max":3,"sq_drop":0,"nvs_used":10,"nvs_free":20}`);
+  assert.ok(both.sqMax === 3 && both.nvsFree === 20);
+  // Anzeige
+  assert.strictEqual(D.describeDiag(withNvs).nvs, "100 belegt, 500 frei (Einträge à 32 Byte)");
+  assert.strictEqual(D.describeDiag(without).nvs, null);
+  // Schwelle: weniger als 40 freie Einträge warnen, genau 40 nicht, unbekannt nicht
+  assert.strictEqual(D.NVS_FREE_WARN_ENTRIES, 40);
+  assert.ok(D.nvsFillWarning({ nvsFree: 39 }, "rechten Hälfte").includes("39 Einträge frei"));
+  assert.ok(D.nvsFillWarning({ nvsFree: 0 }, "linken Hälfte"));
+  assert.strictEqual(D.nvsFillWarning({ nvsFree: 40 }, "rechten Hälfte"), null);
+  assert.strictEqual(D.nvsFillWarning({ nvsFree: 500 }, "rechten Hälfte"), null);
+  assert.strictEqual(D.nvsFillWarning(without, "rechten Hälfte"), null);
+  assert.strictEqual(D.nvsFillWarning(undefined, "rechten Hälfte"), null);
+  // Verdrahtung: Sync prüft nach isAutoSyncing, Panel zeigt den Wert, Firmware kennt die Felder in beiden Sketches
+  // Die Sketches teilen den Helfer als gleichen Text (jeder Sketch definiert seine Makros vor DactylLogic.h)
+  const helper = f => { const t = read(f); return t.slice(t.indexOf("static bool diagNvsStats"), t.indexOf("#define DIAG_NVS_STATS(")); };
+  assert.ok(helper("firmware/dactyl_right/dactyl_right.ino").includes("nvs_get_stats(NULL, &st) != ESP_OK"));
+  assert.strictEqual(helper("firmware/dactyl_right/dactyl_right.ino"), helper("firmware/dactyl_left/dactyl_left.ino"));
+  for (const f of ["firmware/dactyl_right/dactyl_right.ino", "firmware/dactyl_left/dactyl_left.ino"]) {
+    assert.ok(read(f).includes("#define DIAG_NVS_STATS("), f);
+  }
+});
+
+asyncTests.push(["NVS-Füllstand: Prüfung vor dem Sync wartet auf DIAG, warnt unter 40 freien Einträgen und schweigt ohne Antwort", async () => {
+  const src = read("js/serial.js");
+  const part = src.slice(src.indexOf("// Wartende Abfragen vor dem Sync"), src.indexOf("function requestDiag() {"));
+  assert.ok(part.includes("checkNvsHeadroom"));
+  const run = async (nvsFree, answer) => {
+    const toasts = [];
+    const w = { setTimeout, clearTimeout, console, toasts, diagByRole: {}, requested: 0 };
+    vm.createContext(w);
+    vm.runInContext(`${read("js/matrix-constants.js")}\n${read("js/side-profiles.js")}\n${read("js/side-right.js")}\n${read("js/side-left.js")}\n${read("js/side-routing.js")}
+const SIDE_PROFILES = { R: { label: "rechten Hälfte" }, L: { label: "linken Hälfte" } };
+function showToast(t) { toasts.push(t); }
+function connectedSide() { return "R"; }
+function requestDiag() {
+  requested++;
+  if (answer) setTimeout(() => { diagByRole.R = { nvsFree }; noteDiagArrived("R"); }, 5);
+  return Promise.resolve(true);
+}
+${part}
+this.check = checkNvsHeadroom;
+this.timeoutCheck = side => requestDiagAndWait(side, 30);`, Object.assign(w, { answer, nvsFree }));
+    return w;
+  };
+  const low = await run(39, true);
+  assert.ok((await low.check("R")).includes("39 Einträge frei"));
+  assert.strictEqual(low.toasts.length, 1);
+  const ok = await run(40, true);
+  assert.strictEqual(await ok.check("R"), null);
+  assert.strictEqual(ok.toasts.length, 0);
+  const silent = await run(0, false);
+  assert.strictEqual(await silent.timeoutCheck("R"), false);
+  assert.strictEqual(silent.toasts.length, 0);
+}]);
+
+asyncTests.push(["NVS-Füllstand: der Sync prüft den Füllstand vor dem ersten Befehl, ERR auf GET_DIAG beendet die Wartezeit sofort", async () => {
+  const a = fullSyncHarness(okReply);
+  await a.w.write();
+  assert.strictEqual(a.sent[0], "#NVS_CHECK R");
+  assert.strictEqual(a.sent.filter(c => c.startsWith("#NVS_CHECK")).length, 1);
+  assert.ok(a.sent.includes("SAVE_NVS"));
+  // ERR UNKNOWN / ERR FORBIDDEN GET_DIAG: sofort false statt Zeitgrenze, nur für die Hälfte der Zeile
+  const src = read("js/serial.js");
+  const part = src.slice(src.indexOf("// Wartende Abfragen vor dem Sync"), src.indexOf("function requestDiag() {"));
+  const w = { setTimeout, clearTimeout, console };
+  vm.createContext(w);
+  vm.runInContext(`function connectedSide() { return "R"; }
+function requestDiag() { return Promise.resolve(true); }
+${part}
+this.wait = requestDiagAndWait; this.note = noteDiagArrived;
+this.other = () => requestDiagAndWait("L", 5000);`, w);
+  const t0 = Date.now();
+  const pending = w.wait("R", 5000);
+  w.note("L", false);                       // andere Hälfte: keine Wirkung
+  w.note("R", false);
+  assert.strictEqual(await pending, false);
+  assert.ok(Date.now() - t0 < 1000);
+  // Andere Hälfte als die verbundene: sofort false
+  assert.strictEqual(await w.other(), false);
+  // Normale DIAG-Zeile löst mit true auf
+  const ok = w.wait("R", 5000);
+  w.note("R");
+  assert.strictEqual(await ok, true);
+}]);
+
+test("NVS-Füllstand: handleSerialLine meldet DIAG-Zeilen und ERR zu GET_DIAG an die wartende Prüfung", () => {
+  const h = serialLineHarness();
+  h.handle('DIAG:{"reset":"power_on","uptime_s":5,"heap_free":1,"heap_min":1,"loop_max_us":1,"nvs_used":10,"nvs_free":20}', "R", "usb");
+  h.handle("ERR UNKNOWN GET_DIAG", "L", "usb");
+  h.handle("ERR FORBIDDEN GET_DIAG", "R", "ble");
+  h.handle("ERR UNKNOWN GET_DIAGX_OTHER", "R", "usb");
+  h.handle("ERR NVS SAVE_NVS", "R", "usb");
+  assert.deepStrictEqual(h.calls.diagNoted, ["R:true", "L:false", "R:false", "R:false"]);
+  // Eine ungültige DIAG-Zeile meldet nichts
+  const bad = serialLineHarness();
+  bad.handle("DIAG:kaputt", "R", "usb");
+  bad.handle("DIAG:{}", "R", "usb");
+  bad.handle("ERR NVS SAVE_NVS", "R", "usb");
+  bad.handle('DIAG:{"reset":"power_on","uptime_s":5,"heap_free":1,"heap_min":1,"loop_max_us":1}', "L", "usb");
+  assert.deepStrictEqual(bad.calls.diagNoted, ["L:true"]);
+});
+
+asyncTests.push(["NVS-Füllstand: die Warnung bleibt in der Erfolgsmeldung des Syncs sichtbar", async () => {
+  const a = fullSyncHarness(okReply);
+  a.w.checkNvsHeadroom = async () => "WARNTEXT";
+  vm.runInContext("checkNvsHeadroom = async () => 'WARNTEXT';", a.w);
+  await a.w.write();
+  const done = a.toasts.filter(t => t.startsWith("✅ Vollständige Konfiguration"));
+  assert.strictEqual(done.length, 1);
+  assert.ok(done[0].includes("⚠️ WARNTEXT"));
+  const quiet = fullSyncHarness(okReply);
+  await quiet.w.write();
+  assert.ok(!quiet.toasts.some(t => t.includes("WARNTEXT")));
+  assert.ok(quiet.toasts.some(t => t.startsWith("✅ Vollständige Konfiguration") && !t.includes("⚠️")));
+}]);
+
+test("NVS-Füllstand: Panelzeile zeigt den Füllstand, die Warnung steht auch in der Fehlermeldung des Syncs", () => {
+  const src = read("js/serial.js");
+  const part = src.slice(src.indexOf("function updateDiagUI() {"), src.indexOf("// Diagnosebericht als JSON-Datei"));
+  const items = [];
+  const els = { diagPanel: { classList: { toggle() {} } }, diagList: { set textContent(v) { items.length = 0; }, appendChild: li => items.push(li.textContent) }, diagSummary: {} };
+  const w = { console, Date, document: { getElementById: id => els[id], createElement: () => ({}) } };
+  vm.createContext(w);
+  vm.runInContext(`${read("js/matrix-constants.js")}\n${read("js/side-profiles.js")}\n${read("js/side-right.js")}\n${read("js/side-left.js")}\n${read("js/side-routing.js")}
+const diagByRole = {}, gitHashByRole = {};
+const SIDE_PROFILES = { R: { label: "Rechte Hand" }, L: { label: "Linke Hand" } };
+${part}
+diagByRole.R = Dactyl.parseDiagLine('DIAG:{"reset":"power_on","uptime_s":5,"heap_free":1,"heap_min":1,"loop_max_us":1,"nvs_used":100,"nvs_free":500}'); diagByRole.R.at = 0;
+diagByRole.L = Dactyl.parseDiagLine('DIAG:{"reset":"power_on","uptime_s":5,"heap_free":1,"heap_min":1,"loop_max_us":1}'); diagByRole.L.at = 0;
+updateDiagUI();`, w);
+  assert.strictEqual(items.length, 2);
+  const right = items.find(t => t.includes("NVS 100 belegt, 500 frei"));
+  assert.ok(right && right.includes("(Einträge à 32 Byte)"));
+  assert.ok(items.filter(t => t.includes("NVS ")).length === 1, "die Hälfte ohne Füllstand zeigt keine NVS-Angabe");
+  // Fehlschlag des Syncs: die Warnung bleibt in der Fehlermeldung sichtbar
+  const sync = read("js/config-sync.js");
+  const errToast = sync.slice(sync.indexOf('showToast("Fehler beim Übertragen der Konfiguration: "'), sync.indexOf("} finally {", sync.indexOf('showToast("Fehler beim Übertragen der Konfiguration: "')));
+  assert.ok(errToast.includes("nvsWarning"));
+});
+
+asyncTests.push(["NVS-Füllstand: bei einem Fehler im Sync bleibt die Warnung in der Fehlermeldung", async () => {
+  const a = fullSyncHarness(cmd => cmd === "SAVE_NVS" ? "ERR NVS SAVE_NVS" : okReply(cmd));
+  vm.runInContext("checkNvsHeadroom = async () => 'WARNTEXT';", a.w);
+  await a.w.write();
+  const err = a.toasts.filter(t => t.startsWith("Fehler beim Übertragen"));
+  assert.strictEqual(err.length, 1);
+  assert.ok(err[0].includes("⚠️ WARNTEXT"));
+}]);

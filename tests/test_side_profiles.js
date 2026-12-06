@@ -783,6 +783,10 @@ test("Diagnose: nur die linke Hälfte meldet sq_max und sq_drop", () => {
   assert.ok(leftIno.includes("#define DIAG_SEND_QUEUE_MAX() sendQueue.highWater"));
   assert.ok(leftIno.includes("#define DIAG_SEND_QUEUE_DROPPED() sendQueue.dropped"));
   assert.ok(!rightIno.includes("DIAG_SEND_QUEUE_"));
+  assert.ok(leftIno.includes("#define DIAG_SEND_TX_FAIL() sendQueue.txFail"));
+  assert.ok(leftIno.includes("#define DIAG_SEND_TX_RETRY() sendQueue.txRetry"));
+  assert.ok(leftIno.includes("#define DIAG_SEND_TX_OK() sendQueue.txOk"));
+  assert.ok(!rightIno.includes("DIAG_SEND_TX_"));
 });
 
 test("Diagnose: Firmware kennt GET_DIAG in beiden Bauarten und misst loop_max_us", () => {

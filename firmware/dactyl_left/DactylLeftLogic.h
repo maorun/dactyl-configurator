@@ -77,6 +77,13 @@ struct SplitSendQueue {
   // queueReset() lässt beide stehen, auch beim ESP-NOW-Neustart.
   uint8_t highWater = 0;
   uint32_t dropped = 0;
+  // Diagnose (GET_DIAG tx_fail, tx_retry, tx_ok): fehlgeschlagene Sendeergebnisse, Wiederholungen und
+  // zugestellte Pakete seit dem Start. tx_fail zählt jedes Ergebnis ohne Erfolg (auch das letzte vor dem Verwerfen),
+  // tx_retry jedes erneut eingeplante Paket. Fehlerrate je 100 Pakete = tx_fail / (tx_fail + tx_ok).
+  // queueReset() lässt alle drei stehen, auch beim ESP-NOW-Neustart.
+  uint32_t txFail = 0;
+  uint32_t txRetry = 0;
+  uint32_t txOk = 0;
 };
 
 inline unsigned long leftLoopDelayMs(bool isStandby, const SplitSendQueue &q) {
@@ -372,7 +379,10 @@ bool queueTimedOut(const SplitSendQueue &q, unsigned long nowMs) {
 SendOutcome queueOnSendResult(SplitSendQueue &q, bool success, unsigned long nowMs) {
   if (!q.inFlight || q.count == 0) return SEND_DELIVERED;
   q.inFlight = false;
+  if (success) { if (q.txOk < 0xFFFFFFFFUL) q.txOk++; }
+  else if (q.txFail < 0xFFFFFFFFUL) q.txFail++;
   if (!success && q.attempts < ESPNOW_MAX_RETRIES && splitEventRetryable(q.items[q.head])) {
+    if (q.txRetry < 0xFFFFFFFFUL) q.txRetry++;
     q.attempts++;
     q.retryAtMs = nowMs + ESPNOW_RETRY_DELAY_MS;
     return SEND_RETRY;

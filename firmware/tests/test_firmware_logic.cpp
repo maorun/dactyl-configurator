@@ -125,6 +125,10 @@ static const char *testLeftLink = "{\"up\":1,\"ms\":1234,\"ever\":1,\"losses\":2
 static uint32_t testSqMax = 0, testSqDrop = 0;
 #define DIAG_SEND_QUEUE_MAX() testSqMax
 #define DIAG_SEND_QUEUE_DROPPED() testSqDrop
+static uint32_t testTxFail = 0, testTxRetry = 0, testTxOk = 0;
+#define DIAG_SEND_TX_FAIL() testTxFail
+#define DIAG_SEND_TX_RETRY() testTxRetry
+#define DIAG_SEND_TX_OK() testTxOk
 
 // Wie die Sketche: GET_DIAG meldet den NVS-Füllstand (false = kein Messwert)
 static bool testNvsOk = true;
@@ -7441,12 +7445,31 @@ TEST(test_get_diag_json_and_reset_reason_mapping) {
   mockChar.notifications.clear();
   handleConfigCommand("GET_DIAG", false);
   // Das Makro DIAG_SEND_QUEUE_* (nur die linke Hälfte) hängt die Warteschlangenwerte an
-  assert(mockChar.value == "DIAG:{\"reset\":\"brownout\",\"uptime_s\":5,\"heap_free\":111,\"heap_min\":99,\"loop_max_us\":700,\"sq_max\":64,\"sq_drop\":1,\"nvs_used\":120,\"nvs_free\":480}");
+  assert(mockChar.value == "DIAG:{\"reset\":\"brownout\",\"uptime_s\":5,\"heap_free\":111,\"heap_min\":99,\"loop_max_us\":700,\"sq_max\":64,\"sq_drop\":1,\"tx_fail\":0,\"tx_retry\":0,\"tx_ok\":0,\"nvs_used\":120,\"nvs_free\":480}");
   // Ohne Messwert (nvs_get_stats schlägt fehl) fehlen beide NVS-Felder
   testNvsOk = false;
   handleConfigCommand("GET_DIAG", false);
   assert(mockChar.value.find("nvs_") == std::string::npos && mockChar.value.back() == '}');
   testNvsOk = true;
+}
+
+TEST(test_diag_line_send_results_and_min_fw_version) {
+  // tx_fail, tx_retry und tx_ok stehen nach sq_drop und vor den NVS-Feldern
+  assert(buildDiagLine(ESP_RST_TASK_WDT, 12, 3, 4, 5, true, 64, 1, false, 0, 0, true, 3, 3, 1).c_str() == std::string(
+    "DIAG:{\"reset\":\"task_wdt\",\"uptime_s\":12,\"heap_free\":3,\"heap_min\":4,\"loop_max_us\":5,\"sq_max\":64,\"sq_drop\":1,\"tx_fail\":3,\"tx_retry\":3,\"tx_ok\":1}"));
+  // Längste Zeile mit allen Feldern bleibt abgeschlossen und unter 512 Byte
+  std::string all = buildDiagLine(ESP_RST_CPU_LOCKUP, 4294967295u, 4294967295u, 4294967295u, 4294967295u, true, 4294967295u, 4294967295u,
+                                  true, 4294967295u, 4294967295u, true, 4294967295u, 4294967295u, 4294967295u).c_str();
+  // Genaue Länge: eine abgeschnittene Zeile (Puffer 384 Byte) fiele kürzer aus
+  assert(all.size() == 266 && all.back() == '}' && all.find("\"nvs_free\":4294967295}") != std::string::npos);
+  // Befehl: das Makro DIAG_SEND_TX_* hängt die Werte an
+  testSqMax = 64; testSqDrop = 1; testTxFail = 3; testTxRetry = 3; testTxOk = 1;
+  mockChar.notifications.clear();
+  handleConfigCommand("GET_DIAG", false);
+  assert(mockChar.value.find("\"sq_drop\":1,\"tx_fail\":3,\"tx_retry\":3,\"tx_ok\":1,\"nvs_used\"") != std::string::npos);
+  testTxFail = testTxRetry = testTxOk = 0;
+  testSqMax = 0; testSqDrop = 0;
+  assert(DACTYL_FW_VERSION >= 68);
 }
 
 TEST(test_diag_line_nvs_fill_level) {

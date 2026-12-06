@@ -32,15 +32,6 @@ Rules for this file:
 
 ## Priority 3
 
-### Send failure counter of the left half in `GET_DIAG` (`splitTxFail`)
-
-- **Rank:** Feature model. Total 25/40 (typing 2, configuration 7, harmony 7, safety 9). Effort S. Estimate.
-- **Area:** firmware, split.
-- **Code:** `firmware/dactyl_left/dactyl_left.ino` (`onEspNowSent`, `lastSendOk`), `firmware/dactyl_left/DactylLeftLogic.h` (`queueOnSendResult`, `SplitSendQueue`), `firmware/dactyl_right/DactylLogic.h` (`buildDiagLine`), `js/side-routing.js` (`parseDiagLine`).
-- **Problem:** `GET_DIAG` of the left half shows `sq_max` and `sq_drop`. It does not show how often `esp_now_send` failed or how often the queue sent a packet again. A weak radio link and a full queue look the same in the app.
-- **Goal:** Count failed send results (`tx_fail`) and retries (`tx_retry`) in `SplitSendQueue`. Append both fields to the `DIAG:` line of the left half. The diagnostics panel shows the failure rate per 100 packets. Increase `DACTYL_FW_VERSION`.
-- **Acceptance test:** `firmware/tests/test_left_logic.cpp` simulates three failed sends and one success and expects `tx_fail` 3 and `tx_retry` 3. `tests/test_app_logic.js` checks the parser with and without the new fields.
-
 ### Config mode countdown in the app (`configModeCountdown`)
 
 - **Rank:** Feature model. Total 24/40 (typing 2, configuration 7, harmony 6, safety 9). Effort S. Estimate.

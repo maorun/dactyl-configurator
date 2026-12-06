@@ -4664,6 +4664,172 @@ TEST(test_auth_master_to_left_stays_four_bytes) {
   assert(parseSplitMasterPacket(SPLIT_MASTER_MAC, (const uint8_t *)&ev, sizeof(ev), out));
 }
 
+// -----------------------------------------------------------------------------
+// Fuzz-Test (parserFuzz): feste Saat, ASan und UBSan über run_tests.sh
+// -----------------------------------------------------------------------------
+// Unabhängiges Orakel: die Wertebereiche je Op aus dem Protokoll (Kommentare von SplitHidOp), nicht aus
+// isValidSplitHidEvent() abgeleitet. Entfernt jemand eine Bereichsprüfung dort, widerspricht das Orakel.
+static bool fuzzOracleValid(const SplitHidEvent &ev) {
+  const uint16_t c = ev.code;
+  const int a = ev.arg;
+  auto keyPos = [](uint16_t code, uint16_t mask) {
+    return (code & (uint16_t)~mask) == 0 && ((code >> 4) & 7) < 6 && (code & 7) < 7;
+  };
+  switch (ev.op) {
+    case SPLIT_OP_HEARTBEAT: return (((uint32_t)c) | ((uint32_t)(uint8_t)ev.arg << 16)) != 0;
+    case SPLIT_OP_KEY_PRESS: return c >= 1 && c <= 255 && (a == 0 || a == 1);
+    case SPLIT_OP_KEY_RELEASE:
+    case SPLIT_OP_KEY_WRITE: return c >= 1 && c <= 255 && a == 0;
+    case SPLIT_OP_RELEASE_ALL: return c == 0 && a == 0;
+    case SPLIT_OP_MEDIA_PRESS:
+    case SPLIT_OP_MEDIA_RELEASE:
+    case SPLIT_OP_MEDIA_WRITE: return a >= 0 && a <= 15 && (c != 0 || a != 0);
+    case SPLIT_OP_MOUSE_PRESS: return c >= 1 && c <= 7 && (a == 0 || a == 1);
+    case SPLIT_OP_MOUSE_RELEASE:
+    case SPLIT_OP_MOUSE_CLICK: return c >= 1 && c <= 7 && a == 0;
+    case SPLIT_OP_MOUSE_SCROLL: return (c == 0 || c == 1) && a != 0;
+    case SPLIT_OP_MOUSE_MOVE: return c <= 255 && a != -128 && c != 0x80 && (a != 0 || c != 0);
+    case SPLIT_OP_ONE_SHOT_PRESS:
+    case SPLIT_OP_ONE_SHOT_RELEASE: return c >= 1 && c <= 255 && a == 0;
+    case SPLIT_OP_CAPS_WORD_TOGGLE:
+    case SPLIT_OP_SENTENCE_CASE_TOGGLE:
+    case SPLIT_OP_KEY_LOCK:
+    case SPLIT_OP_CLEAR_STATE:
+    case SPLIT_OP_HOLD_RESOLVE: return c == 0 && a == 0;
+    case SPLIT_OP_LAYER_STATE: return a == 0 ? (c >> 8) == 0 : (a > 0 && (c & 0x0100) == 0);
+    case SPLIT_OP_FW_VERSION: return c != 0 && a == 0;
+    case SPLIT_OP_OSL: return a == 0;
+    case SPLIT_OP_MOUSE_SPEED: return c <= 3 && a == 0;
+    case SPLIT_OP_TAP_PENDING:
+    case SPLIT_OP_HOLD_PENDING: return c <= 1 && a == 0;
+    case SPLIT_OP_REPEAT: return ((c <= 1 || c == 4) && a >= 1) || ((c == 2 || c == 3) && a == 0);
+    case SPLIT_OP_KEY_EVENT: return a == 0 && keyPos(c, 0x8777);
+    case SPLIT_OP_MATRIX_RAW: return a == 0 && keyPos(c, 0x8077);
+    case SPLIT_OP_COMBO_KEY:
+      return a == 0 && keyPos(c, 0x8777 | 0x7800) &&
+             ((c & 0x7800) == 0 || ((c & 0x0800) && (c & 0x8000)));
+    default: return false; // ACTIVITY, TAP_FLUSH, REPEAT_RUN, SLEEP, MASTER_PRESS, MATRIX_TEST, COMBO_CONSUMED, unbekannt
+  }
+}
+
+struct FuzzRng {  // splitmix64, feste Saat: der Lauf ist wiederholbar
+  uint64_t x;
+  uint64_t next() {
+    uint64_t z = (x += 0x9E3779B97F4A7C15ULL);
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+    return z ^ (z >> 31);
+  }
+  uint32_t below(uint32_t n) { return (uint32_t)(next() % n); }
+};
+
+// Grenzwerte bevorzugen: dort sitzen die fehlenden Bereichsprüfungen
+static uint16_t fuzzCode(FuzzRng &r) {
+  static const uint16_t edge[] = {0, 1, 2, 3, 4, 7, 8, 0x0F, 0x10, 0x7F, 0x80, 0xFF, 0x100, 0x1FF, 0x777, 0x800,
+                                  0x8000, 0x8077, 0x8777, 0xFFFF};
+  switch (r.below(3)) {
+    case 0: return edge[r.below(sizeof(edge) / sizeof(edge[0]))];
+    case 1: return (uint16_t)r.below(0x100);
+    default: return (uint16_t)r.next();
+  }
+}
+static int8_t fuzzArg(FuzzRng &r) {
+  static const int8_t edge[] = {0, 1, 2, 15, 16, 127, -1, -2, -127, -128};
+  return r.below(2) ? edge[r.below(sizeof(edge) / sizeof(edge[0]))] : (int8_t)r.next();
+}
+
+TEST(test_fuzz_split_parser_random_packets_and_ranges) {
+  FuzzRng rng{0xD4C7710FULL};
+  uint8_t key[SPLIT_AUTH_KEY_LEN];
+  memcpy(key, authKey(), sizeof(key));
+  uint32_t accepted = 0, scrollAccepted = 0, scrollRejected = 0;
+
+  // 1) 100000 zufällige Pakete von 0 bis 8 Byte: kein Paket hat die Länge 12, jedes muss abgelehnt werden
+  for (int i = 0; i < 100000; i++) {
+    uint8_t buf[8];
+    int len = (int)rng.below(9);
+    for (int j = 0; j < len; j++) buf[j] = (uint8_t)rng.next();
+    SplitAuthReceiver rx;
+    splitAuthReceiverReset(rx);
+    SplitHidEvent out = makeSplitHidEvent(0xEE, 0xFFFF, 1);
+    assert(!parseSplitHidPacket(rx, key, SPLIT_LEFT_MAC, len ? buf : nullptr, len, out));
+    assert(!rx.haveSession);
+    assert(out.op == 0xEE); // ein abgelehntes Paket schreibt nichts nach out
+  }
+
+  // 2) 100000 zufällige 12-Byte-Pakete (Müll, kein gültiger Tag) und eine Länge um 12: nie angenommen
+  for (int i = 0; i < 100000; i++) {
+    uint8_t buf[16];
+    for (int j = 0; j < 16; j++) buf[j] = (uint8_t)rng.next();
+    int len = 11 + (int)rng.below(3);
+    SplitAuthReceiver rx;
+    splitAuthReceiverReset(rx);
+    SplitHidEvent out;
+    bool ok = parseSplitHidPacket(rx, key, SPLIT_LEFT_MAC, buf, len, out);
+    if (ok) { // Tag trifft mit Wahrscheinlichkeit 2^-32; dann muss das Ereignis trotzdem gültig sein
+      assert(len == 12 && fuzzOracleValid(out));
+    }
+  }
+
+  // 3) 100000 zufällige Ereignisse mit gültigem Tag: angenommen genau dann, wenn das Orakel es erlaubt
+  for (int i = 0; i < 100000; i++) {
+    SplitHidEvent ev;
+    ev.op = (uint8_t)(rng.below(4) ? rng.below(SPLIT_OP_COUNT + 3) : rng.below(256));
+    ev.code = fuzzCode(rng);
+    ev.arg = fuzzArg(rng);
+    if (i % 8 == 0) { // MOUSE_SCROLL bekommt viele gültige und ungültige Werte rund um die Grenze
+      ev.op = SPLIT_OP_MOUSE_SCROLL;
+      ev.code = (uint16_t)rng.below(4);
+    }
+    SplitAuthSender tx;
+    SplitAuthReceiver rx;
+    splitAuthSenderReset(tx, (uint32_t)rng.next());
+    splitAuthReceiverReset(rx);
+    SplitWirePacket pkt;
+    SplitHidEvent out = makeSplitHidEvent(0xEE, 0xFFFF, 1);
+    bool ok;
+    SplitAuthReceiver rxBefore;  // Empfängerzustand direkt vor dem geprüften Paket
+    if (ev.op == SPLIT_OP_HEARTBEAT) {
+      uint32_t session = splitAuthSessionOf(ev);
+      if (session != 0) tx.session = session; // der Tag deckt die Session des HEARTBEAT ab
+      assert(splitAuthSeal(tx, key, ev, pkt));
+      rxBefore = rx;
+      ok = parseSplitHidPacket(rx, key, SPLIT_LEFT_MAC, (const uint8_t *)&pkt, sizeof(pkt), out);
+    } else {
+      assert(splitAuthSealQueued(tx, key, makeSplitHidEvent(SPLIT_OP_HEARTBEAT), pkt));
+      SplitHidEvent hb;
+      assert(parseSplitHidPacket(rx, key, SPLIT_LEFT_MAC, (const uint8_t *)&pkt, sizeof(pkt), hb));
+      assert(splitAuthSeal(tx, key, ev, pkt));
+      rxBefore = rx;
+      ok = parseSplitHidPacket(rx, key, SPLIT_LEFT_MAC, (const uint8_t *)&pkt, sizeof(pkt), out);
+    }
+    bool expected = fuzzOracleValid(ev);
+    if (ev.op == SPLIT_OP_MOUSE_SCROLL) (expected ? scrollAccepted : scrollRejected)++;
+    assert(ok == expected);
+    if (ok) {
+      accepted++;
+      assert(out.op == ev.op && out.code == ev.code && out.arg == ev.arg);
+      assert(fuzzOracleValid(out)); // jedes angenommene Paket besteht die Wertprüfung seiner Op noch einmal
+      // Dasselbe Paket noch einmal ist ein Replay (Zähler nicht über dem letzten) und wird abgelehnt
+      SplitHidEvent again;
+      assert(!parseSplitHidPacket(rx, key, SPLIT_LEFT_MAC, (const uint8_t *)&pkt, sizeof(pkt), again));
+    }
+    // Ein umgedrehtes Bit im Paket (Ereignis, Zähler oder Tag) bricht den Tag: nie angenommen
+    SplitWirePacket bad = pkt;
+    ((uint8_t *)&bad)[rng.below(12)] ^= (uint8_t)(1u << rng.below(8));
+    SplitAuthReceiver rxBad = rxBefore;
+    SplitHidEvent badOut;
+    assert(!parseSplitHidPacket(rxBad, key, SPLIT_LEFT_MAC, (const uint8_t *)&bad, sizeof(bad), badOut));
+    // Falsche Absender-MAC: nie angenommen
+    static const uint8_t other[6] = {1, 2, 3, 4, 5, 6};
+    SplitAuthReceiver rxMac = rxBefore;
+    assert(!parseSplitHidPacket(rxMac, key, other, (const uint8_t *)&pkt, sizeof(pkt), badOut));
+  }
+  // Der Lauf hat beide Seiten der Scroll-Prüfung wirklich getroffen
+  assert(accepted > 1000);
+  assert(scrollAccepted > 500 && scrollRejected > 500);
+}
+
 int main() {
   std::cout << "==================================================" << std::endl;
   std::cout << "  Dactyl Split HID Protocol Test Suite" << std::endl;

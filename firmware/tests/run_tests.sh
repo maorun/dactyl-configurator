@@ -8,12 +8,16 @@ BIN_SPLIT="${TMPDIR:-/tmp}/test_split_hid_$$"
 BIN_PROXY="${TMPDIR:-/tmp}/test_left_split_keyboard_$$"
 trap 'rm -f "$BIN" "$BIN_LEFT" "$BIN_SPLIT" "$BIN_PROXY"' EXIT
 
-echo "Compiling firmware unit tests with clang++..."
+# AddressSanitizer und UndefinedBehaviorSanitizer für alle Tests, auch für die Fuzz-Tests (parserFuzz).
+# UBSan bricht beim ersten Fund ab; ASan bricht immer ab. Der Lauf endet dann mit einem Fehlercode.
+SAN=("-fsanitize=address,undefined" -fno-sanitize-recover=undefined -fno-omit-frame-pointer -O1)
+
+echo "Compiling firmware unit tests with clang++ (ASan + UBSan)..."
 # -I "$DIR": Host-Ersatz für HIDTypes.h (ESP32-Core ist im Host-Build nicht vorhanden)
-clang++ -std=c++17 -Wall -Wextra -I "$DIR" "$DIR/test_firmware_logic.cpp" -o "$BIN"
-clang++ -std=c++17 -Wall -Wextra "$DIR/test_left_logic.cpp" -o "$BIN_LEFT"
-clang++ -std=c++17 -Wall -Wextra "$DIR/test_split_hid.cpp" -o "$BIN_SPLIT"
-clang++ -std=c++17 -Wall -Wextra -I "$DIR" "$DIR/test_left_split_keyboard.cpp" -o "$BIN_PROXY"
+clang++ -std=c++17 -Wall -Wextra "${SAN[@]}" -I "$DIR" "$DIR/test_firmware_logic.cpp" -o "$BIN"
+clang++ -std=c++17 -Wall -Wextra "${SAN[@]}" "$DIR/test_left_logic.cpp" -o "$BIN_LEFT"
+clang++ -std=c++17 -Wall -Wextra "${SAN[@]}" "$DIR/test_split_hid.cpp" -o "$BIN_SPLIT"
+clang++ -std=c++17 -Wall -Wextra "${SAN[@]}" -I "$DIR" "$DIR/test_left_split_keyboard.cpp" -o "$BIN_PROXY"
 
 echo "Running firmware unit tests..."
 "$BIN"

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Flasht eine Hälfte mit der Firmware aus dem Repository, ohne die App: npm run flash -- L|R
+"""Flasht eine Hälfte oder beide mit der Firmware aus dem Repository, ohne die App: npm run flash -- L|R|both
 
 Nutzt flash_firmware aus server.py: Hälfte per GET_INFO finden, kompilieren, Port erneut prüfen, NVS sichern,
 mit 115200 Baud hochladen. Anders als "Auf Dactyl flashen" rendert das Skript kein Layout in die .ino; mit
@@ -12,8 +12,9 @@ import sys
 
 REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_APP_DATA_DIR = os.path.expanduser("~/Library/Application Support/dactyl-configurator/data")
-USAGE = "Aufruf: npm run flash -- L|R"
+USAGE = "Aufruf: npm run flash -- L|R|both"
 SKETCHES = {"R": "dactyl_right", "L": "dactyl_left"}
+BOTH_ORDER = ("L", "R")  # erst die linke Hälfte, dann der Master
 NEW_DEFAULTS_MARKER = "NVS: Neue Default-Belegung"
 KEPT_KEYMAP_MARKER = "NVS: Gespeicherte Keymap geladen"
 ERROR_MARKER = "NVS: FEHLER"
@@ -76,28 +77,26 @@ def report_new_defaults(boot_log, side, backup_path, out):
     return True
 
 
-def main(argv, environ=None, out=None, read_boot_log=None):
-    out = sys.stdout if out is None else out
-    side = argv[0].upper() if len(argv) == 1 else ""
-    if side not in SKETCHES:
-        print(USAGE, file=sys.stderr)
-        return 2
-    # Eine von "python3 server.py" gerenderte .ino trägt eine neue ID: sie würde die Keymap im NVS überschreiben
+def check_defaults_id(side):
+    """Gibt eine Fehlermeldung zurück, wenn die .ino im Checkout gerendert ist (ID != 0UL), sonst None."""
     current_id = defaults_id(side)
-    if current_id != "0UL":
-        print(f"KEYMAP_DEFAULTS_ID ist {current_id} statt 0UL: die .ino im Checkout ist gerendert. "
-              f"Erst 'git restore firmware/{SKETCHES[side]}' ausführen, sonst überschreibt der Flash die Keymap.",
-              file=sys.stderr)
-        return 1
-    server = load_server(environ)
+    if current_id == "0UL":
+        return None
+    # Eine von "python3 server.py" gerenderte .ino trägt eine neue ID: sie würde die Keymap im NVS überschreiben
+    return (f"KEYMAP_DEFAULTS_ID ist {current_id} statt 0UL: die .ino im Checkout ist gerendert. "
+            f"Erst 'git restore firmware/{SKETCHES[side]}' ausführen, sonst überschreibt der Flash die Keymap.")
+
+
+def flash_side(server, side, out, read_boot_log=None):
+    """Flasht eine Hälfte. Gibt 0 bei Erfolg und 1 bei einem fehlgeschlagenen Flash zurück."""
 
     def on_output(stage, line):
         print(f"[{stage}] {line}", file=out, flush=True)
 
     result = server.flash_firmware(side, on_output=on_output)
     if not result.get("success"):
-        stage = f" (Phase {result['stage']})" if result.get("stage") else ""
-        print(f"Flashen fehlgeschlagen{stage}: {result.get('error', '')}", file=sys.stderr)
+        stage = f", Phase {result['stage']}" if result.get("stage") else ""
+        print(f"Flashen fehlgeschlagen (Hälfte {side}{stage}): {result.get('error', '')}", file=sys.stderr)
         return 1
     folder = server.side_paths(side)["backups"]
     backup_path = os.path.join(folder, result["nvsBackup"]) if result.get("nvsBackup") else None
@@ -110,6 +109,48 @@ def main(argv, environ=None, out=None, read_boot_log=None):
     reader = read_boot_log or (lambda port: server.read_boot_log(port, markers=(NEW_DEFAULTS_MARKER, KEPT_KEYMAP_MARKER, ERROR_MARKER), reset=True))
     report_new_defaults(reader(result["port"]), side, backup_path, out)
     return 0
+
+
+def print_summary(results, out):
+    """Eine Zeile je Hälfte: geflasht, fehlgeschlagen oder nicht gestartet."""
+    labels = {0: "geflasht", 1: "FEHLGESCHLAGEN", None: "nicht gestartet (erster Flash fehlgeschlagen)"}
+    print("Zusammenfassung:", file=out)
+    for side in BOTH_ORDER:
+        print(f"  {side} ({SKETCHES[side]}): {labels[results.get(side)]}", file=out)
+
+
+def main(argv, environ=None, out=None, read_boot_log=None):
+    out = sys.stdout if out is None else out
+    arg = argv[0] if len(argv) == 1 else ""
+    both = arg.lower() == "both"
+    side = arg.upper()
+    if not both and side not in SKETCHES:
+        print(USAGE, file=sys.stderr)
+        return 2
+    sides = BOTH_ORDER if both else (side,)
+    # Vor dem ersten Flash prüfen: eine gerenderte Hälfte darf nicht dazu führen, dass nur die andere geflasht wird
+    for each in sides:
+        problem = check_defaults_id(each)
+        if problem:
+            print(problem, file=sys.stderr)
+            return 1
+    server = load_server(environ)
+    if not both:
+        return flash_side(server, side, out, read_boot_log)
+    results = {}
+    for each in sides:
+        print(f"=== Hälfte {each} ===", file=out, flush=True)
+        try:
+            results[each] = flash_side(server, each, out, read_boot_log)
+        except Exception as error:  # Die Zusammenfassung soll auch nach einem Absturz erscheinen
+            print(f"Flashen fehlgeschlagen (Hälfte {each}): {type(error).__name__}: {error}", file=sys.stderr)
+            results[each] = 1
+        if results[each] != 0:
+            break  # Zweite Hälfte nicht anfassen: der Nutzer behebt erst den Fehler
+    print_summary(results, out)
+    if results.get("L") == 0 and results.get("R") == 1:
+        print("Die Hälften laufen mit unterschiedlicher Firmware. Flashe R erneut: npm run flash -- R", file=sys.stderr)
+    return 0 if all(results.get(each) == 0 for each in sides) else 1
 
 
 if __name__ == "__main__":

@@ -144,15 +144,6 @@ Rules for this file:
 
 ## Priority 5
 
-### Flash both halves in one call (`npm run flash -- both`)
-
-- **Rank:** Maintenance model. Total 15/40 (reach 3, safety 4, speed 6, unblocks 2). Effort S. Estimate.
-- **Area:** tooling, firmware.
-- **Code:** `scripts/flash.py` (`main`, `SKETCHES`), `package.json`.
-- **Problem:** A change of the split protocol needs a flash of both halves. The user must start `npm run flash -- L` and `npm run flash -- R` one after the other. When the user forgets the second half, the halves run different firmware versions.
-- **Goal:** Accept `both` as argument. Flash the left half first, then the master. Stop before the second half when the first flash fails. Keep the NVS backup for each half. Print one summary with the result of each half.
-- **Acceptance test:** A test in `tests/test_server.py` calls `flash.main(["both"])` with mock functions. It expects the order L, R, two NVS backups, and no second flash after a failed first flash.
-
 ## Deferred
 
 The entry below is outside the priorities. It needs a hardware change first.

@@ -161,13 +161,14 @@ This repository versions the firmware, web-based configurator, macOS desktop app
 
 ### Build & flash (both halves use `min_spiffs`)
 - BLE + ESP-NOW do not fit into the default 1.25 MB app partition (`text section exceeds available space`). Both halves use `PartitionScheme=min_spiffs` (1.875 MB app, NVS offset `0x9000` unchanged, so keymaps and the macOS bond survive the switch). `server.py` (`FIRMWARE_FQBN`) and CI use the same FQBN.
-- Flash a half from the repository with `npm run flash -- L` or `npm run flash -- R`. Do not call `arduino-cli upload` directly: that path skips the NVS backup.
+- Flash a half from the repository with `npm run flash -- L`, `npm run flash -- R` or `npm run flash -- both` (a change of the split protocol needs both). Do not call `arduino-cli upload` directly: that path skips the NVS backup.
 - `npm run flash` (`scripts/flash.py`) finds the half through `GET_INFO`, compiles the repository sketch, checks the port again, backs up the NVS partition and uploads at 115200 baud. It renders no layout, so the NVS keymap stays. Details: `FEATURES.md`, section "NVS backup during flash".
 - The ESP-NOW key is generated before the compile when it is missing (`generate-split-key.sh --if-missing`, see "ESP-NOW encryption").
 
 ```bash
 npm run flash -- L   # left half
 npm run flash -- R   # right half
+npm run flash -- both   # left half, then right half
 ```
 
 ### App support for both halves (`js/side-profiles.js`, `js/side-right.js`, `js/side-left.js`, `js/side-state.js`)

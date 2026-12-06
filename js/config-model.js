@@ -117,6 +117,28 @@ function comboAppliesOnLayer(cb, layer) {
   return ((comboLayerMask(cb) >> layer) & 1) === 1;
 }
 
+// Combos, die auf der Ebene gelten (Ebenenmaske) und mindestens eine Taste auf der Hälfte side haben.
+// Eintrag: { index, action, actionLabel, keys: alle Tasten { side, r, c, label }, ownKeys: nur die Tasten auf side }.
+// Bei einer Hälften-Combo trägt keys beide Hälften; ownKeys ist dann die eigene Taste. Rein, ohne DOM.
+function combosForLayer(cfg, layer, side) {
+  const list = Array.isArray(cfg && cfg.combos) ? cfg.combos : [];
+  const out = [];
+  list.forEach((cb, index) => {
+    if (!cb || !isValidComboKey(cb.key1) || !isValidComboKey(cb.key2) || !comboAppliesOnLayer(cb, layer)) return;
+    const keys = comboKeys(cb).map((k, i) => ({ side: comboKeySide(cb, i, side), r: k.r, c: k.c, label: k.label || `R${k.r}C${k.c}` }));
+    const ownKeys = keys.filter(k => k.side === side);
+    if (!ownKeys.length) return;
+    out.push({ index, action: cb.action || "", actionLabel: cb.actionLabel || cb.action || "", keys, ownKeys });
+  });
+  return out;
+}
+
+// Text eines Eintrags von combosForLayer: "L: K11 + R: K12 → Esc" (ohne Pfeil, wenn die Aktion fehlt)
+function comboSummaryText(entry) {
+  const keys = entry.keys.map(k => `${k.side}: ${k.label}`).join(" + ");
+  return entry.actionLabel ? `${keys} → ${entry.actionLabel}` : keys;
+}
+
 // Seitenprofile (fehlende Tasten, Daumen, Config-Combo, Leitungen) liegen in js/side-profiles.js
 const SIDE_PROFILES = Dactyl.SIDE_PROFILES;
 
@@ -3313,7 +3335,8 @@ function buildLayerSheet(configs, profiles, labelFor, sideOrder) {
     for (const side of sides) {
       const data = overviews[side][l];
       own += data.ownCount;
-      halves.push({ side, label: profiles[side].label, rows: data.rows.map(row => row.map(sheetKey)), thumbs: data.thumbs.map(sheetKey), ownCount: data.ownCount });
+      const combos = combosForLayer(configs[side], l, side).map(comboSummaryText);
+      halves.push({ side, label: profiles[side].label, rows: data.rows.map(row => row.map(sheetKey)), thumbs: data.thumbs.map(sheetKey), ownCount: data.ownCount, combos });
     }
     if (own === 0) continue;
     layers.push({ layer: l, name: overviews[sides[0]][l].name, halves });

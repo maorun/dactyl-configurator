@@ -359,6 +359,7 @@ npm run flash -- R   # backs up the NVS partition, then uploads
 python3 tests/test_server.py          # Codegen, validation, HTTP host/origin/static allowlist
 node tests/test_app_logic.js          # web app action codes, sanitizing, config validation
 node tests/test_side_profiles.js      # side profiles vs. firmware sources, per-half state, side routing and acks
+node tests/test_main_single_instance.js  # main.js single instance lock with a mock electron module
 python3 tests/test_ui_smoke.py        # real page start in headless Chrome (server.py on a free port)
 bash firmware/tests/run_tests.sh      # DactylLogic.h, DactylLeftLogic.h, DactylSplitHid.h, left proxy
 python3 -m py_compile server.py

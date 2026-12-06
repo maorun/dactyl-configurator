@@ -1184,3 +1184,10 @@ Rules for this file:
 - The test fails on each console error or uncaught exception (`ERROR:CONSOLE`, `Uncaught`) and on each request that `server.py` answers with 4xx/5xx (`/favicon.ico` excepted). It checks that the layer button 0 is active and that the matrix shows keys of the right half and no key of the left half.
 - Two tests copy the app to a temporary directory and break it: one `<script>` tag removed from `index.html` (`editor.js`), and one name removed from `APP_MODULES` (`serial`). Each must make the smoke check fail.
 - CI runs the test in the job `unit-tests` (step "Run App Start Smoke Test"). Local use: `python3 tests/test_ui_smoke.py`.
+
+### Single app instance (`requestSingleInstanceLock`)
+
+- `main.js` calls `app.requestSingleInstanceLock()` before it registers the start handlers. A second start of `Dactyl Configurator.app` gets no lock: it calls `app.quit()` at once, opens no window and starts no `server.py`.
+- The first instance handles the `second-instance` event: it restores a minimized window, then shows and focuses it. Before the first window exists (the server still starts), the event does nothing.
+- The reuse of a server that already listens on port 8088 stays (`ensureServer`, `probeServer`). One window therefore holds the Web Serial connection and syncs to `server.py`.
+- Test: `node tests/test_main_single_instance.js` loads `main.js` with a mock `electron` module (CI runs it in the Node step).

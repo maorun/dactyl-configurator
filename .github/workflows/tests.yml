@@ -40,6 +40,7 @@ jobs:
         run: |
           node tests/test_app_logic.js
           node tests/test_side_profiles.js
+          node tests/test_main_single_instance.js
 
       # Chrome ist auf dem ubuntu-latest-Runner vorinstalliert; CI=true macht ein fehlendes Chrome zum Fehler
       - name: Run App Start Smoke Test (headless Chrome)

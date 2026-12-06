@@ -151,15 +151,6 @@ Rules for this file:
 - **Goal:** Move the tests into topic files, for example `test_macros.cpp`, `test_combos.cpp`, `test_tap_hold.cpp` and `test_settings.cpp`, with one shared header for the mocks. Each file registers its tests in a list, so `main()` needs no change for a new test. Do not change an assertion.
 - **Acceptance test:** `bash firmware/tests/run_tests.sh` runs the same number of tests as before the change, and all tests pass. A test checks that each test name is unique.
 
-### Single app instance (`requestSingleInstanceLock`)
-
-- **Rank:** Feature model. Total 18/40 (typing 0, configuration 4, harmony 5, safety 9). Effort S. Estimate.
-- **Area:** app, tooling.
-- **Code:** `main.js` (Electron start, server check on port 8088), `scripts/rebuild-app.sh`.
-- **Problem:** A second start of `Dactyl Configurator.app` opens a second window. Both windows use the same `server.py` and the same data directory. Two windows can sync different pending changes to the same half and can hold two Web Serial connections.
-- **Goal:** Call `app.requestSingleInstanceLock()` at the start. A second start quits at once and brings the first window to the front (`second-instance` event). Keep the reuse of a server that already listens on port 8088.
-- **Acceptance test:** A Node test loads `main.js` with a mock `electron` module. Without the lock, the start calls `app.quit()` and creates no window. With the lock, a `second-instance` event focuses the existing window.
-
 ### Shell and Python lint in CI (`lintCi`)
 
 - **Rank:** Maintenance model. Total 18/40 (reach 5, safety 5, speed 5, unblocks 3). Effort S. Estimate.

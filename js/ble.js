@@ -282,7 +282,7 @@ async function connectToBleDevice(device, isAutoTriggered = false, advName = "")
       } catch (_) {}
     }
     updateBleUI(false);
-    updateConfigModeUI(false, false);
+    dropBleConfigMode();
     if (!isAutoTriggered) {
       showToast("Bluetooth-Fehler: " + err.message);
     }
@@ -405,7 +405,7 @@ function onBleDisconnected() {
   forgetModeState();
   abortDeviceSnapshotReadIfDisconnected();
   updateBleUI(false);
-  updateConfigModeUI(false, false);
+  dropBleConfigMode();
   showToast("⌨️ Konfig-Modus beendet -> Tastatur wieder mit Mac verbunden.");
 }
 

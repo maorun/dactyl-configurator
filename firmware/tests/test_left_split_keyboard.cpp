@@ -500,7 +500,23 @@ TEST(test_get_info_reports_left_names) {
   Serial.clear();
   isConfigMode = true;
   handleConfigCommand("GET_INFO", false);
-  assert(Serial.outputLines.back().find("\"name\":\"Dactyl Config L\"") != std::string::npos);
+  // Nach GET_INFO folgt im Config-Modus die Zeile CONFIG_LEFT (Config-Mode-Countdown)
+  bool namedLeft = false;
+  for (const auto &l : Serial.outputLines) if (l.find("\"name\":\"Dactyl Config L\"") != std::string::npos) namedLeft = true;
+  assert(namedLeft);
+  assert(Serial.outputLines.back().rfind("CONFIG_LEFT:", 0) == 0);
+  // Der Tick der linken Hälfte sendet die Zeile über USB-Serial
+  Serial.clear();
+  setMillis(70000);
+  lastActivityTime = 70000;
+  configCountdownReset(millis());
+  configCountdownTick(millis());
+  assert(!Serial.outputLines.empty() && Serial.outputLines.back() == "CONFIG_LEFT:180");
+  // Im Tastaturmodus fehlt die Zeile auch auf der linken Hälfte
+  Serial.clear();
+  isConfigMode = false;
+  handleConfigCommand("GET_INFO", false);
+  for (const auto &l : Serial.outputLines) assert(l.rfind("CONFIG_LEFT:", 0) != 0);
 }
 
 // Umlaut auf der linken Hälfte: die Tottaste geht als einzelne PRESS/RELEASE-Ereignisse in Reihenfolge an den

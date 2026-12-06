@@ -138,6 +138,9 @@ async function disconnectSerialNow() {
   forgetDmRec();
   forgetModeState();
   abortDeviceSnapshotReadIfDisconnected();
+  // Die USB-Hälfte meldet keine Restzeit mehr; ohne BLE-Konfig-Verbindung endet die Anzeige
+  forgetConfigCountdown("usb");
+  if (!bleConfigChar && isConfigModeActive) updateConfigModeUI(false, false);
   updateConnectionUI(false, "Nicht verbunden");
   showToast("ESP32 getrennt.");
 }
@@ -535,6 +538,11 @@ function handleSerialLine(line, side = null, transport = "ble") {
   if (line === "MODE:KEYBOARD" || line.startsWith("OK EXIT_CONFIG")) {
     updateConfigModeUI(false, false);
     showToast("⌨️ Tastaturmodus aktiv! Verbunden mit macOS.");
+    return;
+  }
+  if (line.startsWith("CONFIG_LEFT:")) {
+    const left = parseConfigLeftLine(line);
+    if (left !== null && isConfigModeActive) setConfigCountdown(left, transport === "usb" ? "usb" : "ble");
     return;
   }
   if (line.startsWith("STATUS:")) {

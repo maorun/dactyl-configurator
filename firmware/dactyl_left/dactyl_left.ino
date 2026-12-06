@@ -843,6 +843,7 @@ void setup() {
 
   configMutex = xSemaphoreCreateMutex();
   lastActivityTime = millis();
+  configCountdownReset(lastActivityTime);
   queueReset(sendQueue);
   // Neue Session nach jedem Start; das erste Paket meldet sie dem Master (HEARTBEAT), bevor eine Taste folgt
   splitAuthKey(); // Schlüssel einmal im Hauptkontext ableiten
@@ -1124,7 +1125,8 @@ void loop() {
     if (otaInProgress && (millis() - lastOtaChunkTime < 15000)) {
       lastActivityTime = millis();
     }
-    if (millis() - lastActivityTime > (3UL * 60UL * 1000UL)) {
+    configCountdownTick(millis());
+    if (millis() - lastActivityTime > CONFIG_MODE_TIMEOUT_MS) {
       Serial.println("[CONFIG MODE] 3 Min Inaktivität -> Kehre automatisch in Tastaturmodus zurück.");
       exitConfigMode();
     }

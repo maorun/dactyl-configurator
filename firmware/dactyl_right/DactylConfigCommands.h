@@ -970,6 +970,8 @@ static void cfgCmd_GET_INFO([[maybe_unused]] String &cmd, [[maybe_unused]] bool 
 #endif
   snprintf(buf + n, sizeof(buf) - n, "}");
   sendConfigNotification(String(buf));
+  // GET_INFO startet den Inaktivitäts-Timer neu und hat keine OK-Antwort: die App bekommt die Restzeit hier
+  sendConfigCountdown();
 }
 
 static void cfgCmd_GET_DIAG([[maybe_unused]] String &cmd, [[maybe_unused]] bool fromBle) {

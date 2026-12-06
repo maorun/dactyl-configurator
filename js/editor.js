@@ -409,6 +409,19 @@ function initUI() {
     });
   }
 
+  // Restzeit verlängern: GET_INFO startet den Inaktivitäts-Timer der Firmware neu (Antwort: CONFIG_LEFT)
+  const btnExtendConfigMode = document.getElementById("btnExtendConfigMode");
+  if (btnExtendConfigMode) {
+    btnExtendConfigMode.addEventListener("click", async () => {
+      // Jede verbundene Hälfte hat einen eigenen Timer: GET_INFO geht an jede Verbindung
+      const sends = [];
+      if (bleConfigChar) sends.push(sendBleCommand("GET_INFO"));
+      if (serialPort && serialPort.writable) sends.push(sendSerialCommand("GET_INFO"));
+      const sent = sends.length > 0 && (await Promise.all(sends)).every(Boolean);
+      if (!sent) showToast("⚠️ GET_INFO konnte nicht gesendet werden.", 5000);
+    });
+  }
+
   // Banner Exit Config Mode Button
   const btnExitConfigBanner = document.getElementById("btnExitConfigBanner");
   if (btnExitConfigBanner) {

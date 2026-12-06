@@ -1571,6 +1571,19 @@ body {
   animation: pulseGreen 1.2s infinite;
 }
 
+/* Weniger als 30 s bis zum automatischen Ende des Konfig-Modus (js/config-model.js, isConfigCountdownLow) */
+.config-mode-pill.mode-config.mode-config-low {
+  border-color: rgba(239, 68, 68, 0.85);
+  background: rgba(127, 29, 29, 0.5);
+  color: #fee2e2;
+  box-shadow: 0 0 14px rgba(239, 68, 68, 0.4);
+}
+
+.config-mode-pill.mode-config.mode-config-low .mode-dot {
+  background: #f87171;
+  box-shadow: 0 0 10px #f87171;
+}
+
 .config-mode-pill.mode-syncing {
   border-color: rgba(245, 158, 11, 0.8);
   background: rgba(120, 53, 15, 0.45);

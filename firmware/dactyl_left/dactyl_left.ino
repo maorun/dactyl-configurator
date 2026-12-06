@@ -735,6 +735,8 @@ static void reportOutcome(SendOutcome outcome, unsigned long nowMs, uint8_t op) 
   else if (outcome == SEND_DROPPED) Serial.println("ESPNOW_FAIL");
 }
 
+static SplitAuthSender splitAuth; // Session und Zähler der Pakete an den Master
+
 // Ergebnis des laufenden Pakets auswerten und das nächste Paket senden
 void serviceSendQueue() {
   if (!espNowReady) return;
@@ -753,7 +755,11 @@ void serviceSendQueue() {
   SplitHidEvent ev;
   if (queueNextToSend(sendQueue, now, ev)) {
     uint32_t seqBeforeSend = callbackSeq;
-    if (esp_now_send(SPLIT_MASTER_MAC, (const uint8_t *)&ev, sizeof(ev)) == ESP_OK) {
+    // Authentifiziertes Paket (DactylSplitHid.h): neuer Zähler und Tag bei jedem Senden, auch bei einer Wiederholung
+    SplitWirePacket pkt;
+    if (!splitAuthSealQueued(splitAuth, splitAuthKey(), ev, pkt)) {
+      reportOutcome(queueOnSendResult(sendQueue, false, now), now, ev.op);
+    } else if (esp_now_send(SPLIT_MASTER_MAC, (const uint8_t *)&pkt, sizeof(pkt)) == ESP_OK) {
       queueMarkSent(sendQueue, seqBeforeSend);
     } else {
       reportOutcome(queueOnSendResult(sendQueue, false, now), now, ev.op);
@@ -826,6 +832,10 @@ void setup() {
   configMutex = xSemaphoreCreateMutex();
   lastActivityTime = millis();
   queueReset(sendQueue);
+  // Neue Session nach jedem Start; das erste Paket meldet sie dem Master (HEARTBEAT), bevor eine Taste folgt
+  splitAuthKey(); // Schlüssel einmal im Hauptkontext ableiten
+  splitAuthSenderReset(splitAuth, esp_random());
+  queuePush(sendQueue, makeSplitHidEvent(SPLIT_OP_HEARTBEAT));
   restartGuardReset(restartGuard);
   splitLayerReset(splitLayerSync, esp_random());
   splitOslReset(splitOslSync);

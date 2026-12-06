@@ -52,8 +52,21 @@ static SplitRxQueue rxq;
   } } instance_##name; \
   void name()
 
+static const uint8_t *authKey() { return splitAuthKey(); }
+
+// Ein Ereignis im neuen Format: frische Session (HEARTBEAT zuerst), dann das Ereignis mit gültigem Tag und Zähler.
+// Prüft so die Wertebereiche je Op, unabhängig von Zähler und Session (die testen die Tests "auth").
 static bool parse(const uint8_t *mac, SplitHidEvent ev, SplitHidEvent &out) {
-  return parseSplitHidPacket(mac, reinterpret_cast<const uint8_t *>(&ev), sizeof(ev), out);
+  SplitAuthSender tx;
+  SplitAuthReceiver rx;
+  splitAuthSenderReset(tx, 0x123456);
+  splitAuthReceiverReset(rx);
+  SplitWirePacket pkt;
+  SplitHidEvent tmp;
+  splitAuthSealQueued(tx, authKey(), makeSplitHidEvent(SPLIT_OP_HEARTBEAT), pkt);
+  if (!parseSplitHidPacket(rx, authKey(), mac, reinterpret_cast<const uint8_t *>(&pkt), sizeof(pkt), tmp)) return false;
+  if (!splitAuthSeal(tx, authKey(), ev, pkt)) return false;
+  return parseSplitHidPacket(rx, authKey(), mac, reinterpret_cast<const uint8_t *>(&pkt), sizeof(pkt), out);
 }
 
 static bool apply(uint8_t op, uint16_t code = 0, int8_t arg = 0, unsigned long now = 0) {
@@ -75,7 +88,7 @@ TEST(test_layout_is_4_bytes_little_endian) {
 TEST(test_valid_event_per_op) {
   SplitHidEvent out;
   const SplitHidEvent ok[] = {
-    makeSplitHidEvent(SPLIT_OP_HEARTBEAT),
+    makeSplitHidEvent(SPLIT_OP_HEARTBEAT, 0x3456, 0x12),   // Session 0x123456 (die Session des Hilfsmittels parse())
     makeSplitHidEvent(SPLIT_OP_KEY_PRESS, 'a'),
     makeSplitHidEvent(SPLIT_OP_KEY_RELEASE, 0xFF),
     makeSplitHidEvent(SPLIT_OP_KEY_WRITE, 1),
@@ -130,6 +143,7 @@ TEST(test_valid_event_per_op) {
 TEST(test_invalid_values_are_rejected) {
   SplitHidEvent out;
   const SplitHidEvent bad[] = {
+    makeSplitHidEvent(SPLIT_OP_HEARTBEAT),                 // Session 0 ist ungültig
     makeSplitHidEvent(SPLIT_OP_HEARTBEAT, 1),
     makeSplitHidEvent(SPLIT_OP_KEY_PRESS, 0),
     makeSplitHidEvent(SPLIT_OP_KEY_PRESS, 0x100),
@@ -205,11 +219,12 @@ TEST(test_foreign_sender_and_length_are_rejected) {
   SplitHidEvent ev = makeSplitHidEvent(SPLIT_OP_KEY_PRESS, 'a');
   assert(!parse(SPLIT_MASTER_MAC, ev, out));
   assert(!parse(nullptr, ev, out));
+  SplitAuthReceiver rx;
+  splitAuthReceiverReset(rx);
   const uint8_t *data = reinterpret_cast<const uint8_t *>(&ev);
-  assert(!parseSplitHidPacket(SPLIT_LEFT_MAC, data, 3, out));
-  assert(!parseSplitHidPacket(SPLIT_LEFT_MAC, data, 5, out));
-  assert(!parseSplitHidPacket(SPLIT_LEFT_MAC, data, -1, out));
-  assert(!parseSplitHidPacket(SPLIT_LEFT_MAC, nullptr, 4, out));
+  for (int len : {3, 4, 5, 11, 13, -1}) assert(!parseSplitHidPacket(rx, authKey(), SPLIT_LEFT_MAC, data, len, out));
+  assert(!parseSplitHidPacket(rx, authKey(), SPLIT_LEFT_MAC, nullptr, 12, out));
+  assert(!parseSplitHidPacket(rx, authKey(), nullptr, data, 12, out));
 }
 
 TEST(test_media_report_roundtrip) {
@@ -4385,13 +4400,268 @@ TEST(test_combo_consumed_accepted_only_from_master_with_a_valid_position) {
   };
   for (const SplitHidEvent &ev : bad) assert(!parseSplitMasterPacket(SPLIT_MASTER_MAC, (const uint8_t *)&ev, sizeof(ev), out));
   // Der Master nimmt COMBO_CONSUMED nie von der linken Hälfte an
-  assert(!parseSplitHidPacket(SPLIT_LEFT_MAC, (const uint8_t *)&ok, sizeof(ok), out));
+  assert(!parse(SPLIT_LEFT_MAC, ok, out));
 }
 
 TEST(test_combo_key_is_retryable_and_not_a_press_op) {
   // Ein verlorenes Loslassen hielte die Taste am Master: COMBO_KEY wird wiederholt (zustandsbasiert, Duplikate harmlos)
   assert(splitEventRetryable(makeSplitHidEvent(SPLIT_OP_COMBO_KEY, splitKeyEventCode(2, 1, true, 0))));
   assert(!splitIsPressOp(SPLIT_OP_COMBO_KEY) && !splitIsPressOp(SPLIT_OP_COMBO_CONSUMED));
+}
+
+// -----------------------------------------------------------------------------
+// Authentifizierte Pakete (splitPacketAuth)
+// -----------------------------------------------------------------------------
+static SplitWirePacket seal(SplitAuthSender &tx, SplitHidEvent ev) {
+  SplitWirePacket p;
+  assert(splitAuthSealQueued(tx, authKey(), ev, p));
+  return p;
+}
+static bool feed(SplitAuthReceiver &rx, const SplitWirePacket &p, SplitHidEvent &out) {
+  return parseSplitHidPacket(rx, authKey(), SPLIT_LEFT_MAC, reinterpret_cast<const uint8_t *>(&p), sizeof(p), out);
+}
+
+TEST(test_auth_siphash_matches_the_reference_vector) {
+  // Referenzvektor aus dem SipHash-Papier: Schlüssel 00..0f, Nachricht 00..0e (15 Byte) -> a129ca6149be45e5
+  uint8_t key[16], m[15];
+  for (int i = 0; i < 16; i++) key[i] = (uint8_t)i;
+  for (int i = 0; i < 15; i++) m[i] = (uint8_t)i;
+  assert(splitSipHash24(key, m, sizeof(m)) == 0xa129ca6149be45e5ULL);
+  assert(splitSipHash24(key, m, 0) == 0x726fdb47dd0e0e31ULL);
+}
+
+TEST(test_auth_valid_sequence_gives_the_same_events_as_before) {
+  SplitAuthSender tx;
+  SplitAuthReceiver rx;
+  splitAuthSenderReset(tx, 0xABCDEF);
+  splitAuthReceiverReset(rx);
+  const SplitHidEvent seq[] = {
+    makeSplitHidEvent(SPLIT_OP_HEARTBEAT), makeSplitHidEvent(SPLIT_OP_KEY_PRESS, 'a'),
+    makeSplitHidEvent(SPLIT_OP_KEY_RELEASE, 'a'), makeSplitHidEvent(SPLIT_OP_MOUSE_SCROLL, 0, -3),
+    makeSplitHidEvent(SPLIT_OP_HEARTBEAT), makeSplitHidEvent(SPLIT_OP_RELEASE_ALL)};
+  for (const SplitHidEvent &in : seq) {
+    SplitHidEvent out;
+    assert(feed(rx, seal(tx, in), out));
+    assert(out.op == in.op);
+    if (in.op != SPLIT_OP_HEARTBEAT) assert(out.code == in.code && out.arg == in.arg);
+    else assert(splitAuthSessionOf(out) == 0xABCDEF);   // der HEARTBEAT trägt die Session
+  }
+  assert(rx.lastCounter == 6);
+}
+
+TEST(test_auth_wrong_tag_is_rejected_and_changes_no_state) {
+  SplitAuthSender tx;
+  SplitAuthReceiver rx;
+  splitAuthSenderReset(tx, 77);
+  splitAuthReceiverReset(rx);
+  SplitHidEvent out;
+  assert(feed(rx, seal(tx, makeSplitHidEvent(SPLIT_OP_HEARTBEAT)), out));
+  SplitWirePacket p = seal(tx, makeSplitHidEvent(SPLIT_OP_KEY_PRESS, 'a'));
+  SplitWirePacket badTag = p;
+  badTag.tag ^= 1;
+  assert(!feed(rx, badTag, out) && rx.lastCounter == 1);
+  SplitWirePacket badCode = p;                 // Inhalt verändert, Tag unverändert
+  badCode.ev.code = 'b';
+  assert(!feed(rx, badCode, out));
+  SplitWirePacket badCounter = p;              // Zähler verändert, Tag unverändert
+  badCounter.counter += 5;
+  assert(!feed(rx, badCounter, out) && rx.lastCounter == 1);
+  assert(feed(rx, p, out) && out.code == 'a'); // das unveränderte Paket gilt danach noch
+  // Falscher Schlüssel: Tag passt nicht
+  uint8_t other[16];
+  memcpy(other, authKey(), 16);
+  other[0] ^= 0x80;
+  SplitAuthSender tx2;
+  splitAuthSenderReset(tx2, 77);
+  SplitWirePacket q;
+  assert(splitAuthSealQueued(tx2, other, makeSplitHidEvent(SPLIT_OP_HEARTBEAT), q));
+  SplitAuthReceiver rx2;
+  splitAuthReceiverReset(rx2);
+  assert(!feed(rx2, q, out) && !rx2.haveSession);
+}
+
+TEST(test_auth_repeated_or_old_counter_is_rejected) {
+  SplitAuthSender tx;
+  SplitAuthReceiver rx;
+  splitAuthSenderReset(tx, 5);
+  splitAuthReceiverReset(rx);
+  SplitHidEvent out;
+  assert(feed(rx, seal(tx, makeSplitHidEvent(SPLIT_OP_HEARTBEAT)), out));
+  SplitWirePacket p1 = seal(tx, makeSplitHidEvent(SPLIT_OP_KEY_PRESS, 'a'));
+  SplitWirePacket p2 = seal(tx, makeSplitHidEvent(SPLIT_OP_KEY_RELEASE, 'a'));
+  assert(feed(rx, p1, out));
+  assert(!feed(rx, p1, out));   // Wiederholung (Replay)
+  assert(feed(rx, p2, out));
+  assert(!feed(rx, p1, out));   // alter Zähler nach einem neueren
+  assert(!feed(rx, p2, out));
+  // Ein Zähler über dem letzten gilt auch mit Lücke (verlorenes Paket)
+  seal(tx, makeSplitHidEvent(SPLIT_OP_KEY_PRESS, 'c'));
+  assert(feed(rx, seal(tx, makeSplitHidEvent(SPLIT_OP_KEY_RELEASE, 'c')), out));
+  // Zähler 0 ist nie gültig
+  SplitWirePacket zero = p1;
+  zero.counter = 0;
+  assert(!feed(rx, zero, out));
+}
+
+TEST(test_auth_old_four_byte_format_is_rejected) {
+  SplitAuthSender tx;
+  SplitAuthReceiver rx;
+  splitAuthSenderReset(tx, 9);
+  splitAuthReceiverReset(rx);
+  SplitHidEvent out;
+  assert(feed(rx, seal(tx, makeSplitHidEvent(SPLIT_OP_HEARTBEAT)), out));
+  SplitHidEvent old = makeSplitHidEvent(SPLIT_OP_KEY_PRESS, 'a');
+  assert(!parseSplitHidPacket(rx, authKey(), SPLIT_LEFT_MAC, (const uint8_t *)&old, sizeof(old), out));
+  uint8_t padded[12] = {0};   // 4 Byte alt, aufgefüllt auf 12: Tag falsch
+  memcpy(padded, &old, sizeof(old));
+  assert(!parseSplitHidPacket(rx, authKey(), SPLIT_LEFT_MAC, padded, sizeof(padded), out));
+  assert(rx.lastCounter == 1);
+}
+
+TEST(test_auth_heartbeat_with_session_zero_or_counter_zero_is_rejected_without_state_change) {
+  SplitAuthReceiver rx;
+  splitAuthReceiverReset(rx);
+  SplitHidEvent out;
+  SplitWirePacket p;
+  SplitAuthSender tx = {0, 0};   // Session 0 durch Handarbeit: splitAuthSenderReset vergibt sie nie
+  assert(splitAuthSeal(tx, authKey(), makeSplitHidEvent(SPLIT_OP_HEARTBEAT), p));
+  assert(!feed(rx, p, out) && !rx.haveSession && rx.lastCounter == 0);
+  SplitAuthSender ok;
+  splitAuthSenderReset(ok, 4);
+  SplitWirePacket hb = seal(ok, makeSplitHidEvent(SPLIT_OP_HEARTBEAT));
+  hb.counter = 0;
+  assert(!feed(rx, hb, out) && !rx.haveSession);
+  hb = seal(ok, makeSplitHidEvent(SPLIT_OP_HEARTBEAT));
+  assert(feed(rx, hb, out) && rx.haveSession);
+}
+
+TEST(test_auth_a_valid_packet_with_a_wrong_length_is_rejected) {
+  SplitAuthSender tx;
+  SplitAuthReceiver rx;
+  splitAuthSenderReset(tx, 8);
+  splitAuthReceiverReset(rx);
+  SplitHidEvent out;
+  uint8_t buf[16] = {0};
+  SplitWirePacket hb = seal(tx, makeSplitHidEvent(SPLIT_OP_HEARTBEAT));
+  memcpy(buf, &hb, sizeof(hb));
+  for (int len : {4, 8, 11, 13, 16}) assert(!parseSplitHidPacket(rx, authKey(), SPLIT_LEFT_MAC, buf, len, out));
+  assert(!rx.haveSession);
+  assert(parseSplitHidPacket(rx, authKey(), SPLIT_LEFT_MAC, buf, 12, out));
+}
+
+TEST(test_auth_packet_before_any_heartbeat_is_rejected) {
+  SplitAuthSender tx;
+  SplitAuthReceiver rx;
+  splitAuthSenderReset(tx, 3);
+  splitAuthReceiverReset(rx);
+  SplitHidEvent out;
+  assert(!feed(rx, seal(tx, makeSplitHidEvent(SPLIT_OP_KEY_PRESS, 'a')), out));   // keine Session bekannt
+  assert(feed(rx, seal(tx, makeSplitHidEvent(SPLIT_OP_HEARTBEAT)), out));
+  assert(feed(rx, seal(tx, makeSplitHidEvent(SPLIT_OP_KEY_PRESS, 'a')), out));
+}
+
+TEST(test_auth_reboot_of_the_left_half_starts_a_new_session_the_master_accepts) {
+  SplitAuthReceiver rx;
+  splitAuthReceiverReset(rx);
+  SplitHidEvent out;
+  SplitAuthSender before;
+  splitAuthSenderReset(before, 0x111111);
+  assert(feed(rx, seal(before, makeSplitHidEvent(SPLIT_OP_HEARTBEAT)), out));
+  SplitWirePacket last;
+  for (int i = 0; i < 50; i++) last = seal(before, makeSplitHidEvent(SPLIT_OP_KEY_WRITE, 'a'));
+  assert(feed(rx, last, out) && rx.lastCounter == 51);
+  // Neustart links: Zähler beginnt bei 1, neue Session. Der Master läuft weiter.
+  SplitAuthSender after;
+  splitAuthSenderReset(after, 0x222222);
+  SplitWirePacket hb = seal(after, makeSplitHidEvent(SPLIT_OP_HEARTBEAT));
+  assert(hb.counter == 1);
+  assert(feed(rx, hb, out) && rx.session == 0x222222 && rx.lastCounter == 1);
+  assert(feed(rx, seal(after, makeSplitHidEvent(SPLIT_OP_KEY_PRESS, 'x')), out) && out.code == 'x');
+  // Pakete der alten Session sind danach wertlos, auch mit gültigem Tag und hohem Zähler
+  SplitWirePacket stale = seal(before, makeSplitHidEvent(SPLIT_OP_KEY_PRESS, 'z'));
+  assert(!feed(rx, stale, out));
+}
+
+TEST(test_auth_a_recorded_heartbeat_of_an_old_session_does_not_reopen_it) {
+  SplitAuthReceiver rx;
+  splitAuthReceiverReset(rx);
+  SplitHidEvent out;
+  SplitAuthSender a;
+  splitAuthSenderReset(a, 0x0A0A0A);
+  SplitWirePacket hbA = seal(a, makeSplitHidEvent(SPLIT_OP_HEARTBEAT));
+  SplitWirePacket pressA = seal(a, makeSplitHidEvent(SPLIT_OP_KEY_PRESS, 'a'));
+  assert(feed(rx, hbA, out));
+  SplitAuthSender b;                       // Neustart links
+  splitAuthSenderReset(b, 0x0B0B0B);
+  assert(feed(rx, seal(b, makeSplitHidEvent(SPLIT_OP_HEARTBEAT)), out) && rx.session == 0x0B0B0B);
+  assert(!feed(rx, hbA, out) && rx.session == 0x0B0B0B);   // Replay des alten HEARTBEAT
+  assert(!feed(rx, pressA, out));                          // und seine aufgezeichneten Pakete
+  assert(feed(rx, seal(b, makeSplitHidEvent(SPLIT_OP_KEY_PRESS, 'x')), out));   // die laufende Session bleibt gültig
+  // Eine Session mitten im Ring bleibt gesperrt, ein Replay ändert den Zustand nicht
+  SplitAuthSender mid;
+  splitAuthSenderReset(mid, 0x0C0C0C);
+  assert(feed(rx, seal(mid, makeSplitHidEvent(SPLIT_OP_HEARTBEAT)), out));
+  SplitAuthSender nxt;
+  splitAuthSenderReset(nxt, 0x0D0D0D);
+  SplitWirePacket hbMid = seal(nxt, makeSplitHidEvent(SPLIT_OP_HEARTBEAT));
+  assert(feed(rx, hbMid, out));
+  uint32_t ringBefore[SPLIT_AUTH_OLD_SESSIONS];
+  memcpy(ringBefore, rx.old, sizeof(ringBefore));
+  assert(!feed(rx, hbA, out) && !feed(rx, seal(b, makeSplitHidEvent(SPLIT_OP_HEARTBEAT)), out));
+  assert(memcmp(ringBefore, rx.old, sizeof(ringBefore)) == 0 && rx.session == 0x0D0D0D);
+  // Mehr als SPLIT_AUTH_OLD_SESSIONS Neustarts: die älteste verlassene Session ist wieder zulässig (Speicher begrenzt)
+  for (uint32_t i = 1; i <= SPLIT_AUTH_OLD_SESSIONS + 1; i++) {   // +1: Die Sessions a, b, mid und nxt füllen den Ring schon teilweise
+    SplitAuthSender n;
+    splitAuthSenderReset(n, 0x100000 + i);
+    assert(feed(rx, seal(n, makeSplitHidEvent(SPLIT_OP_HEARTBEAT)), out));
+  }
+  assert(feed(rx, hbA, out));
+}
+
+TEST(test_auth_a_replayed_packet_of_a_session_fails_after_the_same_session_moves_on) {
+  SplitAuthSender tx;
+  SplitAuthReceiver rx;
+  splitAuthSenderReset(tx, 0x424242);
+  splitAuthReceiverReset(rx);
+  SplitHidEvent out;
+  assert(feed(rx, seal(tx, makeSplitHidEvent(SPLIT_OP_HEARTBEAT)), out));
+  SplitWirePacket press = seal(tx, makeSplitHidEvent(SPLIT_OP_KEY_PRESS, 'q'));
+  assert(feed(rx, press, out));
+  assert(feed(rx, seal(tx, makeSplitHidEvent(SPLIT_OP_KEY_RELEASE, 'q')), out));
+  assert(!feed(rx, press, out));   // der Angreifer spielt das Drücken später ein
+}
+
+TEST(test_auth_each_send_gets_a_new_counter_also_for_a_retry) {
+  SplitAuthSender tx;
+  splitAuthSenderReset(tx, 1);
+  SplitHidEvent ev = makeSplitHidEvent(SPLIT_OP_KEY_PRESS, 'a');
+  SplitWirePacket a = seal(tx, ev), b = seal(tx, ev);
+  assert(b.counter == a.counter + 1 && a.tag != b.tag);
+}
+
+TEST(test_auth_counter_exhaustion_rotates_the_session_at_a_heartbeat) {
+  SplitAuthSender tx;
+  SplitAuthReceiver rx;
+  splitAuthSenderReset(tx, 0xFFFFFF);
+  splitAuthReceiverReset(rx);
+  SplitHidEvent out;
+  assert(feed(rx, seal(tx, makeSplitHidEvent(SPLIT_OP_HEARTBEAT)), out));
+  tx.counter = SPLIT_AUTH_ROTATE_AT;
+  SplitWirePacket hb = seal(tx, makeSplitHidEvent(SPLIT_OP_HEARTBEAT));
+  assert(hb.counter == 1 && tx.session == 1);              // 0xFFFFFF + 1 = 0 ist ungültig, daher 1
+  assert(feed(rx, hb, out) && rx.session == 1);
+  tx.counter = 0xFFFFFFFFu;                                 // ohne HEARTBEAT erschöpft: kein Senden
+  SplitWirePacket p;
+  assert(!splitAuthSealQueued(tx, authKey(), makeSplitHidEvent(SPLIT_OP_KEY_PRESS, 'a'), p));
+}
+
+TEST(test_auth_key_derives_from_pmk_and_lmk_and_differs_from_both) {
+  assert(memcmp(authKey(), SPLIT_ESPNOW_PMK, 16) != 0 && memcmp(authKey(), SPLIT_ESPNOW_LMK, 16) != 0);
+}
+
+TEST(test_auth_master_to_left_stays_four_bytes) {
+  SplitHidEvent ev = makeSplitHidEvent(SPLIT_OP_ACTIVITY), out;
+  assert(parseSplitMasterPacket(SPLIT_MASTER_MAC, (const uint8_t *)&ev, sizeof(ev), out));
 }
 
 int main() {

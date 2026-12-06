@@ -323,16 +323,33 @@ function createWindow() {
   });
 }
 
-app.whenReady().then(() => {
-  ensureServer(() => {
-    createWindow();
-  });
-});
+// Nur eine App-Instanz: zwei Fenster würden dasselbe server.py und dasselbe Datenverzeichnis nutzen
+// und könnten zwei Web-Serial-Verbindungen halten. Ein zweiter Start beendet sich sofort.
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
 
-app.on('window-all-closed', () => {
-  stopServer();
+if (!gotSingleInstanceLock) {
+  logElectron('Another instance holds the lock: quitting.');
   app.quit();
-});
+} else {
+  app.on('second-instance', () => {
+    // Vor dem ersten Fenster (Server startet noch) gibt es nichts zu fokussieren
+    if (!mainWindow) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+  });
 
-// Cmd+Q / Dock-Beenden löst window-all-closed nicht aus: Server auch hier beenden
-app.on('before-quit', stopServer);
+  app.whenReady().then(() => {
+    ensureServer(() => {
+      createWindow();
+    });
+  });
+
+  app.on('window-all-closed', () => {
+    stopServer();
+    app.quit();
+  });
+
+  // Cmd+Q / Dock-Beenden löst window-all-closed nicht aus: Server auch hier beenden
+  app.on('before-quit', stopServer);
+}

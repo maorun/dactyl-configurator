@@ -1043,6 +1043,20 @@ test("Standby-Hinweise: pro Hälfte passend zum CPU-Takt der Firmware", () => {
   assert.match(svg, /rechts 80 MHz, links 240 MHz/);
 });
 
+test("Split-Pakete: links versiegelt jedes Senden, der Master prüft Tag und Zähler vor dem Einreihen", () => {
+  const send = leftIno.slice(leftIno.indexOf("void serviceSendQueue()"));
+  assert.ok(send.indexOf("splitAuthSealQueued(splitAuth, splitAuthKey(), ev, pkt)") >= 0, "links: Paket nicht versiegelt");
+  assert.ok(send.indexOf("esp_now_send(SPLIT_MASTER_MAC, (const uint8_t *)&pkt, sizeof(pkt))") >= 0, "links: sendet das Paket nicht im 12-Byte-Format");
+  assert.doesNotMatch(leftIno, /esp_now_send\(SPLIT_MASTER_MAC, \(const uint8_t \*\)&ev/, "links: unversiegeltes Paket");
+  const reset = leftIno.indexOf("splitAuthSenderReset(splitAuth, esp_random())");
+  const hb = leftIno.indexOf("queuePush(sendQueue, makeSplitHidEvent(SPLIT_OP_HEARTBEAT))", reset);
+  assert.ok(reset > 0 && hb > reset && hb < leftIno.indexOf("splitLayerReset(splitLayerSync", reset),
+    "links: HEARTBEAT mit Session direkt nach dem Session-Reset fehlt");
+  const recv = rightIno.slice(rightIno.indexOf("static void onSplitDataRecv"));
+  assert.ok(recv.indexOf("parseSplitHidPacket(splitAuthRx, splitAuthKey()") >= 0 &&
+    recv.indexOf("parseSplitHidPacket(splitAuthRx") < recv.indexOf("splitNoteRssi"), "rechts: Prüfung vor RSSI und Ring");
+});
+
 test("ESP-NOW: beide Hälften verschlüsseln die Strecke mit dem nicht versionierten Schlüssel", () => {
   for (const [label, ino, setup] of [["links", leftIno, "static bool setupEspNow()"],
                                      ["rechts", rightIno, "void setupSplitReceiver()"]]) {

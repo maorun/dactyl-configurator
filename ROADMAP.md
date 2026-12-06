@@ -151,15 +151,6 @@ Rules for this file:
 
 ## Priority 4
 
-### Authenticated split packets with a counter (`splitPacketAuth`)
-
-- **Rank:** Feature model. Total 20/40 (typing 4, configuration 3, harmony 7, safety 6). Effort L. Estimate.
-- **Area:** security, split, firmware.
-- **Code:** `firmware/dactyl_right/DactylSplitHid.h` (`SplitHidEvent`, `parseSplitHidPacket`), `firmware/dactyl_right/DactylSplitCrypto.h`, `firmware/dactyl_right/dactyl_right.ino` (`onSplitDataRecv`), `firmware/dactyl_left/DactylSplitKeyboard.h`, `firmware/dactyl_right/DactylVersion.h`.
-- **Problem:** The protection of the split link depends only on ESP-NOW CCMP. The ESP-IDF documentation does not state whether an encrypted peer drops an unencrypted frame from its MAC. `AGENTS.md` therefore treats keystroke injection with a spoofed left MAC as not excluded. The 4-byte packet has no sender proof and no counter, so a recorded frame can also be sent again.
-- **Goal:** Add a packet counter and a short authentication tag to each split packet. Calculate the tag from the packet bytes and the counter with a key that both halves derive from `DactylSplitKey.h`. The receiver accepts a packet only with a valid tag and a counter above the last accepted counter of the current session. A new session after a reboot of a half starts with a new random session value in `SPLIT_OP_HEARTBEAT`. Keep the `SPLIT_LINK_TIMEOUT_MS` behavior. Increase `DACTYL_FW_VERSION`, because both halves need the new format.
-- **Acceptance test:** `firmware/tests/test_split_hid.cpp` rejects a packet with a wrong tag, a packet with a repeated counter and a packet with the old 4-byte format. A valid packet sequence still gives the same HID events as before. A test checks that a reboot of the left half starts a new session that the master accepts.
-
 ### Fuzz test for the split parser and the config parser (`parserFuzz`)
 
 - **Rank:** Maintenance model. Total 19/40 (reach 5, safety 8, speed 3, unblocks 3). Effort M. Estimate.

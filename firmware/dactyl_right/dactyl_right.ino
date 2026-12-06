@@ -700,9 +700,11 @@ static void sendSplitLayerAndHoldIfDue(unsigned long refreshIntervalMs = SPLIT_L
 }
 
 // Läuft auf dem Wi-Fi-Task: nur prüfen und einreihen, kein Serial, kein BLE
+static SplitAuthReceiver splitAuthRx; // Session und letzter Zähler der linken Hälfte (nur der Wi-Fi-Task); nur ein Neustart setzt ihn zurück
+
 static void onSplitDataRecv(const esp_now_recv_info_t *info, const uint8_t *data, int len) {
   SplitHidEvent ev;
-  if (info == nullptr || !parseSplitHidPacket(info->src_addr, data, len, ev)) return;
+  if (info == nullptr || !parseSplitHidPacket(splitAuthRx, splitAuthKey(), info->src_addr, data, len, ev)) return;
   // Nur geprüfte Pakete: ein gefälschtes Paket ändert die Signalstärke nicht
   if (info->rx_ctrl != nullptr) splitNoteRssi(bleKeyboard.splitLeft, info->rx_ctrl->rssi);
   splitRxPush(splitRxQueue, ev);
@@ -711,6 +713,7 @@ static void onSplitDataRecv(const esp_now_recv_info_t *info, const uint8_t *data
 // Muss nach esp_base_mac_addr_set() laufen, damit die Wi-Fi-STA-MAC 2E:BC:BB:81:61:A6 ist
 void setupSplitReceiver() {
   splitRxReset(splitRxQueue);
+  splitAuthKey(); // einmal hier ableiten (Hauptkontext), der Wi-Fi-Task liest den Schlüssel danach nur noch
   splitHeldReset(bleKeyboard.splitLeft);
   splitRepeatSenderReset(splitRepeatSender, esp_random());
   splitRepeatDeferred = {};

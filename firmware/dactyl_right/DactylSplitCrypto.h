@@ -12,6 +12,7 @@
  */
 #include <stdint.h>
 #include <string.h>
+#include "DactylSplitHid.h" // splitSipHash24 (Paket-Tag, Abschnitt "Authentifizierte Pakete")
 
 #ifndef DACTYL_SPLIT_KEY_PRESENT
 #if __has_include("DactylSplitKey.h")
@@ -31,4 +32,24 @@ static_assert(sizeof(SPLIT_ESPNOW_LMK) == SPLIT_ESPNOW_KEY_LEN, "LMK muss 16 Byt
 inline void splitPeerSetEncryption(bool &encrypt, uint8_t *lmk) {
   encrypt = true;
   memcpy(lmk, SPLIT_ESPNOW_LMK, SPLIT_ESPNOW_KEY_LEN);
+}
+
+// Schlüssel der Paket-Tags (splitPacketAuth): aus PMK und LMK abgeleitet, damit ein Schlüsselwechsel in
+// DactylSplitKey.h ihn mitnimmt und er nicht dem CCMP-Schlüssel entspricht. Zwei SipHash-Läufe (PMK als Schlüssel)
+// über LMK und je ein Beschriftungsbyte geben 16 Byte.
+// Nicht threadsicher beim ersten Aufruf: beide Sketches rufen ihn einmal im Setup auf, bevor ESP-NOW startet.
+inline const uint8_t *splitAuthKey() {
+  static uint8_t key[SPLIT_AUTH_KEY_LEN];
+  static bool ready = false;
+  if (!ready) {
+    uint8_t m[SPLIT_ESPNOW_KEY_LEN + 1];
+    memcpy(m, SPLIT_ESPNOW_LMK, SPLIT_ESPNOW_KEY_LEN);
+    for (int half = 0; half < 2; half++) {
+      m[SPLIT_ESPNOW_KEY_LEN] = (uint8_t)('A' + half);
+      uint64_t h = splitSipHash24(SPLIT_ESPNOW_PMK, m, sizeof(m));
+      for (int i = 0; i < 8; i++) key[8 * half + i] = (uint8_t)(h >> (8 * i));
+    }
+    ready = true;
+  }
+  return key;
 }

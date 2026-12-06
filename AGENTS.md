@@ -363,6 +363,9 @@ node tests/test_main_single_instance.js  # main.js single instance lock with a m
 python3 tests/test_ui_smoke.py        # real page start in headless Chrome (server.py on a free port)
 bash firmware/tests/run_tests.sh      # DactylLogic.h, DactylLeftLogic.h, DactylSplitHid.h, left proxy
 python3 -m py_compile server.py
+pip install shellcheck-py==0.10.0.1 ruff==0.8.6   # pinned like CI; use a venv
+shellcheck scripts/*.sh firmware/tests/run_tests.sh
+ruff check server.py scripts tests                # config: ruff.toml
 node --check app.js && node --check main.js && for f in js/*.js; do node --check "$f"; done
 xmllint --noout docs/lolin32_lite_wiring.svg
 ```

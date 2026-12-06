@@ -9,7 +9,6 @@ Aufruf: python3 scripts/generate-ota-key.py [--force | --if-missing]
 
 import sys
 import os
-import stat
 import re
 
 REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

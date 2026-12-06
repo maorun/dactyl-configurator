@@ -1,0 +1,6 @@
+# Pinned in .github/workflows/tests.yml (ruff 0.8.6). Run: ruff check server.py scripts tests
+target-version = "py311"
+
+[lint.per-file-ignores]
+# Short lambda helpers in tests keep the test body readable.
+"tests/*.py" = ["E731"]

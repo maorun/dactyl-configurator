@@ -301,7 +301,7 @@ class TestServerAndCodegen(unittest.TestCase):
         # Die Obergrenze folgt der Firmware (HOLD_FLAVOR_MAX in DactylLogic.h)
         root = os.path.dirname(os.path.abspath(server.__file__))
         with open(os.path.join(root, "firmware/dactyl_right/DactylLogic.h"), encoding="utf-8") as f:
-            self.assertIn(f"#define HOLD_FLAVOR_MAX (HOLD_MODE_TAP_PREFERRED + 1)", f.read())
+            self.assertIn("#define HOLD_FLAVOR_MAX (HOLD_MODE_TAP_PREFERRED + 1)", f.read())
         self.assertEqual(server.HOLD_FLAVOR_MAX, 3)
         # Dateien der Firmware tragen den Block (rechts und links)
         for ino in ("firmware/dactyl_right/dactyl_right.ino", "firmware/dactyl_left/dactyl_left.ino"):
@@ -1669,7 +1669,7 @@ class TestServerAndCodegen(unittest.TestCase):
         script = "import time\nprint('erste', flush=True)\ntime.sleep(1.0)\nprint('zweite', flush=True)"
         start = time.monotonic()
         server.run_cli([sys.executable, "-c", script], 10, lambda line: seen_at.append((line, time.monotonic() - start)))
-        self.assertEqual([l for l, _ in seen_at], ["erste", "zweite"])
+        self.assertEqual([line for line, _ in seen_at], ["erste", "zweite"])
         self.assertLess(seen_at[0][1], 0.8)    # live, nicht erst am Ende
 
     def test_run_cli_kills_the_process_group_on_timeout(self):

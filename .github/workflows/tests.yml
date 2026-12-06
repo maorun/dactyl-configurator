@@ -36,6 +36,13 @@ jobs:
           for f in js/*.js; do node --check "$f"; done
           python3 -m py_compile server.py
 
+      # Pinned tool versions: change them here and in AGENTS.md ("Tests, Syntax & XML Verification") and FEATURES.md together.
+      - name: Lint Shell and Python (shellcheck, ruff)
+        run: |
+          pip install shellcheck-py==0.10.0.1 ruff==0.8.6
+          shellcheck scripts/*.sh firmware/tests/run_tests.sh
+          ruff check server.py scripts tests
+
       - name: Run Configurator Logic Unit Tests (Node)
         run: |
           node tests/test_app_logic.js

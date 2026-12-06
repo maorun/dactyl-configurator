@@ -142,15 +142,6 @@ Rules for this file:
 - **Goal:** Move the tests into topic files, for example `test_macros.cpp`, `test_combos.cpp`, `test_tap_hold.cpp` and `test_settings.cpp`, with one shared header for the mocks. Each file registers its tests in a list, so `main()` needs no change for a new test. Do not change an assertion.
 - **Acceptance test:** `bash firmware/tests/run_tests.sh` runs the same number of tests as before the change, and all tests pass. A test checks that each test name is unique.
 
-### Shell and Python lint in CI (`lintCi`)
-
-- **Rank:** Maintenance model. Total 18/40 (reach 5, safety 5, speed 5, unblocks 3). Effort S. Estimate.
-- **Area:** ci, tooling.
-- **Code:** `.github/workflows/tests.yml`, `scripts/*.sh`, `scripts/*.py`, `server.py`, `tests/*.py`.
-- **Problem:** CI runs `py_compile` and `node --check` only. These checks find syntax errors. They do not find an unquoted variable in `build-app.sh` or an unused import in `server.py`. The build and flash scripts change files in the app bundle and the data directory, so a quoting fault can do damage.
-- **Goal:** Add a CI step with `shellcheck` for `scripts/*.sh` and `ruff check` for the Python files. Pin both tool versions. Fix or explicitly mark each current finding. Document the local commands in `AGENTS.md`.
-- **Acceptance test:** The CI step passes on `master`. A test branch with an unquoted `$1` in `scripts/build-app.sh` fails the step.
-
 ### Dark mode for the app (`prefers-color-scheme`)
 
 - **Rank:** Feature model. Total 17/40 (typing 0, configuration 3, harmony 4, safety 10). Effort M. Estimate.

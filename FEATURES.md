@@ -1027,6 +1027,13 @@ Rules for this file:
 - Only the last `HISTORY_MAX_DAYS` (60) days stay (`trimTypingHistory`). The trim runs when a new day starts. `sanitizeTypingHistory` accepts only real dates up to two days ahead and canonical WPM keys (`0`..`500`, no leading zero). `serializeTypingStats` writes the field `history` into the existing `localStorage` key of the half. `sanitizeTypingHistory` drops invalid days and values; a corrupt value gives an empty history and no error. The reset button clears it with the other counters; its dialog names the history.
 - The heatmap panel shows a bar chart `#typingHistoryChart` (keys per day of the edited half; the tooltip names `Backspace` and the median WPM). `exportKeyPressStatsJson` adds `history: [{ side, day, keys, backspaces, medianWpm }]` (same `version` 1; the file still holds no text and no key sequence).
 
+### Shell and Python lint (`lintCi`)
+
+- CI runs `shellcheck` (`shellcheck-py==0.10.0.1`) on `scripts/*.sh` and `firmware/tests/run_tests.sh`, and `ruff check server.py scripts tests` (`ruff==0.8.6`), in the job "Unit Tests & Code Validation". Both versions are pinned in `.github/workflows/tests.yml`.
+- `ruff.toml` holds the Ruff config. It allows `E731` (lambda assignment) only in `tests/*.py`. Mark a new exception with `# noqa: <code>` or `# shellcheck disable=<code>` and a reason.
+- An unquoted `$1` in `scripts/build-app.sh` fails the step with `SC2086`.
+- Local commands: see `AGENTS.md`, section "Tests, Syntax & XML Verification".
+
 ### Flash log stream (`/api/save_and_flash&stream=1`)
 
    - With `&stream=1`, `/api/save_and_flash` answers with `application/x-ndjson`: one line `{"type":"log","stage":"port|compile|nvs|upload","line":...}` per status line and per `arduino-cli` output line (stdout and stderr, `\r` splits esptool progress lines, `strip_terminal_controls` removes terminal control sequences such as `ESC[1A` and `ESC[2K`; a line that is empty afterwards is dropped), as soon as the line is printed (`run_cli`), and the line `{"type":"result", ...}` last. The response has no `Content-Length` and ends with the connection close. A validation error comes before the stream as normal JSON with HTTP 400. A closed app window does not stop a running upload. Without `stream`, the endpoint answers with one JSON object as before. The `error` text keeps only the last `FLASH_ERROR_TAIL_CHARS` (8000) characters. The app shows the lines in the dialog `#flashLogModal` (`js/flash-log.js`, max. `FLASH_LOG_MAX_LINES` lines); it closes only after the result.

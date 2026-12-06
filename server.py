@@ -6,7 +6,6 @@ Bietet Web-App auf Port 8088 und REST-API zum Speichern & Flashen der Firmware a
 
 import http.server
 import socketserver
-import webbrowser
 import os
 import sys
 import json

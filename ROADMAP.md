@@ -131,15 +131,6 @@ Rules for this file:
 - **Goal:** Replace the setting `capsLed` with `ledMode` per half: 0 off, 1 Caps Lock (master only), 2 layer other than 0, 3 config mode blinks, 4 split link down blinks (master only). Read the old NVS key `caps_led` as mode 1. The app replaces the checkbox with a select. Turn the LED off before deep sleep.
 - **Acceptance test:** `firmware/tests/test_firmware_logic.cpp` checks each mode with a mock pin, the migration from `caps_led` and the LED state before deep sleep. `tests/test_app_logic.js` checks that the left half does not offer modes 1 and 4.
 
-### Config command parser in its own header (`DactylConfigCommands.h`)
-
-- **Rank:** Maintenance model. Total 22/40 (reach 7, safety 5, speed 6, unblocks 4). Effort M. Estimate.
-- **Area:** tech-debt, firmware, tests.
-- **Code:** `firmware/dactyl_right/DactylLogic.h` (`handleConfigCommand`, lines 4866 to 5724, about 860 lines), `firmware/tests/test_firmware_logic.cpp` (13258 lines), `firmware/tests/run_tests.sh`.
-- **Problem:** `DactylLogic.h` has 5919 lines. One function, `handleConfigCommand`, holds all commands in one long `if` chain. Each new setting adds a branch, the `OK`/`ERR` answer and the `GET_CONFIG` line in this function. Merge conflicts between parallel feature branches occur often in this function, and a review must read the full chain to find a missing `ERR ARGS` path.
-- **Goal:** Move the command parser into `firmware/dactyl_right/DactylConfigCommands.h`. Use one table of command name, handler and source rule (`fromBle` allowed or USB only). Keep each command text, each answer and the order of `GET_CONFIG` lines unchanged. Do not change behavior.
-- **Acceptance test:** All existing tests in `bash firmware/tests/run_tests.sh` pass without a change to their assertions. A new test runs each table entry with `fromBle = true` in keyboard mode and expects `ERR` for each command except `GET_INFO`. A new test checks that each table name is unique.
-
 ### Mouse buttons 4 and 5 (`MOUSE_BACK`, `MOUSE_FORWARD`)
 
 - **Rank:** Feature model. Total 22/40 (typing 6, configuration 3, harmony 7, safety 6). Effort M. Estimate.

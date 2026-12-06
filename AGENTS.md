@@ -332,10 +332,16 @@ Keys in the matrix use `uint16_t` action codes:
 ## Development & Build Commands
 
 ### 0. Firmware Code Layout
-- `firmware/dactyl_right/DactylLogic.h` contains all hardware-independent logic (layer resolution, tap-hold, combos, action dispatch, config command parser, NVS persistence). It is included by `dactyl_right.ino` **and** by `firmware/tests/test_firmware_logic.cpp`, so unit tests execute production code. Never copy logic into the test file.
+- `firmware/dactyl_right/DactylLogic.h` contains all hardware-independent logic (layer resolution, tap-hold, combos, action dispatch, NVS persistence). The config command parser lives in `firmware/dactyl_right/DactylConfigCommands.h`, which `DactylLogic.h` includes (see "Config command table"). It is included by `dactyl_right.ino` **and** by `firmware/tests/test_firmware_logic.cpp`, so unit tests execute production code. Never copy logic into the test file.
 - `dactyl_right.ino` keeps hardware setup, BLE stack transitions, matrix scanning, and power management.
 - `firmware/dactyl_right/DactylHidDescriptor.h` holds the report IDs and the composite HID report descriptor. It has no BLE stack dependency, so the unit tests check it (`firmware/tests/HIDTypes.h` is the host-build replacement for the core header).
 - `firmware/dactyl_right/DactylKeycodes.h` defines the keycodes, `KeyReport`, `MediaKeyReport` (incl. Mac Globe `{0, 4}`), and the ASCII-to-HID mapping. The firmware builds with only the ESP32 core libraries (`BLE`, `Preferences`); CI pins `esp32:esp32@3.3.12`.
+
+### Config command table (`DactylConfigCommands.h`)
+- `handleConfigCommand()` first runs the gates (empty command, BLE only `GET_INFO` in keyboard mode, `otaInProgress`, `configMutex`), then finds the command in `CONFIG_COMMANDS[]` and calls its handler `cfgCmd_<NAME>(String &cmd, bool fromBle)`. Details: `FEATURES.md`, section "Config command table". Read it only before you change this feature.
+- A new command needs one handler and one table row. Do not add an `if` branch to `handleConfigCommand()`. The order of the rows is the order of the checks; put a longer name before a shorter prefix (`SET_KEY ` before `SET_K `).
+- A command that must not run over BLE (it sends serial-only data) gets `usbOnly = true` and a `denyName`. Do not test `fromBle` inside the handler for this.
+- `DactylConfigCommands.h` is not a stand-alone header. It needs the state and the save functions of `DactylLogic.h`.
 
 ### 1. Compile Firmware (check only, no upload)
 ```bash

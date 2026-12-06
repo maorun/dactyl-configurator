@@ -423,6 +423,124 @@ TEST(test_security_ble_command_rejection) {
 }
 
 // -----------------------------------------------------------------------------
+// Befehlstabelle (DactylConfigCommands.h): eindeutige Namen, BLE-Quellregel
+// -----------------------------------------------------------------------------
+// Vollständiger Befehlstext eines Tabelleneintrags: Präfix-Namen bekommen ein Argument.
+static String configCommandTextForTest(const ConfigCommandEntry &e) {
+  String text = e.name;
+  if (e.match == CFG_MATCH_PREFIX && text.length() > 0 && text.charAt(text.length() - 1) == ' ') text += "0";
+  return text;
+}
+
+TEST(test_config_command_table_names_are_unique) {
+  assert(CONFIG_COMMAND_COUNT > 60);
+  for (size_t i = 0; i < CONFIG_COMMAND_COUNT; i++) {
+    assert(CONFIG_COMMANDS[i].name != nullptr && CONFIG_COMMANDS[i].name[0] != '\0');
+    assert(CONFIG_COMMANDS[i].handler != nullptr);
+    for (size_t j = i + 1; j < CONFIG_COMMAND_COUNT; j++) {
+      assert(std::strcmp(CONFIG_COMMANDS[i].name, CONFIG_COMMANDS[j].name) != 0);
+    }
+  }
+}
+
+TEST(test_config_command_table_every_entry_is_reachable) {
+  // Kein früherer Eintrag verdeckt einen späteren (Präfix vor Exakt, SET_K vor SET_KEY und ähnlich)
+  for (size_t i = 0; i < CONFIG_COMMAND_COUNT; i++) {
+    String cmd = configCommandTextForTest(CONFIG_COMMANDS[i]);
+    const ConfigCommandEntry *found = findConfigCommand(cmd);
+    assert(found == &CONFIG_COMMANDS[i]);
+  }
+  assert(findConfigCommand(String("NO_SUCH_COMMAND")) == nullptr);
+  // ADD_MACRO ohne Argument und mit Argument, aber kein Präfix-Treffer auf ADD_MACRO_STEP
+  assert(findConfigCommand(String("ADD_MACRO")) != nullptr);
+  assert(findConfigCommand(String("ADD_MACRO 3")) == findConfigCommand(String("ADD_MACRO")));
+  assert(findConfigCommand(String("ADD_MACROX")) == nullptr);
+}
+
+TEST(test_config_command_ble_in_keyboard_mode_runs_nothing_except_get_info) {
+  resetState();
+  isConfigMode = false;
+  for (size_t i = 0; i < CONFIG_COMMAND_COUNT; i++) {
+    String cmd = configCommandTextForTest(CONFIG_COMMANDS[i]);
+    mockChar.notifications.clear();
+    uint32_t before = configCommandDispatchCount;
+    bool enterBefore = enterConfigRequested;
+    handleConfigCommand(cmd, true);
+    bool isGetInfo = std::strcmp(CONFIG_COMMANDS[i].name, "GET_INFO") == 0;
+    if (isGetInfo) {
+      assert(configCommandDispatchCount == before + 1);
+      assert(!mockChar.notifications.empty());
+      assert(mockChar.notifications.back().find("DEVICE_INFO:") != std::string::npos);
+    } else {
+      // Der Handler läuft nicht. Genau zwei Befehlsgruppen antworten über BLE im Tastaturmodus:
+      // OTA_* mit OTA_ERR:NOT_CONFIG_MODE und GET_DIAG mit ERR FORBIDDEN GET_DIAG; alle anderen schweigen.
+      assert(configCommandDispatchCount == before);
+      assert(enterConfigRequested == enterBefore);
+      if (std::strncmp(CONFIG_COMMANDS[i].name, "OTA_", 4) == 0) {
+        assert(mockChar.notifications.size() == 1);
+        assert(mockChar.notifications[0] == "OTA_ERR:NOT_CONFIG_MODE");
+      } else if (std::strcmp(CONFIG_COMMANDS[i].name, "GET_DIAG") == 0) {
+        assert(mockChar.notifications.size() == 1);
+        assert(mockChar.notifications[0] == "ERR FORBIDDEN GET_DIAG");
+      } else {
+        assert(mockChar.notifications.empty());
+      }
+    }
+  }
+}
+
+TEST(test_config_command_deny_name_falls_back_to_command_name) {
+  ConfigCommandEntry withDeny = {"X_CMD ", CFG_MATCH_PREFIX, nullptr, true, "X_CMD"};
+  ConfigCommandEntry noDeny = {"Y_CMD", CFG_MATCH_EXACT, nullptr, true, nullptr};
+  assert(std::strcmp(configCommandDenyName(withDeny), "X_CMD") == 0);
+  assert(std::strcmp(configCommandDenyName(noDeny), "Y_CMD") == 0);
+}
+
+TEST(test_config_command_usb_only_rule_in_config_mode) {
+  resetState();
+  isConfigMode = true;
+  size_t usbOnlyCount = 0;
+  for (size_t i = 0; i < CONFIG_COMMAND_COUNT; i++) {
+    const ConfigCommandEntry &e = CONFIG_COMMANDS[i];
+    if (!e.usbOnly) continue;
+    usbOnlyCount++;
+    assert(e.denyName != nullptr);
+    mockChar.notifications.clear();
+    uint32_t before = configCommandDispatchCount;
+    handleConfigCommand(configCommandTextForTest(e), true);
+    assert(configCommandDispatchCount == before);
+    assert(mockChar.notifications.size() == 1);
+    assert(mockChar.notifications[0] == std::string("ERR FORBIDDEN ") + e.denyName);
+  }
+  // Genau diese Befehle sind nur über USB-Serial erlaubt
+  assert(usbOnlyCount == 4);
+  for (const char *name : {"TEST_MATRIX 1", "TEST_MATRIX 0", "DEBUG_MACRO_STEP RELEASE", "DEBUG_MACRO_STEP "}) {
+    bool found = false;
+    for (size_t i = 0; i < CONFIG_COMMAND_COUNT; i++) {
+      if (std::strcmp(CONFIG_COMMANDS[i].name, name) == 0) { found = CONFIG_COMMANDS[i].usbOnly; break; }
+    }
+    assert(found);
+  }
+  // Über USB-Serial laufen sie
+  mockChar.notifications.clear();
+  uint32_t before = configCommandDispatchCount;
+  handleConfigCommand("DEBUG_MACRO_STEP RELEASE", false);
+  assert(configCommandDispatchCount == before + 1);
+  assert(mockChar.notifications.size() == 1);
+  assert(mockChar.notifications[0] == "OK DEBUG_MACRO_RELEASE");
+  // Jeder andere Eintrag erreicht seinen Handler über BLE im Config-Modus (ein ERR ARGS ist zulässig)
+  for (size_t i = 0; i < CONFIG_COMMAND_COUNT; i++) {
+    const ConfigCommandEntry &e = CONFIG_COMMANDS[i];
+    if (e.usbOnly || std::strncmp(e.name, "OTA_", 4) == 0 || std::strcmp(e.name, "RESET_CONFIG") == 0 ||
+        std::strcmp(e.name, "ENTER_CONFIG") == 0 || std::strcmp(e.name, "EXIT_CONFIG") == 0) continue;
+    uint32_t b = configCommandDispatchCount;
+    handleConfigCommand(configCommandTextForTest(e), true);
+    assert(configCommandDispatchCount == b + 1);
+  }
+  isConfigMode = false;
+}
+
+// -----------------------------------------------------------------------------
 // Test 3: Security - BLE Keystroke Notification Suppression (Finding #1)
 // -----------------------------------------------------------------------------
 TEST(test_security_ble_notification_suppression) {

@@ -9,6 +9,9 @@ const vm = require("vm");
 const root = path.join(__dirname, "..");
 const read = rel => fs.readFileSync(path.join(root, rel), "utf8");
 
+// Die Logik liegt in DactylLogic.h; der Befehlsparser (Tabelle und Handler) in DactylConfigCommands.h
+const readLogicSources = () => read("firmware/dactyl_right/DactylLogic.h") + "\n" + read("firmware/dactyl_right/DactylConfigCommands.h");
+
 const ctx = {};
 vm.createContext(ctx);
 vm.runInContext(read("js/matrix-constants.js"), ctx);
@@ -24,7 +27,7 @@ const matrixHeader = read("firmware/dactyl_right/DactylMatrixConstants.h");
 const leftIno = read("firmware/dactyl_left/dactyl_left.ino");
 const leftLogic = read("firmware/dactyl_left/DactylLeftLogic.h");
 const rightIno = read("firmware/dactyl_right/dactyl_right.ino");
-const logic = read("firmware/dactyl_right/DactylLogic.h");
+const logic = readLogicSources();
 
 // Tests laufen nacheinander; async-Tests werden abgewartet, ein Fehler beendet den Lauf mit Exit-Code 1
 let passed = 0;
@@ -103,8 +106,8 @@ test("Einstellung autoShift: beide Sketche deklarieren sie, DactylLogic.h kennt 
     assert.ok(/^uint8_t autoShift = 0;$/m.test(src), `${name}: autoShift fehlt im Sketch`);
     assert.ok(/^uint16_t autoShiftMs = 175;$/m.test(src), `${name}: autoShiftMs fehlt im Sketch`);
   }
-  const logic = read("firmware/dactyl_right/DactylLogic.h");
-  assert.ok(logic.includes('cmd.startsWith("SET_AUTO_SHIFT ")') && logic.includes('cmd.startsWith("SET_AUTO_SHIFT_TERM ")'), "SET_AUTO_SHIFT fehlt");
+  const logic = readLogicSources();
+  assert.ok(logic.includes('{"SET_AUTO_SHIFT ", CFG_MATCH_PREFIX, cfgCmd_SET_AUTO_SHIFT,') && logic.includes('{"SET_AUTO_SHIFT_TERM ", CFG_MATCH_PREFIX, cfgCmd_SET_AUTO_SHIFT_TERM,'), "SET_AUTO_SHIFT fehlt");
   assert.ok(logic.includes('\\"as\\":%u,\\"at\\":%u'), "GET_INFO meldet as/at nicht");
   const server = read("server.py");
   assert.ok(server.includes('uint8_t autoShift = {values["autoShift"]};') && server.includes('uint16_t autoShiftMs = {values["autoShiftMs"]};'), "server.py rendert Auto Shift nicht");
@@ -117,8 +120,8 @@ test("Einstellung layerLockTimeoutMinutes: beide Sketche deklarieren sie und ruf
   for (const name of ["firmware/dactyl_right/dactyl_right.ino", "firmware/dactyl_left/dactyl_left.ino"]) {
     assert.ok(read(name).includes("layerLockTimeoutExpire(millis());"), `${name}: layerLockTimeoutExpire fehlt in loop()`);
   }
-  const logic = read("firmware/dactyl_right/DactylLogic.h");
-  assert.ok(logic.includes('cmd.startsWith("SET_LAYER_LOCK_TIMEOUT ")') && logic.includes('"ll_to_min"') && logic.includes('\\"llt\\":%u'), "Befehl, NVS-Schlüssel oder llt-Feld fehlt");
+  const logic = readLogicSources();
+  assert.ok(logic.includes('{"SET_LAYER_LOCK_TIMEOUT ", CFG_MATCH_PREFIX, cfgCmd_SET_LAYER_LOCK_TIMEOUT,') && logic.includes('"ll_to_min"') && logic.includes('\\"llt\\":%u'), "Befehl, NVS-Schlüssel oder llt-Feld fehlt");
 });
 
 test("Einstellung layerTimeoutMs: beide Sketche deklarieren sie und rufen den Ablauf in loop() auf", () => {
@@ -131,8 +134,8 @@ test("Einstellung layerTimeoutMs: beide Sketche deklarieren sie und rufen den Ab
   const masterLoop = read("firmware/dactyl_right/dactyl_right.ino").split("void loop() {")[1];
   const firstReturn = masterLoop.indexOf("return;");
   assert.ok(masterLoop.indexOf("layerTimeoutExpire(millis());") < (firstReturn < 0 ? Infinity : firstReturn), "layerTimeoutExpire muss in loop() vor dem ersten return stehen");
-  const logic = read("firmware/dactyl_right/DactylLogic.h");
-  assert.ok(logic.includes('\\"lt\\":%u') && logic.includes('cmd.startsWith("SET_LAYER_TIMEOUT ")') && logic.includes('"layer_to"'), "GET_INFO, Befehl oder NVS-Schlüssel fehlt");
+  const logic = readLogicSources();
+  assert.ok(logic.includes('\\"lt\\":%u') && logic.includes('{"SET_LAYER_TIMEOUT ", CFG_MATCH_PREFIX, cfgCmd_SET_LAYER_TIMEOUT,') && logic.includes('"layer_to"'), "GET_INFO, Befehl oder NVS-Schlüssel fehlt");
 });
 
 test("Einstellung oneShotTimeoutMs: beide Sketche deklarieren sie und rufen den Ablauf in loop() auf", () => {
@@ -141,8 +144,8 @@ test("Einstellung oneShotTimeoutMs: beide Sketche deklarieren sie und rufen den 
     assert.ok(src.includes("oslExpireLocal(millis());"), `${name}: oslExpireLocal fehlt in loop()`);
   }
   assert.ok(read("firmware/dactyl_right/dactyl_right.ino").includes("oneShotExpire(bleKeyboard.oneShot, millis(), oneShotTimeoutMs);"), "oneShotExpire fehlt in loop()");
-  const logic = read("firmware/dactyl_right/DactylLogic.h");
-  assert.ok(logic.includes('\\"ot\\":%u') && logic.includes('cmd.startsWith("SET_ONESHOT_TIMEOUT ")') && logic.includes('"osm_to"'), "GET_INFO, Befehl oder NVS-Schlüssel fehlt");
+  const logic = readLogicSources();
+  assert.ok(logic.includes('\\"ot\\":%u') && logic.includes('{"SET_ONESHOT_TIMEOUT ", CFG_MATCH_PREFIX, cfgCmd_SET_ONESHOT_TIMEOUT,') && logic.includes('"osm_to"'), "GET_INFO, Befehl oder NVS-Schlüssel fehlt");
 });
 
 test("Einstellung autoMouseLayer/mouseTimeoutMs: beide Sketche deklarieren sie, DactylLogic.h meldet, setzt und speichert sie, loop() läuft den Ablauf", () => {
@@ -151,9 +154,9 @@ test("Einstellung autoMouseLayer/mouseTimeoutMs: beide Sketche deklarieren sie, 
     assert.ok(/^uint16_t mouseTimeoutMs = 500;$/m.test(src), `${name}: mouseTimeoutMs fehlt im Sketch`);
     assert.ok(src.includes("autoMouseExpire(millis());"), `${name}: autoMouseExpire fehlt in loop()`);
   }
-  const logic = read("firmware/dactyl_right/DactylLogic.h");
-  assert.ok(logic.includes('cmd.startsWith("SET_AUTO_MOUSE_LAYER ")') && logic.includes('"am_layer"'), "Befehl oder NVS-Schlüssel am_layer fehlt");
-  assert.ok(logic.includes('cmd.startsWith("SET_MOUSE_TIMEOUT ")') && logic.includes('"am_to"'), "Befehl oder NVS-Schlüssel am_to fehlt");
+  const logic = readLogicSources();
+  assert.ok(logic.includes('{"SET_AUTO_MOUSE_LAYER ", CFG_MATCH_PREFIX, cfgCmd_SET_AUTO_MOUSE_LAYER,') && logic.includes('"am_layer"'), "Befehl oder NVS-Schlüssel am_layer fehlt");
+  assert.ok(logic.includes('{"SET_MOUSE_TIMEOUT ", CFG_MATCH_PREFIX, cfgCmd_SET_MOUSE_TIMEOUT,') && logic.includes('"am_to"'), "Befehl oder NVS-Schlüssel am_to fehlt");
   assert.ok(logic.includes('AUTO_MOUSE:{\\"aml\\":%u,\\"amt\\":%u,\\"llt\\":%u,\\"dm\\":%u}'), "AUTO_MOUSE-Zeile fehlt (DEVICE_INFO hat keine Reserve)");
   assert.ok(read("server.py").includes('uint8_t autoMouseLayer = {values["autoMouseLayer"]};') && read("server.py").includes('uint16_t mouseTimeoutMs = {values["mouseTimeoutMs"]};'), "server.py rendert die Einstellungen nicht");
 });
@@ -162,7 +165,7 @@ test("Einstellung debounceMode: beide Sketche deklarieren sie, DactylLogic.h set
   for (const [name, src] of [["rechts", read("firmware/dactyl_right/dactyl_right.ino")], ["links", read("firmware/dactyl_left/dactyl_left.ino")]]) {
     assert.ok(/^uint8_t debounceMode = 0;$/m.test(src), `${name}: debounceMode fehlt im Sketch`);
   }
-  assert.ok(read("firmware/dactyl_right/DactylLogic.h").includes('cmd.startsWith("SET_DEBOUNCE_MODE ")'), "SET_DEBOUNCE_MODE fehlt");
+  assert.ok(readLogicSources().includes('{"SET_DEBOUNCE_MODE ", CFG_MATCH_PREFIX, cfgCmd_SET_DEBOUNCE_MODE,'), "SET_DEBOUNCE_MODE fehlt");
   assert.ok(read("firmware/dactyl_left/dactyl_left.ino").includes("updateLeftKey(r, c, raw, now, debounceMs, debounceMode)"), "links reicht debounceMode nicht durch");
   assert.ok(read("server.py").includes('uint8_t debounceMode = {values["debounceMode"]};'), "server.py rendert debounceMode nicht");
 });
@@ -171,9 +174,9 @@ test("Einstellung retroTap: beide Sketche deklarieren sie, DactylLogic.h meldet 
   for (const [name, src] of [["dactyl_right.ino", read("firmware/dactyl_right/dactyl_right.ino")], ["dactyl_left.ino", read("firmware/dactyl_left/dactyl_left.ino")]]) {
     assert.ok(/^uint8_t retroTap = 0;$/m.test(src), `${name}: retroTap fehlt im Sketch`);
   }
-  const logic = read("firmware/dactyl_right/DactylLogic.h");
+  const logic = readLogicSources();
   assert.ok(logic.includes('\\"rt\\":%u'), "GET_INFO meldet rt nicht");
-  assert.ok(logic.includes('cmd.startsWith("SET_RETRO_TAP ")'), "SET_RETRO_TAP fehlt");
+  assert.ok(logic.includes('{"SET_RETRO_TAP ", CFG_MATCH_PREFIX, cfgCmd_SET_RETRO_TAP,'), "SET_RETRO_TAP fehlt");
   assert.ok(read("server.py").includes('uint8_t retroTap = {values["retroTap"]};'), "server.py rendert retroTap nicht");
 });
 
@@ -207,7 +210,7 @@ test("Deep Sleep: beide Sketche prüfen deepSleepKeyDue in loop() und löschen d
 });
 
 test("Clear State: der Master-Sketch und die linke Hälfte führen die Aktion über DactylLogic.h und das Split-Protokoll aus", () => {
-  const logic = read("firmware/dactyl_right/DactylLogic.h");
+  const logic = readLogicSources();
   const split = read("firmware/dactyl_right/DactylSplitHid.h");
   const leftKbd = read("firmware/dactyl_left/DactylSplitKeyboard.h");
   assert.ok(logic.includes("isClearStateAction(action)") && logic.includes("clearStatePress();"), "dispatchPress ruft clearStatePress nicht");
@@ -229,9 +232,9 @@ test("Einstellung numWordLayer: beide Sketche deklarieren sie, DactylLogic.h mel
     assert.ok(src.includes("numWordExpire(millis());"), `${name}: numWordExpire fehlt in loop()`);
     assert.ok(src.includes("ttExpire(millis());"), `${name}: ttExpire fehlt in loop()`);
   }
-  const logic = read("firmware/dactyl_right/DactylLogic.h");
+  const logic = readLogicSources();
   assert.ok(logic.includes('\\"nwl\\":%u'), "GET_INFO meldet nwl nicht");
-  assert.ok(logic.includes('cmd.startsWith("SET_NUM_WORD_LAYER ")'), "SET_NUM_WORD_LAYER fehlt");
+  assert.ok(logic.includes('{"SET_NUM_WORD_LAYER ", CFG_MATCH_PREFIX, cfgCmd_SET_NUM_WORD_LAYER,'), "SET_NUM_WORD_LAYER fehlt");
   assert.ok(logic.includes('"nw_layer"'), "NVS-Schlüssel nw_layer fehlt");
   assert.ok(read("server.py").includes('uint8_t numWordLayer = {values["numWordLayer"]};'), "server.py rendert numWordLayer nicht");
 });
@@ -241,9 +244,9 @@ test("Einstellung bootLayer: beide Sketche deklarieren sie und rufen applyBootLa
     assert.ok(/^uint8_t bootLayer = 0;$/m.test(src), `${name}: bootLayer fehlt im Sketch`);
     assert.ok(/loadKeymapFromNVS\(\);\n\s*applyBootLayer\(\);/.test(src), `${name}: applyBootLayer muss auf loadKeymapFromNVS folgen`);
   }
-  const logic = read("firmware/dactyl_right/DactylLogic.h");
+  const logic = readLogicSources();
   assert.ok(logic.includes('\\"bl\\":%u'), "GET_INFO meldet bl nicht");
-  assert.ok(logic.includes('cmd.startsWith("SET_BOOT_LAYER ")'), "SET_BOOT_LAYER fehlt");
+  assert.ok(logic.includes('{"SET_BOOT_LAYER ", CFG_MATCH_PREFIX, cfgCmd_SET_BOOT_LAYER,'), "SET_BOOT_LAYER fehlt");
   assert.ok(logic.includes('"boot_layer"'), "NVS-Schlüssel boot_layer fehlt");
   assert.ok(read("server.py").includes('uint8_t bootLayer = {values["bootLayer"]};'), "server.py rendert bootLayer nicht");
 });
@@ -253,7 +256,7 @@ test("Einstellung chordalHold: beide Sketche deklarieren sie, DactylLogic.h meld
     assert.ok(/^uint8_t chordalHold = 0;$/m.test(src), `${name}: chordalHold fehlt im Sketch`);
   }
   assert.ok(logic.includes('\\"chordal_hold\\":%u'), "GET_INFO meldet chordal_hold nicht");
-  assert.ok(logic.includes('cmd.startsWith("SET_CHORDAL_HOLD ")'), "SET_CHORDAL_HOLD fehlt");
+  assert.ok(logic.includes('{"SET_CHORDAL_HOLD ", CFG_MATCH_PREFIX, cfgCmd_SET_CHORDAL_HOLD,'), "SET_CHORDAL_HOLD fehlt");
   assert.ok(read("server.py").includes('uint8_t chordalHold = {values["chordalHold"]};'), "server.py rendert chordalHold nicht");
 });
 
@@ -783,7 +786,7 @@ test("Diagnose: nur die linke Hälfte meldet sq_max und sq_drop", () => {
 });
 
 test("Diagnose: Firmware kennt GET_DIAG in beiden Bauarten und misst loop_max_us", () => {
-  assert.ok(logic.includes('cmd == "GET_DIAG"'));
+  assert.ok(logic.includes('{"GET_DIAG", CFG_MATCH_EXACT, cfgCmd_GET_DIAG,'));
   for (const ino of [rightIno, leftIno]) {
     assert.ok(ino.includes("diagBootReason = resetReason;"));
     assert.ok(ino.includes("diagNoteLoopUs(micros() - diagLoopStartUs);"));
@@ -929,7 +932,7 @@ test("Dynamisches Makro: Slot nur auf dem Master, nur im RAM, Zeile nur über US
   }
   // Nie im NVS, nie in GET_CONFIG
   assert.ok(!/Preferences|putBytes|putUChar|sendConfigNotification/.test(dm));
-  assert.ok(!/dynMacro|DM_REC|DynamicMacro/.test(logic.slice(logic.indexOf('cmd == "GET_CONFIG"'), logic.indexOf('cmd == "GET_DIAG"'))));
+  assert.ok(!/dynMacro|DM_REC|DynamicMacro/.test(logic.slice(logic.indexOf("static void cfgCmd_GET_NAMES"), logic.indexOf("static void cfgCmd_GET_DIAG"))));
   // Zeile nur über USB-Serial, nie über BLE
   const svc = logic.slice(logic.indexOf("void dynamicMacroService()"), logic.indexOf("// Höchstens ein HID-Ereignis pro Aufruf"));
   assert.ok(svc.includes("Serial.println(line)") && !svc.includes("sendConfigNotification"));

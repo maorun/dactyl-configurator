@@ -3113,10 +3113,11 @@ function findActionUsagesForSides(configs, code, sides = Object.keys(configs || 
 }
 
 // Prüft die Konfigurationen beider Hälften gemeinsam, weil sie die aktive Ebene teilen (Layer-Abgleich).
-// configs: { [side]: config }, profiles: SIDE_PROFILES, labelFor: Anzeigename eines Tastencodes (für Tastenpaare).
+// configs: { [side]: config }, profiles: SIDE_PROFILES, labelFor: Anzeigename eines Tastencodes (für Tastenpaare),
+// fwVersions: { [side]: Firmware-Version der Hälfte } (fehlt oder null = unbekannt: keine Prüfung auf neue Aktionen).
 // Rückgabe: Liste { level: "warn" | "info", side: Hälfte oder null (beide), code, message }, Warnungen zuerst.
 // Die Prüfung ändert nichts und blockiert nichts.
-function lintLayouts(configs, profiles, labelFor = code => code) {
+function lintLayouts(configs, profiles, labelFor = code => code, fwVersions = {}) {
   const out = [];
   // extra: Zusatzfelder des Befunds (z. B. Position und Ebenen für den Knopf "Entfernen")
   const add = (level, side, code, message, extra) => out.push({ level, side, code, message, ...extra });
@@ -3341,6 +3342,45 @@ function lintLayouts(configs, profiles, labelFor = code => code) {
         `Überschreibung ${i} (${keyOverrideLabel(o, labelFor)}): Keine Taste, kein Tastenpaar und kein Makro sendet ${labelFor(o.key)}${keyOverrideLayerSuffix(keyOverrideLayerMask(o)) || " auf einer Ebene"}. Die Überschreibung löst nie aus.`,
         { override: i });
     });
+  }
+
+  // Aktion, die die Firmware der Hälfte noch nicht kennt: sie ignoriert den Code, die Taste tut nichts.
+  // Ohne bekannte Version (fwVersions[side] null, 0 oder fehlend) gibt es keinen Befund.
+  for (const side of sides) {
+    const fw = fwVersions && fwVersions[side];
+    if (!Number.isInteger(fw) || fw <= 0) continue;
+    const keys = new Map();   // "R<r>C<c>" -> { codes: Set, need: höchste Mindest-Version }
+    for (let l = 0; l < NUM_LAYERS; l++) {
+      for (let r = 0; r < NUM_ROWS; r++) {
+        for (let c = 0; c < NUM_COLS; c++) {
+          const cell = lintCellAt(configs[side], l, r, c);
+          for (const code of [cell.tap, cell.hold, cell.dtap, cell.ttap]) {
+            if (!actionNeedsFlash(code, fw)) continue;
+            const id = `R${r}C${c}`;
+            if (!keys.has(id)) keys.set(id, { codes: new Set(), need: 0 });
+            const entry = keys.get(id);
+            entry.codes.add(code);
+            entry.need = Math.max(entry.need, actionMinFw(code));
+          }
+        }
+      }
+    }
+    // Combo-Aktionen: die Firmware ignoriert auch eine unbekannte Combo-Aktion
+    const comboIdx = [];
+    (Array.isArray(configs[side].combos) ? configs[side].combos : []).forEach((cb, i) => {
+      if (!cb || typeof cb.action !== "string" || !actionNeedsFlash(cb.action, fw)) return;
+      comboIdx.push(i);
+      keys.set(`Combo ${i + 1}`, { codes: new Set([cb.action]), need: actionMinFw(cb.action) });
+    });
+    if (!keys.size) continue;
+    const need = Math.max(...[...keys.values()].map(k => k.need));
+    const list = [...keys].map(([id, k]) => `${id} (${[...k.codes].map(code => labelFor(code)).join(", ")})`).join(", ");
+    add("warn", side, "action-needs-flash",
+      `${keys.size === 1 ? "Ein Eintrag nutzt" : `${keys.size} Einträge nutzen`} eine Aktion, die die Firmware (Version ${fw}) nicht kennt: ${list}. ` +
+      `Die Aktion braucht Version ${need}. Hälfte flashen.`,
+      // combo (Index der ersten Combo) gehört zum Knopf "Zum Eintrag"; nur gesetzt, wenn keine Taste betroffen ist
+      { keys: [...keys.keys()], fw, needFw: need, combos: comboIdx,
+        ...(comboIdx.length && comboIdx.length === keys.size ? { combo: comboIdx[0] } : {}) });
   }
 
   return [...out.filter(f => f.level === "warn"), ...out.filter(f => f.level !== "warn")];

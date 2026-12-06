@@ -23,15 +23,6 @@ Rules for this file:
 
 ## Priority 3
 
-### Firmware feature check in the editor (`firmwareFeatureCheck`)
-
-- **Rank:** Feature model. Total 24/40 (typing 2, configuration 7, harmony 7, safety 8). Effort M. Estimate.
-- **Area:** app, firmware.
-- **Code:** `js/keycodes.js` (action definitions), `js/side-routing.js` (`isFwVersion`, firmware version per half), `js/editor.js` (keycode select), `js/layout-lint-ui.js`.
-- **Problem:** The app offers each action, also when the connected half runs an older firmware. The firmware ignores an unknown action code, or it answers a setting with `ERR UNKNOWN`. The user sees the fault only when the key does nothing.
-- **Goal:** Give each action and each optional setting the field `minFw` (the `DACTYL_FW_VERSION` that added it). When the firmware version of the edited half is known, mark actions with a higher `minFw` in the keycode select. Add the layout check rule `action-needs-flash` with the affected keys. Show the hint "Hälfte flashen".
-- **Acceptance test:** `tests/test_app_logic.js` checks that each action code has a `minFw`, that the rule reports a key with a too new action, and that an unknown firmware version reports nothing. `tests/test_side_profiles.js` still passes.
-
 ### Minus as underscore in Caps Word (`capsWordMinus`)
 
 - **Rank:** Feature model. Total 23/40 (typing 5, configuration 3, harmony 7, safety 8). Effort S. Estimate.

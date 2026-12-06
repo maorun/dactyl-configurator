@@ -246,6 +246,9 @@ async function startSerialReadLoop(port) {
 // Firmwarestand beider Hälften (DEVICE_INFO.fw, left_fw, SPLIT_FW); abweichend: Hinweis "Beide Hälften flashen"
 const firmwareVersions = Dactyl.createFirmwareVersions();
 function updateFirmwareVersionUI() {
+  // Neuer Firmware-Stand: Aktionen im Select und Layout-Prüfung (action-needs-flash) neu bewerten
+  if (typeof refreshFirmwareMarks === "function") refreshFirmwareMarks();
+  if (typeof renderLayoutLint === "function") renderLayoutLint();
   const pill = document.getElementById("fwMismatchPill");
   if (!pill) return;
   const { mismatch, versions } = firmwareVersions.status();

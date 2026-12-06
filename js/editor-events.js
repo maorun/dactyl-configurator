@@ -347,7 +347,7 @@ function setupEventListeners() {
     const primarySelect = document.getElementById("primaryActionSelect");
     const holdSelect = document.getElementById("holdActionSelect");
 
-    const label = labelInput.value.trim() || primarySelect.options[primarySelect.selectedIndex].text.split(" ")[0];
+    const label = labelInput.value.trim() || optionPlainText(primarySelect.options[primarySelect.selectedIndex]).split(" ")[0];
     const side = editSide;
     if (!isPhysicalKey(r, c, activeProfile())) {
       showToast(`R${r}C${c} existiert physisch nicht.`);
@@ -515,7 +515,7 @@ function setupEventListeners() {
     const behavior = document.getElementById("comboBehaviorSelect").value;
     const actionSelect = document.getElementById("comboActionSelect");
     const action = actionSelect.value;
-    const actionLabel = actionSelect.options[actionSelect.selectedIndex].text;
+    const actionLabel = optionPlainText(actionSelect.options[actionSelect.selectedIndex]);
 
     // Leer = keine dritte Taste
     const k3Raw = document.getElementById("comboKey3Select").value;

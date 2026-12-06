@@ -348,6 +348,109 @@ const ACTION_TO_NUMERIC = {
   "ACT_MOUSE_FAST": 0x13C
 };
 
+// Erste Firmware-Version (DACTYL_FW_VERSION in DactylVersion.h), die die Aktion kennt. Eine ältere Firmware ignoriert
+// den Code: die Taste tut nichts. 1 = Aktion aus der Zeit vor der Versionszählung. Jede Aktion aus ACTION_TO_NUMERIC
+// braucht einen Eintrag (tests/test_app_logic.js). Eine neue Aktion trägt die DACTYL_FW_VERSION ihres Pull Requests ein.
+const ACTION_MIN_FW_GROUPS = {
+  1: [  // Basis (vor der Versionszählung)
+    "KEY_LEFT_CTRL", "KEY_LEFT_SHIFT", "KEY_LEFT_ALT", "KEY_LEFT_GUI", "KEY_RIGHT_CTRL", "KEY_RIGHT_SHIFT",
+    "KEY_RIGHT_ALT", "KEY_RIGHT_GUI", "MOD_LCTRL", "MOD_LSHIFT", "MOD_LALT", "MOD_LGUI", "MOD_RCTRL", "MOD_RSHIFT",
+    "MOD_RALT", "MOD_RGUI", "KEY_RETURN", "KEY_ESC", "KEY_BACKSPACE", "KEY_TAB", "KEY_CAPS_LOCK", "KEY_DELETE",
+    "KEY_INSERT", "KEY_PAGE_UP", "KEY_PAGE_DOWN", "KEY_HOME", "KEY_END", "KEY_UP_ARROW", "KEY_DOWN_ARROW",
+    "KEY_LEFT_ARROW", "KEY_RIGHT_ARROW", "KEY_PRTSC", "KEY_F1", "KEY_F2", "KEY_F3", "KEY_F4", "KEY_F5", "KEY_F6",
+    "KEY_F7", "KEY_F8", "KEY_F9", "KEY_F10", "KEY_F11", "KEY_F12", "KEY_F13", "KEY_F14", "KEY_F15", "KEY_F16",
+    "KEY_F17", "KEY_F18", "KEY_F19", "KEY_F20", "KEY_F21", "KEY_F22", "KEY_F23", "KEY_F24", "KEY_NUM_0", "KEY_NUM_1",
+    "KEY_NUM_2", "KEY_NUM_3", "KEY_NUM_4", "KEY_NUM_5", "KEY_NUM_6", "KEY_NUM_7", "KEY_NUM_8", "KEY_NUM_9",
+    "KEY_NUM_SLASH", "KEY_NUM_ASTERISK", "KEY_NUM_MINUS", "KEY_NUM_PLUS", "KEY_NUM_ENTER", "KEY_NUM_PERIOD",
+    "KEY_NON_US_BACKSLASH", "MEDIA_PLAY_PAUSE", "MEDIA_MUTE", "MEDIA_VOLUME_UP", "MEDIA_VOLUME_DOWN",
+    "MEDIA_NEXT_TRACK", "MEDIA_PREVIOUS_TRACK", "MEDIA_STOP", "MAC_GLOBE", "MO_0", "MO_1", "MO_2", "MO_3", "MO_4",
+    "MO_5", "MO_6", "MO_7", "TG_0", "TG_1", "TG_2", "TG_3", "TG_4", "TG_5", "TG_6", "TG_7", "LAYER_UP", "LAYER_DOWN",
+    "UMLAUT_AE", "UMLAUT_OE", "UMLAUT_UE", "UMLAUT_AE_UPPER", "UMLAUT_OE_UPPER", "UMLAUT_UE_UPPER", "UMLAUT_SZ",
+    "OSM_LCTRL", "OSM_LSHIFT", "OSM_LALT", "OSM_LGUI", "OSM_RCTRL", "OSM_RSHIFT", "OSM_RALT", "OSM_RGUI",
+    "CAPS_WORD", "MOUSE_LEFT", "MOUSE_RIGHT", "MOUSE_MIDDLE", "MOUSE_WHEEL_UP", "MOUSE_WHEEL_DOWN", "ACT_MOUSE_LEFT",
+    "ACT_MOUSE_RIGHT", "ACT_MOUSE_MIDDLE", "ACT_MOUSE_WHEEL_UP", "ACT_MOUSE_WHEEL_DOWN"
+  ],
+  3: [
+    "REPEAT"
+  ],
+  6: [
+    "MOUSE_UP", "MOUSE_DOWN", "MOUSE_LEFT_MOVE", "MOUSE_RIGHT_MOVE", "ACT_MOUSE_UP", "ACT_MOUSE_DOWN",
+    "ACT_MOUSE_LEFT_MOVE", "ACT_MOUSE_RIGHT_MOVE"
+  ],
+  16: [
+    "LAYER_LOCK"
+  ],
+  21: [
+    "OSL_0", "OSL_1", "OSL_2", "OSL_3", "OSL_4", "OSL_5", "OSL_6", "OSL_7"
+  ],
+  23: [
+    "ALT_REPEAT"
+  ],
+  25: [
+    "DM_REC", "DM_PLAY"
+  ],
+  26: [
+    "LEADER"
+  ],
+  28: [
+    "MEDIA_BRIGHTNESS_UP", "MEDIA_BRIGHTNESS_DOWN", "MEDIA_MISSION_CONTROL", "MEDIA_LAUNCHPAD", "MOUSE_WHEEL_LEFT",
+    "MOUSE_WHEEL_RIGHT", "ACT_MOUSE_WHEEL_LEFT", "ACT_MOUSE_WHEEL_RIGHT"
+  ],
+  29: [
+    "KEY_LOCK"
+  ],
+  30: [
+    "HOST_1", "HOST_2", "HOST_3"
+  ],
+  32: [
+    "SWAP_HANDS"
+  ],
+  33: [
+    "SENTENCE_CASE"
+  ],
+  35: [
+    "MOUSE_SLOW", "MOUSE_FAST", "ACT_MOUSE_SLOW", "ACT_MOUSE_FAST"
+  ],
+  43: [
+    "NUM_WORD"
+  ],
+  44: [
+    "TT_UP", "TT_DOWN"
+  ],
+  47: [
+    "KEEP_AWAKE"
+  ],
+  48: [
+    "DEEP_SLEEP"
+  ],
+  49: [
+    "CLEAR_STATE"
+  ],
+  50: [
+    "TT_0", "TT_1", "TT_2", "TT_3", "TT_4", "TT_5", "TT_6", "TT_7"
+  ],
+  60: [
+    "DM_SAVE"
+  ]
+
+};
+const ACTION_MIN_FW = {};
+for (const [version, names] of Object.entries(ACTION_MIN_FW_GROUPS)) {
+  for (const name of names) ACTION_MIN_FW[name] = Number(version);
+}
+
+// Mindest-Firmware einer Aktion (auch als Firmware-Name ACT_...); 0 = unbekannter Code (z. B. Tastenpaar, Makro, Zeichen)
+function actionMinFw(code) {
+  const name = String(code || "").replace(/^ACT_/, "");
+  return Object.prototype.hasOwnProperty.call(ACTION_MIN_FW, name) ? ACTION_MIN_FW[name] : 0;
+}
+
+// true, wenn die Firmware der Hälfte (fw: Versionsnummer > 0) die Aktion noch nicht kennt. Ohne bekannte Version
+// (null, 0 = Firmware ohne Versionsfeld, ungültig) gibt es keine Aussage: false.
+function actionNeedsFlash(code, fw) {
+  return Number.isInteger(fw) && fw > 0 && actionMinFw(code) > fw;
+}
+
 // Beschriftung der Umlaut-Aktionen (Keycap, GET_CONFIG-Rückweg)
 const UMLAUT_LABELS = {
   UMLAUT_AE: "ä", UMLAUT_OE: "ö", UMLAUT_UE: "ü", UMLAUT_AE_UPPER: "Ä", UMLAUT_OE_UPPER: "Ö", UMLAUT_UE_UPPER: "Ü", UMLAUT_SZ: "ß"

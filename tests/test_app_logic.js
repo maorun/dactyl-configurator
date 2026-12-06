@@ -25,6 +25,7 @@ const code = [
       "js/config-model.js", "js/flash-log.js"].map(read),
   section("js/editor.js", "// Alte Configs speichern Modifier-Halte-Aktionen", "function appendOptionGroup"),
   section("js/editor.js", "// Sichtbarkeit der Optionen bei einer Suche", "// Auswahl-IDs, deren Suche"),
+  section("js/editor.js", "// Firmware-Version der bearbeiteten Hälfte", "function populateKeycodeSelects"),
   section("js/keyboard-hooks.js", "const ACTION_CODE_TO_EVENT_CODES", "// Gehaltene MO_x-Ebene einer Hälfte"),
   section("js/keyboard-hooks.js", "// Löst einen Browser-Tastencode für eine Hälfte auf", "// Alle Treffer eines Tastendrucks"),
   section("js/heatmap.js", "// Live-WPM-Pille", "// WPM und Anschläge der bearbeiteten Hälfte")
@@ -41,7 +42,7 @@ this.api = { keyToNumericActions, sanitizeCommandText, clampSetting, normalizeTr
              parseMatrixRawLine, createMatrixRawState, applyMatrixRaw, resetMatrixRawState,
              recordMatrixBounce, MATRIX_BOUNCE_MS, lintLayouts, findActionUsages, findActionUsagesForSides, charPairIndexFromCode, clearAbsentKeyActions,
              COMBO_ALL_LAYERS, comboKeys, comboWindowMs, comboThirdKey, comboLayerMask, comboMaskLayers, comboAppliesOnLayer, isValidComboLayerMask, describeComboTuple, localComboTuples, comboIsBilateral, comboKeySide, comboKeysOnSide, orderedCombos, combosForLayer, comboSummaryText, comboSideFlag,
-             SIDE_PROFILES,
+             SIDE_PROFILES, ACTION_TO_NUMERIC, ACTION_MIN_FW, actionMinFw, actionNeedsFlash, optionPlainText, firmwareOptionText, refreshFirmwareMarks,
              applyLayerOperation, swapLayersWithRefs, transparentLayer, isUndoBlocked, swapLayerKeys, mirrorLayerAcrossSides, swappedSelectionPosition, parseKeyDragPayload,
              ACT_KEY_PAIR_BASE, MAX_KEY_PAIRS, pairIndexFromCode, isKeyPairMember, isStandardKeyOrModifier, keyPairLabel,
              applyMatrixData, MATRIX_DATA_FIELDS, chordalExNormalize, chordalExHas, chordalExSet, chordalExList, captureChordalExLine, normalizeKeyCell, keyTapTerm, keyTtapCode, keyHoldFlavor, HOLD_FLAVOR_MAX, keyQuickTap,
@@ -6254,6 +6255,138 @@ test("Layout-Prüfung: leeres Layout ohne Befund, ohne Konfiguration kein Abstur
   assert.deepStrictEqual([...api.lintLayouts({ R: lintCfg(), X: lintCfg(), L: null }, api.SIDE_PROFILES)], []);
 });
 
+test("Firmware-Check: jede Aktion hat minFw, nie über der Firmware-Version dieses Stands", () => {
+  const fwVersion = Number(/DACTYL_FW_VERSION (\d+)/.exec(fs.readFileSync("firmware/dactyl_right/DactylVersion.h", "utf8"))[1]);
+  const actions = Object.keys(api.ACTION_TO_NUMERIC).filter(name => name !== "NONE" && name !== "");
+  assert.ok(actions.length > 100);
+  for (const name of actions) {
+    const v = api.ACTION_MIN_FW[name];
+    assert.ok(Number.isInteger(v) && v >= 1 && v <= fwVersion, `${name}: minFw ${v}`);
+    // Firmware-Schreibweise ACT_<name> gilt wie der Name
+    assert.strictEqual(api.actionMinFw(`ACT_${name}`), v, name);
+  }
+  // Kein Eintrag ohne Aktion
+  for (const name of Object.keys(api.ACTION_MIN_FW)) assert.ok(name in api.ACTION_TO_NUMERIC, `${name} ohne Aktion`);
+  // Stichproben aus der Git-Historie (Version des Pull Requests, der die Aktion einführte)
+  assert.strictEqual(api.actionMinFw("KEY_A"), 0);
+  assert.strictEqual(api.actionMinFw("KEY_F1"), 1);
+  assert.strictEqual(api.actionMinFw("MOUSE_SLOW"), 35);
+  assert.strictEqual(api.actionMinFw("DM_SAVE"), 60);
+  assert.strictEqual(api.actionMinFw("TT_3"), 50);
+  // Eine Stichprobe je Versionsgruppe (Git-Historie)
+  const sample = { MEDIA_BRIGHTNESS_UP: 28, MOUSE_WHEEL_LEFT: 28, MOUSE_UP: 6, LAYER_LOCK: 16, OSL_0: 21, REPEAT: 3, ALT_REPEAT: 23,
+    DM_REC: 25, LEADER: 26, KEY_LOCK: 29, HOST_1: 30, SWAP_HANDS: 32, SENTENCE_CASE: 33, NUM_WORD: 43, TT_DOWN: 44,
+    KEEP_AWAKE: 47, DEEP_SLEEP: 48, CLEAR_STATE: 49, MOUSE_FAST: 35 };
+  for (const [name, v] of Object.entries(sample)) assert.strictEqual(api.actionMinFw(name), v, name);
+});
+
+test("Firmware-Check: actionNeedsFlash meldet nur bei bekannter, älterer Version", () => {
+  assert.strictEqual(api.actionNeedsFlash("DM_SAVE", 59), true);
+  assert.strictEqual(api.actionNeedsFlash("DM_SAVE", 60), false);
+  assert.strictEqual(api.actionNeedsFlash("ACT_DM_SAVE", 10), true);
+  for (const unknown of [null, undefined, 0, -1, 1.5, "60", NaN]) assert.strictEqual(api.actionNeedsFlash("DM_SAVE", unknown), false);
+  // Unbekannter Code (Zeichen, Tastenpaar, Makro): keine Aussage
+  for (const code of ["KEY_A", "PAIR_3", "MACRO_2", "NONE", "", undefined]) assert.strictEqual(api.actionNeedsFlash(code, 1), false);
+});
+
+test("Layout-Prüfung: action-needs-flash nennt die Tasten mit einer zu neuen Aktion und rät zum Flashen", () => {
+  const right = lintCfg();
+  lintSet(right, 0, 1, 1, "DM_SAVE");
+  lintSet(right, 2, 1, 1, "KEY_A", "MOUSE_SLOW");     // Halten-Aktion zählt, Taste nur einmal
+  lintSet(right, 0, 2, 2, "KEY_A", "NONE", "TT_UP");  // Doppel-Tipp zählt
+  lintSet(right, 0, 3, 3, "KEY_B");                    // alt genug
+  const left = lintCfg();
+  lintSet(left, 0, 1, 1, "DM_SAVE");
+  const findings = api.lintLayouts({ R: right, L: left }, api.SIDE_PROFILES, c => c, { R: 30, L: 60 });
+  const hits = lintCodes(findings, "action-needs-flash");
+  assert.strictEqual(hits.length, 1);             // links ist die Firmware neu genug
+  assert.strictEqual(hits[0].level, "warn");
+  assert.strictEqual(hits[0].side, "R");
+  assert.deepStrictEqual([...hits[0].keys], ["R1C1", "R2C2"]);
+  assert.strictEqual(hits[0].fw, 30);
+  assert.strictEqual(hits[0].needFw, 60);
+  assert.ok(hits[0].message.includes("R1C1 (DM_SAVE, MOUSE_SLOW)") && hits[0].message.includes("R2C2 (TT_UP)"), hits[0].message);
+  assert.ok(hits[0].message.includes("Hälfte flashen"));
+  assert.ok(!hits[0].message.includes("R3C3"));
+});
+
+test("Firmware-Check: Layout-Prüfung und Keycode-Select lesen die Firmware-Version der Hälfte", () => {
+  const lintUi = read("js/layout-lint-ui.js");
+  assert.ok(/lintLayouts\(configs, SIDE_PROFILES, keycodeLabel, fw\)/.test(lintUi) && /firmwareVersions\.status\(\)\.versions/.test(lintUi));
+  const editor = read("js/editor.js");
+  assert.ok(/firmwareVersions\.status\(\)\.versions\[editSide\]/.test(editor));
+  assert.ok(/actionNeedsFlash\(code, fw\)/.test(editor));
+  // Neuer Firmware-Stand und Wechsel der Hälfte bewerten die Aktionen neu
+  const serial = read("js/serial.js");
+  assert.ok(/refreshFirmwareMarks\(\)/.test(serial) && /renderLayoutLint\(\)/.test(serial));
+  assert.ok(/updateSideLabels\(\);\s*refreshFirmwareMarks\(\);/.test(editor));
+});
+
+test("Layout-Prüfung: action-needs-flash prüft auch Combo-Aktionen", () => {
+  const right = lintCfg();
+  lintCombo(right, [1, 1], [1, 2], "KEY_PRESS", "DM_SAVE");
+  lintCombo(right, [2, 1], [2, 2], "KEY_PRESS", "KEY_A");
+  const hits = lintCodes(api.lintLayouts({ R: right, L: lintCfg() }, api.SIDE_PROFILES, c => c, { R: 10 }), "action-needs-flash");
+  assert.strictEqual(hits.length, 1);
+  assert.deepStrictEqual([...hits[0].keys], ["Combo 1"]);
+  assert.deepStrictEqual([...hits[0].combos], [0]);
+  assert.strictEqual(hits[0].combo, 0);          // Knopf "Zum Eintrag"
+  // Mit einer betroffenen Taste gibt es kein einzelnes Ziel für den Knopf
+  lintSet(right, 0, 3, 3, "DM_SAVE");
+  const mixed = lintCodes(api.lintLayouts({ R: right, L: lintCfg() }, api.SIDE_PROFILES, c => c, { R: 10 }), "action-needs-flash");
+  assert.strictEqual(mixed[0].combo, undefined);
+  assert.deepStrictEqual([...mixed[0].combos], [0]);
+  assert.ok(hits[0].message.includes("Combo 1 (DM_SAVE)") && !hits[0].message.includes("Combo 2"), hits[0].message);
+});
+
+test("Firmware-Check: refreshFirmwareMarks markiert und setzt zurück, die Suche nutzt den Text ohne Hinweis", () => {
+  const mkOpt = (value, text) => ({ value, textContent: text, title: "", dataset: {} });
+  const opts = [mkOpt("DM_SAVE", "Makro speichern (DM_SAVE)"), mkOpt("KEY_F1", "F1 (KEY_F1)")];
+  const saved = { document: ctx.document, editSide: ctx.editSide, firmwareVersions: ctx.firmwareVersions };
+  ctx.document = { getElementById: id => (id === "holdActionSelect" ? { querySelectorAll: () => opts } : null) };
+  ctx.editSide = "R";
+  const versions = { R: 40 };
+  ctx.firmwareVersions = { status: () => ({ versions }) };
+  try {
+  api.refreshFirmwareMarks();
+  assert.strictEqual(opts[0].textContent, "Makro speichern (DM_SAVE) ⚠ ab Firmware 60");
+  assert.ok(opts[0].title.includes("Hälfte flashen"));
+  assert.strictEqual(opts[1].textContent, "F1 (KEY_F1)");
+  assert.strictEqual(opts[1].title, "");
+  // Die Suche und der Combo-Name lesen den Text ohne Hinweis
+  assert.strictEqual(api.optionPlainText(opts[0]), "Makro speichern (DM_SAVE)");
+  assert.strictEqual(api.optionPlainText({ textContent: "A", dataset: {} }), "A");
+  // Neue Firmware: der Hinweis verschwindet; unbekannte Version: ebenfalls
+  versions.R = 60;
+  api.refreshFirmwareMarks();
+  assert.strictEqual(opts[0].textContent, "Makro speichern (DM_SAVE)");
+  versions.R = 40;
+  api.refreshFirmwareMarks();
+  versions.R = null;
+  api.refreshFirmwareMarks();
+  assert.strictEqual(opts[0].textContent, "Makro speichern (DM_SAVE)");
+  assert.strictEqual(opts[0].title, "");
+  } finally {
+    // Der Kontext gehört allen Tests: Attrappen wieder entfernen
+    for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete ctx[k]; else ctx[k] = v; }
+  }
+});
+
+test("Layout-Prüfung: action-needs-flash schweigt ohne bekannte Firmware-Version", () => {
+  const right = lintCfg();
+  lintSet(right, 0, 1, 1, "DM_SAVE");
+  const none = f => lintCodes(api.lintLayouts({ R: right, L: lintCfg() }, api.SIDE_PROFILES, c => c, f), "action-needs-flash");
+  assert.deepStrictEqual(none(undefined), []);
+  assert.deepStrictEqual(none({}), []);
+  assert.deepStrictEqual(none({ R: null, L: null }), []);
+  assert.deepStrictEqual(none({ R: 0 }), []);          // Firmware vor dem Feld "fw"
+  assert.deepStrictEqual(none({ L: 1 }), []);          // die andere Hälfte hat die Taste nicht
+  assert.strictEqual(none({ R: 59 }).length, 1);
+  assert.deepStrictEqual(none({ R: 60 }), []);
+  // Ohne vierten Parameter bleibt lintBoth ohne Befund
+  assert.deepStrictEqual(lintCodes(lintBoth(right), "action-needs-flash"), []);
+});
+
 test("Layout-Prüfung: Aktion auf einer fehlenden Taste (R5C5 rechts, R2C6 außerhalb der Matrix)", () => {
   const cfg = lintCfg();
   for (let l = 0; l < 8; l++) lintSet(cfg, l, 5, 5, "KEY_BACKSPACE");
@@ -8266,6 +8399,7 @@ test("On-Screen-Keyboard: Suchhinweis wird nach select-picker-row eingefügt", (
     document: fakeDoc,
     selectFilterHint: api.selectFilterHint,
     filterOptionNodes: api.filterOptionNodes,
+    optionPlainText: api.optionPlainText,
     OPTIONAL_ACTION_PREFIX: api.OPTIONAL_ACTION_PREFIX,
     FILTER_BLOCKS_BUTTON: { primaryActionSelect: "btnApplyKey" },
     updateFilterBlockedButton: () => {}

@@ -271,6 +271,7 @@ function updateDiagUI() {
     const li = document.createElement("li");
     li.textContent = `${SIDE_PROFILES[id].label}: ${hashText(id)}Reset-Grund ${view.reset}, Laufzeit ${view.uptime}, ` +
       `Heap frei ${view.heapFree} (Minimum ${view.heapMin}), längster loop() ${view.loopMax}` +
+      (view.nvs ? `, NVS ${view.nvs}` : "") +
       (view.sendQueue ? `, Sendewarteschlange ${view.sendQueue}` : "") +
       ` (Stand ${new Date(diagByRole[id].at).toLocaleTimeString()})`;
     if (view.abnormal) {
@@ -311,6 +312,42 @@ function forgetGitHash(side) {
   delete gitHashByRole[side];
   gitHashFresh[side] = false;
   updateDiagUI();
+}
+// Wartende Abfragen vor dem Sync (checkNvsHeadroom): Hälfte -> Auflösungsfunktionen
+const diagWaiters = [];
+// answered: true = DIAG-Zeile, false = ERR auf GET_DIAG (ältere Firmware, BLE im Tastaturmodus): die Abfrage endet sofort
+function noteDiagArrived(side, answered = true) {
+  for (let i = diagWaiters.length - 1; i >= 0; i--) {
+    if (diagWaiters[i].side === side) diagWaiters.splice(i, 1)[0].resolve(answered);
+  }
+}
+// Jede DIAG-Zeile der Hälfte zählt als Antwort, auch die einer Abfrage kurz zuvor (Knopf "Diagnose abfragen"); der Stand ist dann ebenfalls frisch.
+// Fragt GET_DIAG der Hälfte ab und wartet auf die DIAG-Zeile. Rückgabe: true = Antwort, false = keine Antwort (Zeitgrenze, Fehler)
+function requestDiagAndWait(side, timeoutMs = 1500) {
+  return new Promise(resolve => {
+    // requestDiag fragt die Hälfte der aktiven Verbindung: bei einer anderen Hälfte gäbe es nur die Zeitgrenze
+    if (connectedSide() !== side) { resolve(false); return; }
+    const waiter = { side, resolve };
+    const timer = setTimeout(() => {
+      const i = diagWaiters.indexOf(waiter);
+      if (i !== -1) diagWaiters.splice(i, 1);
+      resolve(false);
+    }, timeoutMs);
+    waiter.resolve = v => { clearTimeout(timer); resolve(v); };
+    diagWaiters.push(waiter);
+    const fail = () => { const i = diagWaiters.indexOf(waiter); if (i !== -1) { diagWaiters.splice(i, 1); waiter.resolve(false); } };
+    // Eine Prüfung ist nur ein Hinweis: ein Fehler beim Senden (auch ein synchroner) beendet sie, nie den Sync
+    try { requestDiag().then(sent => { if (sent === false) fail(); }, fail); } catch (_) { fail(); }
+  });
+}
+// Vor dem Sync: meldet die Hälfte weniger als NVS_FREE_WARN_ENTRIES freie Einträge, erscheint eine Warnung (der Sync läuft weiter)
+async function checkNvsHeadroom(side) {
+  let answered = false;
+  try { answered = await requestDiagAndWait(side); } catch (_) { answered = false; }
+  if (!answered) return null;
+  const text = Dactyl.nvsFillWarning(diagByRole[side], SIDE_PROFILES[side].label);
+  if (text) showToast(`⚠️ ${text}`, 10000);
+  return text;   // der Aufrufer zeigt sie nach dem Sync erneut: die Erfolgsmeldung ersetzt den Toast
 }
 function requestDiag() {
   const side = Dactyl.connectedSide(connectionState());
@@ -482,6 +519,8 @@ function handleSerialLine(line, side = null, transport = "ble") {
   }
   if (line.startsWith("ERR ")) {
     console.warn("[ESP32 ERR]", line);
+    // Die Firmware kennt GET_DIAG nicht oder lehnt es ab: der Sync wartet nicht auf eine DIAG-Zeile
+    if (line.includes("GET_DIAG")) noteDiagArrived(lineSide, false);
     if (!isAutoSyncing) showToast(`⚠️ Tastatur meldet Fehler: ${line}`, 6000);
     return;
   }
@@ -743,6 +782,7 @@ function handleSerialLine(line, side = null, transport = "ble") {
     if (diag) {
       diagByRole[lineSide] = { ...diag, at: Date.now() };
       updateDiagUI();
+      noteDiagArrived(lineSide);
     } else {
       console.warn("Failed to parse DIAG:", line);
     }

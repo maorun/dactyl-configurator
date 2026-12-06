@@ -53,11 +53,15 @@ async function writeConfigToESP32(options = {}) {
   const syncedChangeIds = new Set(pendingFor(side).map(c => c.id));
   let syncSucceeded = false;
   let completedSteps = 0;
+  // Warnung vor dem Sync (zu wenig freie NVS-Einträge): die Erfolgsmeldung am Ende ersetzt sonst den einzigen Toast
+  let nvsWarning = null;
 
   try {
     // Vor dem ersten Befehl, nach dem Setzen von isAutoSyncing (kein zweiter Sync während des Wartens):
     // server.py speichert den Stand als automatisches Backup (höchstens alle 10 Minuten)
     await backupConfigOnServer(side, cfg);
+    // NVS-Füllstand prüfen: eine volle Partition lässt den Sync mit "ERR NVS" scheitern (ältere Firmware antwortet nicht: keine Warnung)
+    nvsWarning = await checkNvsHeadroom(side);
 
     // Fehler bei SET_K (ungültige Argumente, belegter Mutex) meldet die Firmware asynchron als ERR
     let batchError = null;
@@ -290,7 +294,7 @@ async function writeConfigToESP32(options = {}) {
   } catch (err) {
     console.error("Write config error:", err);
     rejectAllPendingAcks("Sync abgebrochen", side);
-    showToast("Fehler beim Übertragen der Konfiguration: " + err.message + " (Änderungen bleiben vorgemerkt)", 7000);
+    showToast("Fehler beim Übertragen der Konfiguration: " + err.message + " (Änderungen bleiben vorgemerkt)" + (nvsWarning ? ` ⚠️ ${nvsWarning}` : ""), nvsWarning ? 10000 : 7000);
   } finally {
     // One-Shot: Tastatur IMMER zurück in den Mac-Modus schicken, auch nach einem Fehler.
     // isAutoSyncing bleibt bis nach dem Trennen gesetzt, damit kein Live-Sync in EXIT_CONFIG startet.
@@ -302,12 +306,12 @@ async function writeConfigToESP32(options = {}) {
         isAutoSyncing = false;
       }
       if (syncSucceeded && exited) {
-        showToast(`✅ ${profile.label} automatisch synchronisiert & getrennt! Sie tippt wieder normal.`);
+        showToast(`✅ ${profile.label} automatisch synchronisiert & getrennt! Sie tippt wieder normal.` + (nvsWarning ? ` ⚠️ ${nvsWarning}` : ""), nvsWarning ? 10000 : undefined);
       }
     } else {
       isAutoSyncing = false;
       updateConfigModeUI(bleConfigChar ? true : previousConfigMode, false);
-      if (syncSucceeded) showToast(`✅ Vollständige Konfiguration der ${profile.label} im ESP32 NVS gespeichert!`);
+      if (syncSucceeded) showToast(`✅ Vollständige Konfiguration der ${profile.label} im ESP32 NVS gespeichert!` + (nvsWarning ? ` ⚠️ ${nvsWarning}` : ""), nvsWarning ? 10000 : undefined);
     }
     if (progressLabel) progressLabel.textContent = syncSucceeded ? "Übertragung abgeschlossen" : "Übertragung abgebrochen";
     syncProgressHideTimer = setTimeout(() => {

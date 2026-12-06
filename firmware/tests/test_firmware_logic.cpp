@@ -126,6 +126,12 @@ static uint32_t testSqMax = 0, testSqDrop = 0;
 #define DIAG_SEND_QUEUE_MAX() testSqMax
 #define DIAG_SEND_QUEUE_DROPPED() testSqDrop
 
+// Wie die Sketche: GET_DIAG meldet den NVS-Füllstand (false = kein Messwert)
+static bool testNvsOk = true;
+static uint32_t testNvsUsed = 120, testNvsFree = 480;
+static bool testDiagNvsStats(uint32_t *u, uint32_t *f) { if (!testNvsOk) return false; *u = testNvsUsed; *f = testNvsFree; return true; }
+#define DIAG_NVS_STATS(u, f) testDiagNvsStats(u, f)
+
 // Wie dactyl_right.ino: TEST_MATRIX wird an die linke Hälfte weitergegeben (SPLIT_OP_MATRIX_TEST)
 static std::vector<int> testMatrixForwardCalls;
 #define MATRIX_TEST_FORWARD(on) testMatrixForwardCalls.push_back((on) ? 1 : 0)
@@ -7435,7 +7441,32 @@ TEST(test_get_diag_json_and_reset_reason_mapping) {
   mockChar.notifications.clear();
   handleConfigCommand("GET_DIAG", false);
   // Das Makro DIAG_SEND_QUEUE_* (nur die linke Hälfte) hängt die Warteschlangenwerte an
-  assert(mockChar.value == "DIAG:{\"reset\":\"brownout\",\"uptime_s\":5,\"heap_free\":111,\"heap_min\":99,\"loop_max_us\":700,\"sq_max\":64,\"sq_drop\":1}");
+  assert(mockChar.value == "DIAG:{\"reset\":\"brownout\",\"uptime_s\":5,\"heap_free\":111,\"heap_min\":99,\"loop_max_us\":700,\"sq_max\":64,\"sq_drop\":1,\"nvs_used\":120,\"nvs_free\":480}");
+  // Ohne Messwert (nvs_get_stats schlägt fehl) fehlen beide NVS-Felder
+  testNvsOk = false;
+  handleConfigCommand("GET_DIAG", false);
+  assert(mockChar.value.find("nvs_") == std::string::npos && mockChar.value.back() == '}');
+  testNvsOk = true;
+}
+
+TEST(test_diag_line_nvs_fill_level) {
+  // Reihenfolge der Felder: Warteschlange der linken Hälfte, danach NVS
+  assert(buildDiagLine(ESP_RST_TASK_WDT, 12, 3, 4, 5, false, 0, 0, true, 100, 500).c_str() == std::string(
+    "DIAG:{\"reset\":\"task_wdt\",\"uptime_s\":12,\"heap_free\":3,\"heap_min\":4,\"loop_max_us\":5,\"nvs_used\":100,\"nvs_free\":500}"));
+  assert(buildDiagLine(ESP_RST_TASK_WDT, 12, 3, 4, 5, true, 64, 1, true, 100, 500).c_str() == std::string(
+    "DIAG:{\"reset\":\"task_wdt\",\"uptime_s\":12,\"heap_free\":3,\"heap_min\":4,\"loop_max_us\":5,\"sq_max\":64,\"sq_drop\":1,\"nvs_used\":100,\"nvs_free\":500}"));
+  // Längste Zeile mit allen Feldern: abgeschlossen, mit beiden NVS-Feldern und weit unter 512 Byte
+  std::string all = buildDiagLine(ESP_RST_CPU_LOCKUP, 4294967295u, 4294967295u, 4294967295u, 4294967295u, true, 4294967295u, 4294967295u,
+                                  true, 4294967295u, 4294967295u).c_str();
+  assert(all.size() < 319 && all.size() < 512 && all.back() == '}' && all.find("\"nvs_free\":4294967295}") != std::string::npos);
+  assert(all.find("\"sq_drop\":4294967295,\"nvs_used\":4294967295") != std::string::npos);
+  // Die Zeile über BLE bleibt unter dem Limit von 512 Byte
+  testSqMax = 4294967295u; testSqDrop = 4294967295u; testNvsUsed = 4294967295u; testNvsFree = 4294967295u;
+  mockChar.notifications.clear();
+  handleConfigCommand("GET_DIAG", false);
+  assert(mockChar.value.size() < 512 && mockChar.value.find("\"nvs_used\":4294967295,\"nvs_free\":4294967295}") != std::string::npos);
+  testSqMax = 0; testSqDrop = 0; testNvsUsed = 120; testNvsFree = 480;
+  assert(DACTYL_FW_VERSION >= 67);
 }
 
 TEST(test_get_diag_ble_rejected_in_keyboard_mode) {

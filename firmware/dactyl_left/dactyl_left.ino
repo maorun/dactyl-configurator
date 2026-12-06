@@ -397,6 +397,15 @@ static void queueComboKey(uint8_t r, uint8_t c, bool pressed, uint8_t layer, uin
 // Diagnose (GET_DIAG): Füllstand und Verluste der Sendewarteschlange
 #define DIAG_SEND_QUEUE_MAX() sendQueue.highWater
 #define DIAG_SEND_QUEUE_DROPPED() sendQueue.dropped
+// Diagnose (GET_DIAG): NVS-Füllstand in Einträgen à 32 Byte; false, wenn der Messwert fehlt
+static bool diagNvsStats(uint32_t *used, uint32_t *freeEntries) {
+  nvs_stats_t st = {};
+  if (nvs_get_stats(NULL, &st) != ESP_OK) return false;
+  *used = (uint32_t)st.used_entries;
+  *freeEntries = (uint32_t)st.free_entries;
+  return true;
+}
+#define DIAG_NVS_STATS(used, freeEntries) diagNvsStats(used, freeEntries)
 #include "../dactyl_right/DactylLogic.h"
 
 // COMBO_KEY gehört in die Reihenfolge der Warteschlange (kein Diagnose-Limit): ein verlorenes Loslassen hielte die Taste am Master

@@ -575,6 +575,15 @@ void masterRepeatReleaseHeldPairs();
 // Hälften-Combos (SPLIT_OP_COMBO_KEY / SPLIT_OP_COMBO_CONSUMED): der Master meldet der linken Hälfte den Treffer mit ihrer Taste
 void sendSplitComboConsumed(uint8_t r, uint8_t c);
 #define COMBO_REMOTE_CONSUMED_SEND(r, c) sendSplitComboConsumed(r, c)
+// Diagnose (GET_DIAG): NVS-Füllstand in Einträgen à 32 Byte; false, wenn der Messwert fehlt
+static bool diagNvsStats(uint32_t *used, uint32_t *freeEntries) {
+  nvs_stats_t st = {};
+  if (nvs_get_stats(NULL, &st) != ESP_OK) return false;
+  *used = (uint32_t)st.used_entries;
+  *freeEntries = (uint32_t)st.free_entries;
+  return true;
+}
+#define DIAG_NVS_STATS(used, freeEntries) diagNvsStats(used, freeEntries)
 #include "DactylLogic.h"
 #include "DactylConfigBle.h"
 

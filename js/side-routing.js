@@ -398,7 +398,7 @@
     return { state: "down", weak: false, text: `${label}: getrennt seit ${formatTime(status.since)}`, title: counters };
   }
 
-  // Diagnose (GET_DIAG): DIAG:{"reset":"<Grund>","uptime_s":n,"heap_free":n,"heap_min":n,"loop_max_us":n[,"sq_max":n,"sq_drop":n]}
+  // Diagnose (GET_DIAG): DIAG:{"reset":"<Grund>","uptime_s":n,"heap_free":n,"heap_min":n,"loop_max_us":n[,"sq_max":n,"sq_drop":n][,"nvs_used":n,"nvs_free":n]}
   // Reset-Gründe, die keine Störung zeigen (Firmware: resetReasonName in DactylLogic.h)
   const GIT_HASH_RE = /^([0-9a-f]{7,12}(-dirty)?|unknown)$/;
   const NORMAL_RESET_REASONS = ["power_on", "deep_sleep", "software"];
@@ -416,7 +416,18 @@
     };
     // Sendewarteschlange (nur die linke Hälfte); ältere Firmware oder der Master senden sie nicht
     if (isCount(raw.sq_max) && isCount(raw.sq_drop)) { out.sqMax = raw.sq_max; out.sqDrop = raw.sq_drop; }
+    // NVS-Füllstand in Einträgen à 32 Byte (beide Hälften); ältere Firmware sendet ihn nicht
+    if (isCount(raw.nvs_used) && isCount(raw.nvs_free)) { out.nvsUsed = raw.nvs_used; out.nvsFree = raw.nvs_free; }
     return out;
+  }
+
+  // Warnschwelle vor dem Sync: weniger freie NVS-Einträge als dieser Wert (ein Eintrag = 32 Byte)
+  const NVS_FREE_WARN_ENTRIES = 40;
+  // Warntext oder null (Füllstand unbekannt oder genug frei)
+  function nvsFillWarning(diag, label, threshold = NVS_FREE_WARN_ENTRIES) {
+    if (!diag || typeof diag.nvsFree !== "number" || diag.nvsFree >= threshold) return null;
+    return `Der NVS-Speicher der ${label} ist vor der Übertragung fast voll (${diag.nvsFree} Einträge frei). Die Übertragung kann mit "ERR NVS" scheitern. ` +
+      "Lösche nicht benötigte Makros, Combos oder Tastenpaare.";
   }
 
   // GIT_INFO:{"githash":"<Kurzhash>[-dirty]"} (GET_INFO, eigene Zeile): Git-Stand der Firmware oder "unknown"; sonst undefined
@@ -442,6 +453,7 @@
       heapFree: `${diag.heapFree} B`,
       heapMin: `${diag.heapMin} B`,
       loopMax: `${diag.loopMaxUs} µs`,
+      nvs: typeof diag.nvsUsed === "number" ? `${diag.nvsUsed} belegt, ${diag.nvsFree} frei (Einträge à 32 Byte)` : null,
       sendQueue: typeof diag.sqMax === "number" ? `höchster Füllstand ${diag.sqMax}, verworfen ${diag.sqDrop}` : null
     };
   }
@@ -453,7 +465,7 @@
   }
 
   root.Dactyl = Object.assign(root.Dactyl || {}, {
-    parseDiagLine, parseGitInfoLine, describeDiag, summarizeDiag, NORMAL_RESET_REASONS,
+    parseDiagLine, nvsFillWarning, NVS_FREE_WARN_ENTRIES, parseGitInfoLine, describeDiag, summarizeDiag, NORMAL_RESET_REASONS,
     parseSplitFwLine, createFirmwareVersions, parseHostLeds, parseHostLedsLine, parseBleRssiLine, describeBleRssi, parseDmRecLine, parseModeStateLine, describeModeState, describeHostLeds, parseSplitLinkLine, createSplitLinkStatus, describeSplitLink, splitLinkStaysValid,
     parseSplitKeyLine, createSplitKeyTracker, SPLIT_KEY_STALE_MS,
     connectedSide, routeCommand, usbDisconnectAckScope, createAckRegistry, retryUntil

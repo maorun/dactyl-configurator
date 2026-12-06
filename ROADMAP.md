@@ -23,15 +23,6 @@ Rules for this file:
 
 ## Priority 3
 
-### Mouse speed settings per half (`mouseMaxStep`, `mouseAccelMs`)
-
-- **Rank:** Feature model. Total 24/40 (typing 5, configuration 4, harmony 7, safety 8). Effort M. Estimate.
-- **Area:** feature, firmware, app.
-- **Code:** `firmware/dactyl_right/DactylLogic.h` (`MOUSE_MOVE_MAX_STEP` 16, `MOUSE_MOVE_ACCEL_MS` 80, `mouseMoveTick`), `js/config-model.js` (`SETTINGS_RANGES`), `server.py` (`SETTINGS_RANGES`), `js/config-sync.js` (`buildSettingCommands`).
-- **Problem:** The maximum pointer step and the acceleration time are fixed in the firmware. On a large display, the pointer is too slow. For exact work, it accelerates too fast. `MOUSE_SLOW` and `MOUSE_FAST` change the speed only while the user holds them.
-- **Goal:** Add the settings `mouseMaxStep` (4..64, default 16) and `mouseAccelMs` (20..300, default 80) per half. Add the commands `SET_MOUSE_MAX_STEP` and `SET_MOUSE_ACCEL`, the NVS keys `mouse_max` and `mouse_acc`, and the fields in the `AUTO_MOUSE:` line (`DEVICE_INFO` has no byte reserve). The full sync sends them as optional steps. Keep `MOUSE_SLOW` and `MOUSE_FAST` unchanged.
-- **Acceptance test:** `firmware/tests/test_firmware_logic.cpp` checks the step after 200 ms with two different settings, the NVS reload and `ERR ARGS` outside the range. `tests/test_server.py` and `tests/test_app_logic.js` check the ranges.
-
 ### Firmware feature check in the editor (`firmwareFeatureCheck`)
 
 - **Rank:** Feature model. Total 24/40 (typing 2, configuration 7, harmony 7, safety 8). Effort M. Estimate.

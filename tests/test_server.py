@@ -1165,6 +1165,29 @@ class TestServerAndCodegen(unittest.TestCase):
             self.assertIn("uint8_t autoMouseLayer", src, ino)
             self.assertIn("uint16_t mouseTimeoutMs", src, ino)
 
+    def test_mouse_speed_settings(self):
+        self.assertEqual(server.SETTINGS_RANGES["mouseMaxStep"], (4, 64, 16))
+        self.assertEqual(server.SETTINGS_RANGES["mouseAccelMs"], (20, 300, 80))
+        default = server.generate_settings_cpp({})
+        self.assertIn("uint8_t mouseMaxStep = 16;", default)
+        self.assertIn("uint16_t mouseAccelMs = 80;", default)
+        for step in (4, 32, 64):
+            self.assertIn(f"uint8_t mouseMaxStep = {step};", server.generate_settings_cpp({"mouseMaxStep": step}))
+        for ms in (20, 150, 300):
+            self.assertIn(f"uint16_t mouseAccelMs = {ms};", server.generate_settings_cpp({"mouseAccelMs": ms}))
+        for bad in (0, 3, 65, -1, "x", True):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                server.generate_settings_cpp({"mouseMaxStep": bad})
+        for bad in (0, 19, 301, -1, "x", True):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                server.generate_settings_cpp({"mouseAccelMs": bad})
+        base = os.path.dirname(os.path.abspath(server.__file__))
+        for ino in ("firmware/dactyl_right/dactyl_right.ino", "firmware/dactyl_left/dactyl_left.ino"):
+            with open(os.path.join(base, ino), encoding="utf-8") as f:
+                src = f.read()
+            self.assertIn("uint8_t mouseMaxStep", src, ino)
+            self.assertIn("uint16_t mouseAccelMs", src, ino)
+
     def test_layer_timeout_setting(self):
         self.assertEqual(server.SETTINGS_RANGES["layerLockTimeoutMinutes"], (0, 60, 0))
         self.assertIn("uint8_t layerLockTimeoutMinutes = 0;", server.generate_settings_cpp({}))

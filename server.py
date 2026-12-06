@@ -437,6 +437,8 @@ SETTINGS_RANGES = {
     "layerLockTimeoutMinutes": (0, 60, 0),  # 0 = aus, sonst 1..60 min
     "autoMouseLayer": (0, 255, 255),  # 0..7 = Ebene, 255 = aus
     "mouseTimeoutMs": (100, 2000, 500),
+    "mouseMaxStep": (4, 64, 16),
+    "mouseAccelMs": (20, 300, 80),
     "requirePriorIdleMs": (0, 500, 0),
     "chordalHold": (0, 1, 0),
     "retroTap": (0, 1, 0),
@@ -1194,6 +1196,8 @@ def generate_settings_cpp(settings, side="R"):
         f'uint8_t layerLockTimeoutMinutes = {values["layerLockTimeoutMinutes"]};',
         f'uint8_t autoMouseLayer = {values["autoMouseLayer"]};',
         f'uint16_t mouseTimeoutMs = {values["mouseTimeoutMs"]};',
+        f'uint8_t mouseMaxStep = {values["mouseMaxStep"]};',
+        f'uint16_t mouseAccelMs = {values["mouseAccelMs"]};',
         f'uint8_t holdTapMode = {values["holdTapMode"]};',
         f'uint8_t triLayerRules[{TRI_LAYER_MAX_RULES * 3}] = {{ {", ".join(tri_flat)} }};',
         f"uint8_t numTriLayers = {len(tri_rules)};",

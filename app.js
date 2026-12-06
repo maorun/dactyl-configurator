@@ -510,6 +510,8 @@ function applySettingsToInputs(settings) {
   setVal("layerLockTimeoutInput", settings.layerLockTimeoutMinutes ?? 0);
   setVal("autoMouseLayerSelect", settings.autoMouseLayer ?? 255);
   setVal("mouseTimeoutInput", settings.mouseTimeoutMs ?? 500);
+  setVal("mouseMaxStepInput", settings.mouseMaxStep ?? 16);
+  setVal("mouseAccelInput", settings.mouseAccelMs ?? 80);
   setVal("priorIdleInput", settings.requirePriorIdleMs ?? 0);
   setVal("chordalHoldSelect", settings.chordalHold ?? 0);
   setVal("retroTapSelect", settings.retroTap ?? 0);

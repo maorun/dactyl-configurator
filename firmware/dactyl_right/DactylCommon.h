@@ -259,6 +259,14 @@ struct KeyPair {
 #define MOUSE_TIMEOUT_MAX_MS 2000
 #define MOUSE_TIMEOUT_DEFAULT_MS 500
 
+// Zeigerbewegung (mouseMaxStep, mouseAccelMs): größter Schritt je 10 ms 4..64, Zeit je Beschleunigungsstufe 20..300 ms
+#define MOUSE_MAX_STEP_MIN 4
+#define MOUSE_MAX_STEP_MAX 64
+#define MOUSE_MAX_STEP_DEFAULT 16
+#define MOUSE_ACCEL_MIN_MS 20
+#define MOUSE_ACCEL_MAX_MS 300
+#define MOUSE_ACCEL_DEFAULT_MS 80
+
 // Zeitlimit für per TG_n eingerastete Ebenen (layerTimeoutMs): 0 = aus, sonst 1000..60000 ms
 #define LAYER_TIMEOUT_MIN_MS 1000
 #define LAYER_TIMEOUT_MAX_MS 60000

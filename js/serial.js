@@ -584,6 +584,16 @@ function handleSerialLine(line, side = null, transport = "ble") {
         setField("debounceModeSelect", mode);
         if (target) target.debounceMode = mode;
       }
+      if (Number.isInteger(am.mms)) {
+        const step = clampSetting("mouseMaxStep", am.mms);
+        setField("mouseMaxStepInput", step);
+        if (target) target.mouseMaxStep = step;
+      }
+      if (Number.isInteger(am.mac)) {
+        const ms = clampSetting("mouseAccelMs", am.mac);
+        setField("mouseAccelInput", ms);
+        if (target) target.mouseAccelMs = ms;
+      }
       if (Number.isInteger(am.amt)) {
         const ms = clampSetting("mouseTimeoutMs", am.amt);
         setField("mouseTimeoutInput", ms);

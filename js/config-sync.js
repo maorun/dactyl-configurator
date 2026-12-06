@@ -392,7 +392,9 @@ function buildSettingCommands(s, profile) {
     { cmd: "CLEAR_TTAPS", ack: "CLEAR_TTAPS", optional: true, quietUnknown: true },
     { cmd: "CLEAR_TAP_TERMS", ack: "CLEAR_TAP_TERMS", optional: true, quietUnknown: true },
     { cmd: "CLEAR_HOLD_FLAVORS", ack: "CLEAR_HOLD_FLAVORS", optional: "args", quietUnknown: true },
-    { cmd: "CLEAR_QUICK_TAPS", ack: "CLEAR_QUICK_TAPS", optional: "args", quietUnknown: true }
+    { cmd: "CLEAR_QUICK_TAPS", ack: "CLEAR_QUICK_TAPS", optional: "args", quietUnknown: true },
+    { cmd: `SET_MOUSE_MAX_STEP ${clampSetting("mouseMaxStep", s.mouseMaxStep ?? 16)}`, ack: "SET_MOUSE_MAX_STEP", optional: "args" },
+    { cmd: `SET_MOUSE_ACCEL ${clampSetting("mouseAccelMs", s.mouseAccelMs ?? 80)}`, ack: "SET_MOUSE_ACCEL", optional: "args" }
   ];
 }
 

@@ -2895,6 +2895,81 @@ class TestFlashScript(unittest.TestCase):
         self.assertEqual(out, [os.path.join(self.root, "firmware", "dactyl_left"),
                                os.path.join(self.tmp.name, "config_backups", "right")])
 
+    def test_both_flashes_left_then_right_with_one_nvs_backup_each(self):
+        calls = []
+
+        def fake(side="R", on_output=None):
+            calls.append(side)
+            return {"success": True, "side": side, "port": f"/dev/cu.usbserial-{side}",
+                    "nvsBackup": f"nvs-{side}.bin", "message": "ok"}
+
+        server.flash_firmware = fake
+        code, out, err = self.run_main(["both"], boot_log="NVS: Gespeicherte Keymap geladen.\n")
+        self.assertEqual(code, 0)
+        self.assertEqual(calls, ["L", "R"])
+        self.assertEqual(self.boot_ports, ["/dev/cu.usbserial-L", "/dev/cu.usbserial-R"])
+        self.assertIn(os.path.join(self.tmp.name, "config_backups", "left", "nvs-L.bin"), out)
+        self.assertIn(os.path.join(self.tmp.name, "config_backups", "right", "nvs-R.bin"), out)
+        self.assertEqual(out.count("NVS-Sicherung:"), 2)
+        self.assertIn("L (dactyl_left): geflasht", out)
+        self.assertIn("R (dactyl_right): geflasht", out)
+        self.assertNotIn("keine NVS-Sicherung", err)
+        self.assertLess(out.index("nvs-L.bin"), out.index("nvs-R.bin"))
+        self.assertLess(out.index("L (dactyl_left)"), out.index("R (dactyl_right)"))
+
+    def test_both_stops_before_the_second_half_after_a_failed_first_flash(self):
+        calls = []
+
+        def fake(side="R", on_output=None):
+            calls.append(side)
+            return {"success": False, "stage": "port", "error": "Keine linke Hälfte"}
+
+        server.flash_firmware = fake
+        code, out, err = self.run_main(["BOTH"])
+        self.assertEqual(code, 1)
+        self.assertEqual(calls, ["L"])
+        self.assertEqual(self.boot_ports, [])
+        self.assertIn("Keine linke Hälfte", err)
+        self.assertIn("Hälfte L, Phase port", err)
+        self.assertNotIn("unterschiedlicher Firmware", err)
+        self.assertIn("L (dactyl_left): FEHLGESCHLAGEN", out)
+        self.assertIn("R (dactyl_right): nicht gestartet", out)
+
+    def test_both_reports_a_failed_second_flash_after_the_first_succeeded(self):
+        def fake(side="R", on_output=None):
+            if side == "L":
+                return {"success": True, "port": "/dev/cu.usbserial-L", "nvsBackup": "nvs-L.bin", "message": "ok"}
+            return {"success": False, "stage": "upload", "error": "kaputt"}
+
+        server.flash_firmware = fake
+        code, out, err = self.run_main(["both"])
+        self.assertEqual(code, 1)
+        self.assertIn("L (dactyl_left): geflasht", out)
+        self.assertIn("R (dactyl_right): FEHLGESCHLAGEN", out)
+        self.assertIn("npm run flash -- R", err)
+
+    def test_both_prints_the_summary_when_a_flash_raises(self):
+        def fake(side="R", on_output=None):
+            raise OSError("Port weg")
+
+        server.flash_firmware = fake
+        code, out, err = self.run_main(["both"])
+        self.assertEqual(code, 1)
+        self.assertIn("OSError: Port weg", err)
+        self.assertIn("L (dactyl_left): FEHLGESCHLAGEN", out)
+        self.assertIn("R (dactyl_right): nicht gestartet", out)
+
+    def test_both_flashes_nothing_when_one_sketch_is_rendered(self):
+        for rendered, name in (("R", "dactyl_right"), ("L", "dactyl_left")):
+            with self.subTest(rendered=rendered):
+                calls = []
+                server.flash_firmware = lambda side="R", on_output=None: calls.append(side)
+                with mock.patch.object(self.flash, "defaults_id", lambda side: "123UL" if side == rendered else "0UL"):
+                    code, _, err = self.run_main(["both"])
+                self.assertEqual(code, 1)
+                self.assertEqual(calls, [])
+                self.assertIn(f"git restore firmware/{name}", err)
+
     def test_flash_failure_returns_1(self):
         self.fake_flash({"success": False, "stage": "port", "error": "Keine linke Hälfte"})
         code, _, err = self.run_main(["L"])

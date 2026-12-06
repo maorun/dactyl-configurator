@@ -230,7 +230,7 @@ function loadLayoutBackup(id) {
   if (!entry) return;
   const date = new Date(entry.savedAt);
   const label = Number.isNaN(date.getTime()) ? entry.id : date.toLocaleString();
-  applyLayoutSnapshot(entry.config, `Backup vom ${label}`, {
+  return applyLayoutSnapshot(entry.config, `Backup vom ${label}`, {
     type: "backup_load", title: "Backup geladen", description: label
   });
 }
@@ -390,20 +390,51 @@ function loadLayoutProfile(name) {
   if (!layoutProfiles || layoutProfilesBusy || side !== editSide) return;
   const entry = layoutProfiles[findLayoutProfileIndex(layoutProfiles, name)];
   if (!entry) return;
-  applyLayoutSnapshot(entry.config, `Profil "${entry.name}"`, {
+  return applyLayoutSnapshot(entry.config, `Profil "${entry.name}"`, {
     type: "profile_load", title: "Layout-Profil geladen", description: entry.name
   });
 }
 
-// Gemeinsam für Profil und Backup: prüfen, nachfragen, ersetzen und als Snapshot-Änderung vormerken
-function applyLayoutSnapshot(config, what, change) {
+// Gemeinsam für Profil und Backup: prüfen, Diff zeigen, nach "Laden" ersetzen und als Snapshot-Änderung vormerken.
+// "Abbrechen" ändert nichts und merkt nichts vor.
+async function applyLayoutSnapshot(config, what, change) {
+  // diffFlowActive sperrt den gemeinsamen Diff-Dialog: kein zweiter Ablauf (Speichern, Vom Gerät laden, Laden) gleichzeitig
+  if (diffFlowActive) {
+    showToast("Ein Vergleich läuft noch. Bitte danach erneut laden.");
+    return;
+  }
+  const profile = activeProfile();
+  const side = editSide;
+  let target;
   try {
-    validateConfigShape(config, activeProfile());
+    validateConfigShape(config, profile);
+    target = normalizeConfig(JSON.parse(JSON.stringify(config)), profile);
   } catch (e) {
     alert(`${what} ist ungültig: ${e.message}`);
     return;
   }
-  if (!confirm(`${what} laden? Die aktuelle Belegung wird ersetzt (Rückgängig über die vorgemerkten Änderungen).`)) return;
+  const localBefore = JSON.stringify(currentConfig);
+  let confirmed;
+  diffFlowActive = true;
+  try {
+    const { diff, settingsRows } = diffConfigs(currentConfig, target, profile);
+    confirmed = await showSyncDiffDialog(profile, diff, { mode: "load", settingsRows, subject: what });
+  } catch (e) {
+    // Die Klick-Handler warten nicht auf das Ergebnis: ein Fehler im Vergleich darf keine unbehandelte Rejection werden
+    alert(`${what} konnte nicht verglichen werden: ${e.message} Nichts geladen.`);
+    return;
+  } finally {
+    diffFlowActive = false;
+  }
+  if (!confirmed) {
+    showToast("Laden abgebrochen. Die lokale Belegung bleibt unverändert.");
+    return;
+  }
+  // Während des Dialogs kann die bearbeitete Hälfte wechseln oder sich die lokale Belegung ändern: dann nichts ersetzen
+  if (side !== editSide || JSON.stringify(currentConfig) !== localBefore) {
+    showToast("Die lokale Belegung hat sich während des Vergleichs geändert. Nichts geladen.", 6000);
+    return;
+  }
   const oldConfig = JSON.parse(JSON.stringify(currentConfig));
   const rerender = () => {
     applySettingsToInputs(currentConfig.settings);
@@ -413,7 +444,7 @@ function applyLayoutSnapshot(config, what, change) {
     if (selectedKey) updateInspector(selectedKey.r, selectedKey.c);
     saveConfigToServer();
   };
-  currentConfig = normalizeConfig(JSON.parse(JSON.stringify(config)), activeProfile());
+  currentConfig = target;
   rerender();
   markPendingSync({
     ...change,

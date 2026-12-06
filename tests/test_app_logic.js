@@ -45,7 +45,7 @@ this.api = { keyToNumericActions, sanitizeCommandText, clampSetting, normalizeTr
              applyLayerOperation, swapLayersWithRefs, transparentLayer, isUndoBlocked, swapLayerKeys, mirrorLayerAcrossSides, swappedSelectionPosition, parseKeyDragPayload,
              ACT_KEY_PAIR_BASE, MAX_KEY_PAIRS, pairIndexFromCode, isKeyPairMember, isStandardKeyOrModifier, keyPairLabel,
              applyMatrixData, MATRIX_DATA_FIELDS, chordalExNormalize, chordalExHas, chordalExSet, chordalExList, captureChordalExLine, normalizeKeyCell, keyTapTerm, keyTtapCode, keyHoldFlavor, HOLD_FLAVOR_MAX, keyQuickTap,
-             createDeviceSnapshot, captureListLine, buildConfigFromSnapshot, settingsFromDeviceInfo, deviceNameFromInfo, diffSettings, snapshotListsKnown, snapshotListsState, captureMatrixData, isDeviceSnapshotComplete, diffKeymap, staleLayoutState, describeKeyActions,
+             createDeviceSnapshot, snapshotFromConfig, diffConfigs, captureListLine, buildConfigFromSnapshot, settingsFromDeviceInfo, deviceNameFromInfo, diffSettings, snapshotListsKnown, snapshotListsState, captureMatrixData, isDeviceSnapshotComplete, diffKeymap, staleLayoutState, describeKeyActions,
              DE_MAC_CHARS, charPairCode, charPairIndexFromCode, findKeyPairIndex, deMacCharForCode,
              resolveCharPairActions, keycodeOptionMatches, isKeyPairUsed, appendResolvedPairs, revertResolvedPairs,
              removeKeyPairAt, KEYCODES, UMLAUT_LABELS, ONE_SHOT_LABELS, holdSublabel,
@@ -5113,6 +5113,7 @@ function fakeDom() {
       replaceChildren() { this.children = []; },
       remove() {},
       addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); },
+      removeEventListener(type, fn) { this.listeners[type] = (this.listeners[type] || []).filter(f => f !== fn); },
       async fire(type, ev = {}) { for (const fn of this.listeners[type] || []) await fn({ target: this, ...ev }); },
       querySelectorAll(sel) {
         if (sel !== ".modal-body button") return [];
@@ -5140,7 +5141,7 @@ function fakeDom() {
 // Kontext mit dem gemeinsamen Kern (code), einer Config der rechten Hälfte und Stubs für Anzeige und Server
 function uiHarness(extra = "") {
   const dom = fakeDom();
-  const log = { pending: [], toasts: [], alerts: [], saved: 0, sent: [], fetches: [], confirm: true };
+  const log = { pending: [], toasts: [], alerts: [], saved: 0, sent: [], fetches: [], confirm: true, dialogs: [], dialogAnswer: true };
   const w = {
     console: { log() {}, warn() {}, error() {} }, document: dom.document, log,
     setTimeout: fn => { Promise.resolve().then(fn); return 0; }, clearTimeout() {}
@@ -5153,6 +5154,7 @@ function uiHarness(extra = "") {
 var editSide = "R", activeLayerIndex = 0, selectedKey = null;
 var currentConfig = normalizeConfig(JSON.parse(JSON.stringify(SIDE_PROFILES.R.defaultConfig)), SIDE_PROFILES.R);
 var pendingBySide = { R: [], L: [] };
+var diffFlowActive = false;
 function activeProfile() { return SIDE_PROFILES[editSide]; }
 function markPendingSync(change, side = editSide) { change.id = pendingBySide[side].length + 1; pendingBySide[side].push(change); log.pending.push(change); }
 function pendingFor(side) { return pendingBySide[side]; }
@@ -5160,6 +5162,7 @@ var otherConfigs = { L: normalizeConfig(JSON.parse(JSON.stringify(SIDE_PROFILES.
 function configFor(side) { return side === editSide ? currentConfig : otherConfigs[side]; }
 function setConfigFor(side, cfg) { if (side === editSide) currentConfig = cfg; else otherConfigs[side] = cfg; }
 function showToast(t) { log.toasts.push(t); }
+function showSyncDiffDialog(profile, diff, options) { log.dialogs.push({ diff, options }); return Promise.resolve(log.dialogAnswer); }
 function saveConfigToServer() { log.saved++; }
 function renderMatrix() {} function renderLayerButtons() {} function renderCombosTable() {} function renderKeyPairs() {} function renderLeaderSequences() {}
 function updateInspector() {} function applySettingsToInputs() {} function applySelectFilter() {} function clearSelectFilter() {}
@@ -5625,10 +5628,10 @@ asyncTests.push(["Layout-Profile: Laden, Seitenprüfung, Revert und Revision bei
   const before = vm.runInContext("JSON.stringify(currentConfig.layers[0][0][0])", w);
   // Hälfte gewechselt: Laden tut nichts
   vm.runInContext(`editSide = "L";`, w);
-  w.loadLayoutProfile("gaming");
+  await w.loadLayoutProfile("gaming");
   assert.strictEqual(log.pending.length, 0);
   vm.runInContext(`editSide = "R";`, w);
-  w.loadLayoutProfile("gaming");
+  await w.loadLayoutProfile("gaming");
   const change = log.pending.at(-1);
   assert.ok(change.snapshot && change.pairs && change.macros && change.type === "profile_load");
   assert.strictEqual(vm.runInContext("currentConfig.layers[0][0][0].tap", w), "KEY_Q");
@@ -5642,6 +5645,189 @@ asyncTests.push(["Layout-Profile: Laden, Seitenprüfung, Revert und Revision bei
   assert.strictEqual(post.body.revision, 3);
   assert.deepStrictEqual(post.body.profiles.map(p => p.name), ["Gaming", "Neu"]);
   assert.strictEqual(vm.runInContext("layoutProfilesRevision", w), 4);
+}]);
+
+// Diff vor dem Laden eines Profils (diffConfigs, snapshotFromConfig)
+test("Profil-Diff: ein Profil mit einer geänderten Taste ergibt genau eine Zeile", () => {
+  const cfg = api.normalizeConfig(JSON.parse(JSON.stringify(R.defaultConfig)), R);
+  const target = JSON.parse(JSON.stringify(cfg));
+  target.layers[2][1][3] = { tap: "KEY_Q" };
+  const { diff, settingsRows } = api.diffConfigs(cfg, api.normalizeConfig(target, R), R);
+  assert.strictEqual(diff.keys.length, 1);
+  assert.deepStrictEqual([diff.keys[0].l, diff.keys[0].r, diff.keys[0].c], [2, 1, 3]);
+  assert.strictEqual(diff.names.length + diff.chordal.length + settingsRows.length, 0);
+  const lists = diff.lists;
+  assert.strictEqual(lists.known, true);
+  assert.strictEqual(lists.combos.length + lists.pairs.length + lists.macros.length + lists.overrides.length + lists.leader.length + lists.altrep.length, 0);
+});
+
+test("Profil-Diff: ein gleiches Profil ergibt keine Zeile", () => {
+  const cfg = api.normalizeConfig(JSON.parse(JSON.stringify(R.defaultConfig)), R);
+  cfg.keyPairs = [{ first: "KEY_LEFT_ALT", second: "KEY_A" }];
+  cfg.macros = [{ name: "M", steps: [{ type: "tap", code: "KEY_A" }], repeat: true }];
+  const other = api.normalizeConfig(JSON.parse(JSON.stringify(cfg)), R);
+  const { diff, settingsRows } = api.diffConfigs(cfg, other, R);
+  const l = diff.lists;
+  assert.strictEqual(diff.keys.length + diff.names.length + diff.chordal.length + settingsRows.length, 0);
+  assert.strictEqual(l.combos.length + l.pairs.length + l.macros.length + l.overrides.length + l.leader.length + l.altrep.length, 0);
+});
+
+test("Profil-Diff: gleiche Tasten mit Dreifach-Tipp, Term, Variante, Quick-Tap, Überschreibung, Leader und Alt-Repeat ergeben keine Zeile", () => {
+  const raw = JSON.parse(JSON.stringify(R.defaultConfig));
+  raw.layers[1][1][1] = { tap: "KEY_A", hold: "KEY_LEFT_CTRL", dtap: "KEY_B", ttap: "KEY_C", tapTerm: 250, holdFlavor: 2 };
+  raw.layers[1][1][2] = { tap: "KEY_D", hold: "KEY_LEFT_SHIFT", quickTap: 120 };
+  raw.layers[1][1][3] = { tap: "KEY_E", hold: "KEY_LEFT_ALT", quickTap: 0 };
+  raw.keyOverrides = [{ mods: ["shift"], key: "KEY_BACKSPACE", replacement: "KEY_ESC" }];
+  raw.altRepeats = [{ key: "KEY_E", alt: "KEY_U" }];
+  raw.leaderSequences = [{ keys: ["KEY_A", "KEY_B"], action: "KEY_C" }];
+  const cfg = api.normalizeConfig(raw, R);
+  assert.ok(cfg.keyOverrides.length === 1 && cfg.altRepeats.length === 1 && cfg.leaderSequences.length === 1);
+  const other = api.normalizeConfig(JSON.parse(JSON.stringify(cfg)), R);
+  const { diff } = api.diffConfigs(cfg, other, R);
+  const l = diff.lists;
+  assert.strictEqual(diff.keys.length, 0);
+  assert.strictEqual(l.combos.length + l.pairs.length + l.macros.length + l.overrides.length + l.leader.length + l.altrep.length, 0);
+  // Ein anderer Wert genau eines dieser Felder ergibt genau eine Zeile
+  const changed = api.normalizeConfig(JSON.parse(JSON.stringify(cfg)), R);
+  changed.layers[1][1][1].tapTerm = 300;
+  assert.strictEqual(api.diffConfigs(cfg, changed, R).diff.keys.length, 1);
+  changed.layers[1][1][1].tapTerm = 250;
+  changed.layers[1][1][2].quickTap = 130;
+  assert.strictEqual(api.diffConfigs(cfg, changed, R).diff.keys.length, 1);
+  changed.layers[1][1][2].quickTap = 120;
+  changed.keyOverrides[0].replacement = "KEY_TAB";
+  assert.strictEqual(api.diffConfigs(cfg, changed, R).diff.lists.overrides.length, 1);
+});
+
+test("Profil-Diff: Combos, Tastenpaare, Makros und Ebenen-Namen erscheinen als Zeilen", () => {
+  const cfg = api.normalizeConfig(JSON.parse(JSON.stringify(R.defaultConfig)), R);
+  const target = api.normalizeConfig(JSON.parse(JSON.stringify(cfg)), R);
+  target.keyPairs = [{ first: "KEY_LEFT_ALT", second: "KEY_A" }];
+  target.macros = [{ name: "M", steps: [{ type: "tap", code: "KEY_B" }] }];
+  target.layerNames[3] = "Neu";
+  const { diff } = api.diffConfigs(cfg, target, R);
+  assert.strictEqual(diff.lists.pairs.length, 1);
+  assert.strictEqual(diff.lists.macros.length, 1);
+  assert.strictEqual(diff.names.length, 1);
+});
+
+asyncTests.push(["Profil-Diff: Laden zeigt den Diff, Abbrechen merkt nichts vor und ändert nichts", async () => {
+  const profileCfg = { layers: [[[{ tap: "KEY_Q" }]]] };
+  const { w, log } = profilesHarness([{ body: { profiles: [{ name: "Gaming", savedAt: "", config: profileCfg }], revision: 0, skipped: [] } }]);
+  await w.openLayoutProfilesDialog();
+  const before = vm.runInContext("JSON.stringify(currentConfig)", w);
+  const savedBefore = log.saved;
+  log.dialogAnswer = false;
+  await w.loadLayoutProfile("Gaming");
+  assert.strictEqual(log.dialogs.length, 1);
+  assert.strictEqual(log.dialogs[0].options.mode, "load");
+  assert.ok(log.dialogs[0].diff.keys.length >= 1);
+  assert.strictEqual(log.pending.length, 0);
+  assert.strictEqual(log.saved, savedBefore);
+  assert.strictEqual(vm.runInContext("JSON.stringify(currentConfig)", w), before);
+  assert.ok(log.toasts.some(t => t.includes("Laden abgebrochen")));
+  // "Laden" bestätigt: genau eine Snapshot-Änderung mit pairs und macros
+  log.dialogAnswer = true;
+  await w.loadLayoutProfile("Gaming");
+  assert.strictEqual(log.pending.length, 1);
+  assert.ok(log.pending[0].snapshot && log.pending[0].pairs && log.pending[0].macros);
+}]);
+
+asyncTests.push(["Profil-Diff: gleiches Profil zeigt den Dialog ohne Zeilen und lädt nach Bestätigung", async () => {
+  const { w, log } = profilesHarness([{ body: { profiles: [], revision: 0, skipped: [] } }]);
+  vm.runInContext(`layoutProfiles = [{ name: "Gleich", savedAt: "", config: JSON.parse(JSON.stringify(currentConfig)) }]; layoutProfilesSide = "R";`, w);
+  await w.loadLayoutProfile("Gleich");
+  assert.strictEqual(log.dialogs.length, 1);
+  const d = log.dialogs[0].diff;
+  assert.strictEqual(d.keys.length + d.names.length + d.chordal.length + log.dialogs[0].options.settingsRows.length, 0);
+  assert.strictEqual(log.pending.length, 1);
+  assert.ok(log.pending[0].snapshot && log.pending[0].pairs && log.pending[0].macros);
+}]);
+
+asyncTests.push(["Profil-Diff: ein laufender Vergleich sperrt das Laden, danach ist es wieder frei", async () => {
+  const { w, log } = profilesHarness([{ body: { profiles: [{ name: "Gaming", savedAt: "", config: { layers: [[[{ tap: "KEY_Q" }]]] } }], revision: 0, skipped: [] } }]);
+  await w.openLayoutProfilesDialog();
+  vm.runInContext("diffFlowActive = true;", w);
+  await w.loadLayoutProfile("Gaming");
+  assert.strictEqual(log.dialogs.length, 0);
+  assert.strictEqual(log.pending.length, 0);
+  assert.ok(log.toasts.some(t => t.includes("Vergleich läuft")));
+  vm.runInContext("diffFlowActive = false;", w);
+  await w.loadLayoutProfile("Gaming");
+  assert.strictEqual(log.pending.length, 1);
+  assert.strictEqual(vm.runInContext("diffFlowActive", w), false);
+}]);
+
+asyncTests.push(["Profil-Diff: ein Fehler im Dialog meldet per Hinweis, lädt nichts und gibt die Sperre frei", async () => {
+  const { w, log } = profilesHarness([{ body: { profiles: [{ name: "Gaming", savedAt: "", config: { layers: [[[{ tap: "KEY_Q" }]]] } }], revision: 0, skipped: [] } }]);
+  await w.openLayoutProfilesDialog();
+  vm.runInContext(`showSyncDiffDialog = function () { return Promise.reject(new Error("Dialog fehlt")); };`, w);
+  await w.loadLayoutProfile("Gaming");
+  assert.strictEqual(log.pending.length, 0);
+  assert.ok(log.alerts.some(a => a.includes("Dialog fehlt") && a.includes("Nichts geladen")));
+  assert.strictEqual(vm.runInContext("diffFlowActive", w), false);
+}]);
+
+asyncTests.push(["Profil-Diff: ändert sich die lokale Belegung während des Dialogs, lädt nichts", async () => {
+  const { w, log } = profilesHarness([{ body: { profiles: [{ name: "Gaming", savedAt: "", config: { layers: [[[{ tap: "KEY_Q" }]]] } }], revision: 0, skipped: [] } }]);
+  await w.openLayoutProfilesDialog();
+  vm.runInContext(`showSyncDiffDialog = function () { currentConfig.layerNames[1] = "Geändert"; return Promise.resolve(true); };`, w);
+  await w.loadLayoutProfile("Gaming");
+  assert.strictEqual(log.pending.length, 0);
+  assert.strictEqual(vm.runInContext("currentConfig.layers[0][0][0].tap !== 'KEY_Q'", w), true);
+  assert.ok(log.toasts.some(t => t.includes("während des Vergleichs")));
+  assert.strictEqual(vm.runInContext("diffFlowActive", w), false);
+}]);
+
+asyncTests.push(["Profil-Diff: Hälftenwechsel während des Dialogs lädt nichts", async () => {
+  const { w, log } = profilesHarness([{ body: { profiles: [{ name: "Gaming", savedAt: "", config: { layers: [[[{ tap: "KEY_Q" }]]] } }], revision: 0, skipped: [] } }]);
+  await w.openLayoutProfilesDialog();
+  vm.runInContext(`showSyncDiffDialog = function () { editSide = "L"; return Promise.resolve(true); };`, w);
+  await w.loadLayoutProfile("Gaming");
+  assert.strictEqual(log.pending.length, 0);
+}]);
+
+// Echter Diff-Dialog im Lade-Modus (js/config-sync.js: showSyncDiffDialog)
+function syncDiffDialogHarness() {
+  const dom = fakeDom();
+  const w = { console, document: dom.document };
+  vm.createContext(w);
+  vm.runInContext(`${code}
+function renderSyncDiffLint() {}
+${section("js/config-sync.js", "// Zeigt den Diff im Dialog", '// "Auf ESP32 speichern": zuerst')}
+this.show = showSyncDiffDialog;`, w);
+  for (const id of ["syncDiffModal", "syncDiffSummary", "syncDiffList", "btnConfirmSyncDiff", "btnCancelSyncDiff", "btnCloseSyncDiff", "syncDiffHint"]) dom.document.getElementById(id);
+  return { w, dom };
+}
+
+asyncTests.push(["Profil-Diff: Dialog im Lade-Modus zeigt Profilname, Zeilen und die Knöpfe Laden und Abbrechen", async () => {
+  const { w, dom } = syncDiffDialogHarness();
+  const cfg = api.normalizeConfig(JSON.parse(JSON.stringify(R.defaultConfig)), R);
+  const target = api.normalizeConfig(JSON.parse(JSON.stringify(cfg)), R);
+  target.layers[2][1][3] = { tap: "KEY_Q" };
+  const { diff, settingsRows } = api.diffConfigs(cfg, target, R);
+  const modal = dom.document.getElementById("syncDiffModal");
+  const confirmBtn = dom.document.getElementById("btnConfirmSyncDiff");
+  const pending = w.show(R, diff, { mode: "load", settingsRows, subject: 'Profil "Gaming"' });
+  assert.strictEqual(modal.style.display, "flex");
+  assert.strictEqual(confirmBtn.textContent, "Laden");
+  assert.strictEqual(dom.document.getElementById("syncDiffList").children.length, 1);
+  assert.ok(dom.document.getElementById("syncDiffSummary").textContent.includes("ändern sich beim Laden"));
+  assert.ok(dom.document.getElementById("syncDiffHint").textContent.includes('Profil "Gaming"'));
+  await dom.document.getElementById("btnCancelSyncDiff").click();
+  assert.strictEqual(await pending, false);
+  assert.strictEqual(modal.style.display, "none");
+}]);
+
+asyncTests.push(["Profil-Diff: Dialog im Lade-Modus meldet \"Keine Änderungen\" für ein gleiches Profil und bestätigt mit Laden", async () => {
+  const { w, dom } = syncDiffDialogHarness();
+  const cfg = api.normalizeConfig(JSON.parse(JSON.stringify(R.defaultConfig)), R);
+  const { diff, settingsRows } = api.diffConfigs(cfg, api.normalizeConfig(JSON.parse(JSON.stringify(cfg)), R), R);
+  const pending = w.show(R, diff, { mode: "load", settingsRows, subject: 'Profil "Gleich"' });
+  assert.ok(dom.document.getElementById("syncDiffSummary").textContent.startsWith("Keine Änderungen"));
+  assert.strictEqual(dom.document.getElementById("syncDiffList").children.length, 0);
+  await dom.document.getElementById("btnConfirmSyncDiff").click();
+  assert.strictEqual(await pending, true);
 }]);
 
 asyncTests.push(["Backups: Dialog listet Backups der Hälfte und lädt eines mit Rückgängig", async () => {
@@ -5660,10 +5846,10 @@ asyncTests.push(["Backups: Dialog listet Backups der Hälfte und lädt eines mit
   assert.ok(h.dom.document.getElementById("layoutBackupsStatus").textContent.includes("1 unlesbare"));
   const before = vm.runInContext("JSON.stringify(currentConfig.layers[0][0][0])", h.w);
   // Abbruch in der Rückfrage: nichts ändert sich
-  h.log.confirm = false;
+  h.log.dialogAnswer = false;
   await list.children[0].children[2].click();
   assert.strictEqual(h.log.pending.length, 0);
-  h.log.confirm = true;
+  h.log.dialogAnswer = true;
   await list.children[0].children[2].click();
   const change = h.log.pending.at(-1);
   assert.ok(change.snapshot && change.pairs && change.macros && change.type === "backup_load");
@@ -5674,7 +5860,7 @@ asyncTests.push(["Backups: Dialog listet Backups der Hälfte und lädt eines mit
   // Andere Hälfte bearbeitet: Laden tut nichts
   await h.w.openLayoutProfilesDialog();
   vm.runInContext(`editSide = "L";`, h.w);
-  h.w.loadLayoutBackup("backup-000002-20261029-120000-000");
+  await h.w.loadLayoutBackup("backup-000002-20261029-120000-000");
   assert.strictEqual(h.log.pending.length, 1);
 }]);
 
@@ -5913,11 +6099,11 @@ asyncTests.push(["Layout-Profile: Laden ist während eines Schreibzugriffs gespe
   const { w, log } = profilesHarness([{ body: { profiles: [{ name: "Gaming", savedAt: "", config: { layers: [[[{ tap: "KEY_Q" }]]] } }], revision: 0, skipped: [] } }]);
   await w.openLayoutProfilesDialog();
   vm.runInContext("layoutProfilesBusy = true;", w);
-  w.loadLayoutProfile("Gaming");
+  await w.loadLayoutProfile("Gaming");
   assert.strictEqual(log.pending.length, 0);
   assert.strictEqual(vm.runInContext("currentConfig.layers[0][0][0].tap !== 'KEY_Q'", w), true);
   vm.runInContext("layoutProfilesBusy = false;", w);
-  w.loadLayoutProfile("Gaming");
+  await w.loadLayoutProfile("Gaming");
   assert.strictEqual(log.pending.length, 1);
 }]);
 

@@ -7,6 +7,9 @@ const vm = require("vm");
 
 const read = rel => fs.readFileSync(path.join(__dirname, "..", rel), "utf8");
 
+// Die Logik liegt in DactylLogic.h; der Befehlsparser (Tabelle und Handler) in DactylConfigCommands.h
+const readLogicSources = () => read("firmware/dactyl_right/DactylLogic.h") + "\n" + read("firmware/dactyl_right/DactylConfigCommands.h");
+
 // Schneidet reine Logik-Abschnitte aus einer Datei mit DOM-Zugriffen aus
 function section(file, startMarker, endMarker) {
   const src = read(file);
@@ -10543,9 +10546,9 @@ test("Makro schrittweise testen: Befehl, Button, Serial-Abbau und Firmware-Befeh
   assert.ok(read("index.html").includes('id="btnMacroDebugStop"'));
   assert.ok(section("js/serial.js", "async function disconnectSerialNow", "keepReading = false;").includes("stopMacroDebug(true)") && section("js/serial.js", "async function disconnectSerialNow", "keepReading = false;").includes("Promise.race"));
   // Die RELEASE-Antwort hat einen eigenen Namen und löst keine Schritt-Bestätigung auf
-  assert.ok(read("firmware/dactyl_right/DactylLogic.h").includes('"OK DEBUG_MACRO_RELEASE"'));
-  const logic = read("firmware/dactyl_right/DactylLogic.h");
-  assert.ok(logic.includes('cmd.startsWith("DEBUG_MACRO_STEP ")') && logic.includes('"DEBUG_MACRO_STEP RELEASE"'));
+  assert.ok(readLogicSources().includes('"OK DEBUG_MACRO_RELEASE"'));
+  const logic = readLogicSources();
+  assert.ok(logic.includes('{"DEBUG_MACRO_STEP ", CFG_MATCH_PREFIX, cfgCmd_DEBUG_MACRO_STEP, true, "DEBUG_MACRO_STEP"}') && logic.includes('{"DEBUG_MACRO_STEP RELEASE", CFG_MATCH_EXACT, cfgCmd_DEBUG_MACRO_STEP_RELEASE, true, "DEBUG_MACRO_STEP"}'));
   assert.ok(Number(/DACTYL_FW_VERSION (\d+)/.exec(read("firmware/dactyl_right/DactylVersion.h"))[1]) >= 62);
 });
 

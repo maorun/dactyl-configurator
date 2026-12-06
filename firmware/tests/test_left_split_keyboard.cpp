@@ -86,6 +86,8 @@ static uint16_t layerTimeoutMs = 0;
 static uint8_t layerLockTimeoutMinutes = 0;
 static uint8_t autoMouseLayer = AUTO_MOUSE_LAYER_OFF;
 static uint16_t mouseTimeoutMs = MOUSE_TIMEOUT_DEFAULT_MS;
+static uint8_t mouseMaxStep = MOUSE_MAX_STEP_DEFAULT;
+static uint16_t mouseAccelMs = MOUSE_ACCEL_DEFAULT_MS;
 static uint8_t numMacros = 0;
 static uint8_t macroLengths[MAX_MACROS] = {0};
 static bool userMacroRepeat[MAX_MACROS] = {false};
@@ -157,6 +159,8 @@ static void resetState() {
   isConfigMode = false;
   autoMouseLayer = AUTO_MOUSE_LAYER_OFF;
   mouseTimeoutMs = MOUSE_TIMEOUT_DEFAULT_MS;
+  mouseMaxStep = MOUSE_MAX_STEP_DEFAULT;
+  mouseAccelMs = MOUSE_ACCEL_DEFAULT_MS;
   autoMouseOn = false;
   autoMouseLastMs = 0;
   setMillis(1000);

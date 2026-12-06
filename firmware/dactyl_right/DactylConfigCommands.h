@@ -451,6 +451,32 @@ static void cfgCmd_SET_MOUSE_TIMEOUT([[maybe_unused]] String &cmd, [[maybe_unuse
   }
 }
 
+static void cfgCmd_SET_MOUSE_MAX_STEP([[maybe_unused]] String &cmd, [[maybe_unused]] bool fromBle) {
+  String arg = cmd.substring(19);
+  arg.trim();
+  int step = arg.toInt();
+  bool digits = arg.length() > 0 && arg.length() <= 2;
+  for (unsigned i = 0; digits && i < arg.length(); i++) digits = arg.charAt(i) >= '0' && arg.charAt(i) <= '9';
+  if (digits && step >= MOUSE_MAX_STEP_MIN && step <= MOUSE_MAX_STEP_MAX) {
+    sendConfigNotification(saveMouseMaxStepToNVS((uint8_t)step) ? "OK SET_MOUSE_MAX_STEP " + String(step) : String("ERR NVS SET_MOUSE_MAX_STEP"));
+  } else {
+    sendConfigNotification("ERR ARGS " + cmd);
+  }
+}
+
+static void cfgCmd_SET_MOUSE_ACCEL([[maybe_unused]] String &cmd, [[maybe_unused]] bool fromBle) {
+  String arg = cmd.substring(16);
+  arg.trim();
+  int ms = arg.toInt();
+  bool digits = arg.length() > 0 && arg.length() <= 3;
+  for (unsigned i = 0; digits && i < arg.length(); i++) digits = arg.charAt(i) >= '0' && arg.charAt(i) <= '9';
+  if (digits && ms >= MOUSE_ACCEL_MIN_MS && ms <= MOUSE_ACCEL_MAX_MS) {
+    sendConfigNotification(saveMouseAccelToNVS((uint16_t)ms) ? "OK SET_MOUSE_ACCEL " + String(ms) : String("ERR NVS SET_MOUSE_ACCEL"));
+  } else {
+    sendConfigNotification("ERR ARGS " + cmd);
+  }
+}
+
 static void cfgCmd_SET_BOOT_LAYER([[maybe_unused]] String &cmd, [[maybe_unused]] bool fromBle) {
   String arg = cmd.substring(15);
   arg.trim();
@@ -945,8 +971,8 @@ static void cfgCmd_GET_INFO([[maybe_unused]] String &cmd, [[maybe_unused]] bool 
   sendConfigNotification("GIT_INFO:{\"githash\":\"" DACTYL_GIT_HASH "\"}");
   // Auto-Mouse-Einstellung (und Entprell-Modus "dm") ebenfalls in einer eigenen Zeile: DEVICE_INFO hat im Worst Case nur 7 Byte Reserve
   {
-    char amBuf[80];
-    snprintf(amBuf, sizeof(amBuf), "AUTO_MOUSE:{\"aml\":%u,\"amt\":%u,\"llt\":%u,\"dm\":%u}", (unsigned)autoMouseLayer, (unsigned)mouseTimeoutMs, (unsigned)layerLockTimeoutMinutes, (unsigned)debounceMode);
+    char amBuf[112];
+    snprintf(amBuf, sizeof(amBuf), "AUTO_MOUSE:{\"aml\":%u,\"amt\":%u,\"llt\":%u,\"dm\":%u,\"mms\":%u,\"mac\":%u}", (unsigned)autoMouseLayer, (unsigned)mouseTimeoutMs, (unsigned)layerLockTimeoutMinutes, (unsigned)debounceMode, (unsigned)mouseMaxStep, (unsigned)mouseAccelMs);
     sendConfigNotification(String(amBuf));
   }
   char buf[768];
@@ -1064,6 +1090,8 @@ static const ConfigCommandEntry CONFIG_COMMANDS[] = {
   {"SET_NUM_WORD_LAYER ", CFG_MATCH_PREFIX, cfgCmd_SET_NUM_WORD_LAYER, false, nullptr},
   {"SET_AUTO_MOUSE_LAYER ", CFG_MATCH_PREFIX, cfgCmd_SET_AUTO_MOUSE_LAYER, false, nullptr},
   {"SET_MOUSE_TIMEOUT ", CFG_MATCH_PREFIX, cfgCmd_SET_MOUSE_TIMEOUT, false, nullptr},
+  {"SET_MOUSE_MAX_STEP ", CFG_MATCH_PREFIX, cfgCmd_SET_MOUSE_MAX_STEP, false, nullptr},
+  {"SET_MOUSE_ACCEL ", CFG_MATCH_PREFIX, cfgCmd_SET_MOUSE_ACCEL, false, nullptr},
   {"SET_BOOT_LAYER ", CFG_MATCH_PREFIX, cfgCmd_SET_BOOT_LAYER, false, nullptr},
   {"SET_AUTO_SHIFT ", CFG_MATCH_PREFIX, cfgCmd_SET_AUTO_SHIFT, false, nullptr},
   {"SET_AUTO_SHIFT_TERM ", CFG_MATCH_PREFIX, cfgCmd_SET_AUTO_SHIFT_TERM, false, nullptr},

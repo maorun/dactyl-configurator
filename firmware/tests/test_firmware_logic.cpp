@@ -64,6 +64,8 @@ static uint16_t layerTimeoutMs = 0;
 static uint8_t layerLockTimeoutMinutes = 0;
 static uint8_t autoMouseLayer = AUTO_MOUSE_LAYER_OFF;
 static uint16_t mouseTimeoutMs = MOUSE_TIMEOUT_DEFAULT_MS;
+static uint8_t mouseMaxStep = MOUSE_MAX_STEP_DEFAULT;
+static uint16_t mouseAccelMs = MOUSE_ACCEL_DEFAULT_MS;
 static uint8_t holdTapMode = 0;
 static uint8_t triLayerRules[6] = {0, 0, 0, 0, 0, 0};
 static uint8_t capsLedEnabled = 0;
@@ -228,6 +230,8 @@ void resetState() {
   layerLockStampMs = 0;
   autoMouseLayer = AUTO_MOUSE_LAYER_OFF;
   mouseTimeoutMs = MOUSE_TIMEOUT_DEFAULT_MS;
+  mouseMaxStep = MOUSE_MAX_STEP_DEFAULT;
+  mouseAccelMs = MOUSE_ACCEL_DEFAULT_MS;
   autoMouseOn = false;
   autoMouseLastMs = 0;
   autoMouseRemoteHeldHook = nullptr;
@@ -5579,10 +5583,10 @@ TEST(test_mouse_move_accelerates_while_held_and_stops_at_release) {
   processDeferredKeys(2500);
   assert(bleKeyboard.mouseMoves.size() == 4);
   assert(bleKeyboard.mouseMoves[0].first == 1 && bleKeyboard.mouseMoves[0].second == 0);
-  // wächst mit der Haltezeit und endet bei MOUSE_MOVE_MAX_STEP
+  // wächst mit der Haltezeit und endet bei mouseMaxStep
   assert(bleKeyboard.mouseMoves[1].first > bleKeyboard.mouseMoves[0].first);
   assert(bleKeyboard.mouseMoves[2].first > bleKeyboard.mouseMoves[1].first);
-  assert(bleKeyboard.mouseMoves[3].first == MOUSE_MOVE_MAX_STEP);
+  assert(bleKeyboard.mouseMoves[3].first == mouseMaxStep);
   // Loslassen stoppt sofort
   applyMatrixKeyChange(2, 1, false, 2600);
   size_t n = bleKeyboard.mouseMoves.size();
@@ -5690,7 +5694,7 @@ TEST(test_mouse_move_host_loss_restarts_acceleration) {
   keyState[2][1] = true;
   applyMatrixKeyChange(2, 1, true, 1000);
   processDeferredKeys(2500);
-  assert(bleKeyboard.mouseMoves.back().first == MOUSE_MOVE_MAX_STEP);
+  assert(bleKeyboard.mouseMoves.back().first == mouseMaxStep);
   bleKeyboard.mouseMoves.clear();
   bleKeyboard.connected = false;
   processDeferredKeys(3000);
@@ -10534,7 +10538,7 @@ TEST(test_layer_lock_timeout_command_nvs_and_info_line) {
   mockChar.notifications.clear();
   handleConfigCommand("GET_INFO", false);
   bool seenLlt = false;
-  for (const std::string &n : mockChar.notifications) if (n == "AUTO_MOUSE:{\"aml\":255,\"amt\":500,\"llt\":15,\"dm\":0}") seenLlt = true;
+  for (const std::string &n : mockChar.notifications) if (n == "AUTO_MOUSE:{\"aml\":255,\"amt\":500,\"llt\":15,\"dm\":0,\"mms\":16,\"mac\":80}") seenLlt = true;
   assert(seenLlt);
   layerLockTimeoutMinutes = 0;
   loadKeymapFromNVS();
@@ -11127,7 +11131,7 @@ TEST(test_set_debounce_mode_args_nvs_and_device_info) {
   mockChar.notifications.clear();
   handleConfigCommand("GET_INFO", false);
   bool seenDm1 = false;
-  for (const std::string &n : mockChar.notifications) if (n.rfind("AUTO_MOUSE:", 0) == 0 && n.find("\"dm\":1}") != std::string::npos) seenDm1 = true;
+  for (const std::string &n : mockChar.notifications) if (n.rfind("AUTO_MOUSE:", 0) == 0 && n.find("\"dm\":1,\"mms\"") != std::string::npos) seenDm1 = true;
   assert(seenDm1);                                         // dm lives in the AUTO_MOUSE line: DEVICE_INFO has no reserve
   debounceMode = 0;
   loadKeymapFromNVS();
@@ -11137,7 +11141,7 @@ TEST(test_set_debounce_mode_args_nvs_and_device_info) {
   mockChar.notifications.clear();
   handleConfigCommand("GET_INFO", false);
   bool seenDm0 = false;
-  for (const std::string &n : mockChar.notifications) if (n.rfind("AUTO_MOUSE:", 0) == 0 && n.find("\"dm\":0}") != std::string::npos) seenDm0 = true;
+  for (const std::string &n : mockChar.notifications) if (n.rfind("AUTO_MOUSE:", 0) == 0 && n.find("\"dm\":0,\"mms\":16,\"mac\":80}") != std::string::npos) seenDm0 = true;
   assert(seenDm0);
   preferences.putUChar("debounce_mode", 7);                // invalid NVS value is ignored
   debounceMode = 0;
@@ -12434,7 +12438,7 @@ TEST(test_mouse_fast_uses_max_step_from_first_tick) {
   applyMatrixKeyChange(2, 2, true, 1000);
   applyMatrixKeyChange(2, 1, true, 1000);
   processDeferredKeys(1010);
-  assert(bleKeyboard.mouseMoves.size() == 1 && bleKeyboard.mouseMoves[0].first == MOUSE_MOVE_MAX_STEP);
+  assert(bleKeyboard.mouseMoves.size() == 1 && bleKeyboard.mouseMoves[0].first == mouseMaxStep);
 }
 
 TEST(test_mouse_slow_and_fast_together_or_released_use_normal_acceleration) {
@@ -12479,7 +12483,7 @@ TEST(test_mouse_speed_of_other_half_applies_and_expires) {
   applyRemoteMouseSpeed(2, 1000);                            // die andere Hälfte hält MOUSE_FAST
   applyMatrixKeyChange(2, 1, true, 1000);
   processDeferredKeys(1010);
-  assert(bleKeyboard.mouseMoves.back().first == MOUSE_MOVE_MAX_STEP);
+  assert(bleKeyboard.mouseMoves.back().first == mouseMaxStep);
   applyRemoteMouseSpeed(1, 1020);                            // jetzt MOUSE_SLOW
   processDeferredKeys(1030);
   assert(bleKeyboard.mouseMoves.back().first == 1);
@@ -13430,7 +13434,7 @@ TEST(test_set_auto_mouse_commands_args_nvs_and_info) {
   handleConfigCommand("GET_INFO", false);
   assert(mockChar.value.size() < 512);
   bool seen = false;
-  for (const std::string &n : mockChar.notifications) if (n == "AUTO_MOUSE:{\"aml\":5,\"amt\":750,\"llt\":0,\"dm\":0}") seen = true;
+  for (const std::string &n : mockChar.notifications) if (n == "AUTO_MOUSE:{\"aml\":5,\"amt\":750,\"llt\":0,\"dm\":0,\"mms\":16,\"mac\":80}") seen = true;
   assert(seen);
   // NVS-Schlüssel am_layer / am_to
   autoMouseLayer = AUTO_MOUSE_LAYER_OFF;
@@ -13457,6 +13461,104 @@ TEST(test_disabling_auto_mouse_layer_drops_active_layer) {
   assert(getActiveLayer() == 2);
   handleConfigCommand("SET_AUTO_MOUSE_LAYER 255", false);
   assert(!autoMouseOn && getActiveLayer() == 0);
+}
+
+// -----------------------------------------------------------------------------
+// Mausgeschwindigkeit je Hälfte: mouseMaxStep (4..64) und mouseAccelMs (20..300)
+// -----------------------------------------------------------------------------
+// Hält eine Bewegungstaste 200 ms und liefert den letzten gesendeten Schritt
+static int mouseStepAfter200ms() {
+  uint8_t keepMax = mouseMaxStep;
+  uint16_t keepAccel = mouseAccelMs;
+  resetState();
+  mouseMaxStep = keepMax;
+  mouseAccelMs = keepAccel;
+  KEYMAP[0][2][1] = ACT_MOUSE_RIGHT_MOVE;
+  setMillis(1000);
+  applyMatrixKeyChange(2, 1, true, 1000);
+  processDeferredKeys(1200);
+  assert(!bleKeyboard.mouseMoves.empty());
+  return bleKeyboard.mouseMoves.back().first;
+}
+
+TEST(test_mouse_speed_settings_change_step_after_200ms) {
+  resetState();
+  assert(mouseMaxStep == 16 && mouseAccelMs == 80);
+  assert(mouseStepAfter200ms() == 3);              // 1 + 200 / 80
+  mouseAccelMs = 20;
+  assert(mouseStepAfter200ms() == 11);             // 1 + 200 / 20, unter dem Höchstschritt 16
+  mouseMaxStep = 4;
+  assert(mouseStepAfter200ms() == 4);              // der Höchstschritt begrenzt
+  mouseMaxStep = 64;
+  mouseAccelMs = 300;
+  assert(mouseStepAfter200ms() == 1);              // 1 + 200 / 300
+  mouseAccelMs = 20;
+  assert(mouseStepAfter200ms() == 11);
+}
+
+TEST(test_mouse_fast_uses_configured_max_step_and_slow_stays_one) {
+  resetState();
+  mouseMaxStep = 40;
+  KEYMAP[0][2][1] = ACT_MOUSE_RIGHT_MOVE;
+  KEYMAP[0][2][2] = ACT_MOUSE_FAST;
+  setMillis(1000);
+  applyMatrixKeyChange(2, 2, true, 1000);
+  applyMatrixKeyChange(2, 1, true, 1000);
+  processDeferredKeys(1010);
+  assert(bleKeyboard.mouseMoves.back().first == 40);
+  applyMatrixKeyChange(2, 2, false, 1020);
+  KEYMAP[0][2][2] = ACT_MOUSE_SLOW;
+  applyMatrixKeyChange(2, 2, true, 1030);
+  processDeferredKeys(1500);
+  assert(bleKeyboard.mouseMoves.back().first == 1);
+}
+
+TEST(test_set_mouse_speed_commands_args_nvs_and_info) {
+  resetState();
+  for (const char* bad : {"SET_MOUSE_MAX_STEP 3", "SET_MOUSE_MAX_STEP 65", "SET_MOUSE_MAX_STEP abc", "SET_MOUSE_MAX_STEP -5", "SET_MOUSE_MAX_STEP 123",
+                          "SET_MOUSE_ACCEL 19", "SET_MOUSE_ACCEL 301", "SET_MOUSE_ACCEL abc", "SET_MOUSE_ACCEL -5", "SET_MOUSE_ACCEL 1000"}) {
+    handleConfigCommand(bad, false);
+    assert(mockChar.value == std::string("ERR ARGS ") + bad);
+  }
+  assert(mouseMaxStep == MOUSE_MAX_STEP_DEFAULT && mouseAccelMs == MOUSE_ACCEL_DEFAULT_MS);
+  handleConfigCommand("SET_MOUSE_MAX_STEP 4", false);
+  assert(mockChar.value == "OK SET_MOUSE_MAX_STEP 4" && mouseMaxStep == 4);
+  handleConfigCommand("SET_MOUSE_MAX_STEP 64", false);
+  assert(mockChar.value == "OK SET_MOUSE_MAX_STEP 64" && mouseMaxStep == 64);
+  handleConfigCommand("SET_MOUSE_MAX_STEP 32", false);
+  handleConfigCommand("SET_MOUSE_ACCEL 20", false);
+  assert(mockChar.value == "OK SET_MOUSE_ACCEL 20" && mouseAccelMs == 20);
+  handleConfigCommand("SET_MOUSE_ACCEL 300", false);
+  assert(mockChar.value == "OK SET_MOUSE_ACCEL 300" && mouseAccelMs == 300);
+  handleConfigCommand("SET_MOUSE_ACCEL 120", false);
+  assert(mockChar.value == "OK SET_MOUSE_ACCEL 120" && mouseAccelMs == 120);
+  // GET_INFO: Felder mms und mac in der AUTO_MOUSE-Zeile; DEVICE_INFO bleibt unter dem BLE-Limit
+  mockChar.notifications.clear();
+  handleConfigCommand("GET_INFO", false);
+  assert(mockChar.value.size() < 512);
+  bool seen = false;
+  for (const std::string &n : mockChar.notifications) {
+    if (n.rfind("AUTO_MOUSE:", 0) == 0) { assert(n.size() < 112); seen = n.find("\"mms\":32,\"mac\":120}") != std::string::npos; }
+  }
+  assert(seen);
+  // NVS-Schlüssel mouse_max / mouse_acc überleben einen Neustart
+  mouseMaxStep = MOUSE_MAX_STEP_DEFAULT;
+  mouseAccelMs = MOUSE_ACCEL_DEFAULT_MS;
+  loadKeymapFromNVS();
+  assert(mouseMaxStep == 32 && mouseAccelMs == 120);
+  // ungültige NVS-Werte ändern nichts
+  preferences.begin("dactyl", false);
+  preferences.putUChar("mouse_max", 3);
+  preferences.putUShort("mouse_acc", 19);
+  preferences.end();
+  loadKeymapFromNVS();
+  assert(mouseMaxStep == 32 && mouseAccelMs == 120);
+  preferences.begin("dactyl", false);
+  preferences.putUChar("mouse_max", 65);
+  preferences.putUShort("mouse_acc", 301);
+  preferences.end();
+  loadKeymapFromNVS();
+  assert(mouseMaxStep == 32 && mouseAccelMs == 120);
 }
 
 // -----------------------------------------------------------------------------

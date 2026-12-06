@@ -775,6 +775,8 @@ function setupEventListeners() {
       const layerLockTimeout = clampSetting("layerLockTimeoutMinutes", parseInt(document.getElementById("layerLockTimeoutInput")?.value, 10));
       const autoMouseLayer = clampSetting("autoMouseLayer", parseInt(document.getElementById("autoMouseLayerSelect")?.value, 10));
       const mouseTimeout = clampSetting("mouseTimeoutMs", parseInt(document.getElementById("mouseTimeoutInput")?.value, 10));
+      const mouseMaxStep = clampSetting("mouseMaxStep", parseInt(document.getElementById("mouseMaxStepInput")?.value, 10));
+      const mouseAccel = clampSetting("mouseAccelMs", parseInt(document.getElementById("mouseAccelInput")?.value, 10));
       const priorIdle = clampSetting("requirePriorIdleMs", parseInt(document.getElementById("priorIdleInput")?.value, 10));
       const chordalHold = clampSetting("chordalHold", parseInt(document.getElementById("chordalHoldSelect")?.value, 10));
       const retroTap = clampSetting("retroTap", parseInt(document.getElementById("retroTapSelect")?.value, 10));
@@ -798,6 +800,8 @@ function setupEventListeners() {
       setVal("layerLockTimeoutInput", layerLockTimeout);
       setVal("autoMouseLayerSelect", autoMouseLayer);
       setVal("mouseTimeoutInput", mouseTimeout);
+      setVal("mouseMaxStepInput", mouseMaxStep);
+      setVal("mouseAccelInput", mouseAccel);
       setVal("priorIdleInput", priorIdle);
       setVal("chordalHoldSelect", chordalHold);
       setVal("retroTapSelect", retroTap);
@@ -826,6 +830,8 @@ function setupEventListeners() {
         layerLockTimeoutMinutes: layerLockTimeout,
         autoMouseLayer: autoMouseLayer,
         mouseTimeoutMs: mouseTimeout,
+        mouseMaxStep: mouseMaxStep,
+        mouseAccelMs: mouseAccel,
         requirePriorIdleMs: priorIdle,
         chordalHold: chordalHold,
         chordalHoldExclusions: chordalExNormalize(oldSettings.chordalHoldExclusions),

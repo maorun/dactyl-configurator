@@ -26,7 +26,7 @@
  *   configMutex, preferences, pConfigCharacteristic, bleKeyboard,
  *   triLayerRules[6], numTriLayers (Tri-Layer-Regeln, Settings-Block),
  *   capsLedEnabled (Setting: Onboard-LED zeigt Caps Lock; nur der Master wertet es aus),
- *   deviceName, debounceMs, debounceMode, comboTimeoutMs, tappingTermMs, quickTapMs, requirePriorIdleMs, chordalHold, chordalHoldExclusions, retroTap, numWordLayer, bootLayer, autoShift, autoShiftMs, oneShotTimeoutMs, layerTimeoutMs, layerLockTimeoutMinutes, autoMouseLayer, mouseTimeoutMs, standbyTimeoutMinutes, deepSleepTimeoutMinutes,
+ *   deviceName, debounceMs, debounceMode, comboTimeoutMs, tappingTermMs, quickTapMs, requirePriorIdleMs, chordalHold, chordalHoldExclusions, retroTap, numWordLayer, bootLayer, autoShift, autoShiftMs, oneShotTimeoutMs, layerTimeoutMs, layerLockTimeoutMinutes, autoMouseLayer, mouseTimeoutMs, mouseMaxStep, mouseAccelMs, standbyTimeoutMinutes, deepSleepTimeoutMinutes,
  *   void handleConfigCommand(String, bool = false);
  *   void sendConfigNotification(String, bool = false);
  */
@@ -1702,11 +1702,10 @@ void debugMacroTick(unsigned long now) {
 // Mausbewegung (ACT_MOUSE_UP .. ACT_MOUSE_RIGHT_MOVE)
 // -----------------------------------------------------------------------------
 // Eine gehaltene Bewegungstaste schickt alle MOUSE_MOVE_INTERVAL_MS einen Schritt. Der Schritt wächst mit der
-// Haltezeit von 1 bis MOUSE_MOVE_MAX_STEP und fällt beim Loslassen sofort auf 0. Mehrere Tasten summieren sich.
+// Haltezeit von 1 bis mouseMaxStep (4..64, Standard 16) und fällt beim Loslassen sofort auf 0. Je mouseAccelMs
+// (20..300 ms, Standard 80) Haltezeit kommt ein Pixel dazu. Mehrere Tasten summieren sich.
 // Bewegung ist keine Repeat-Aktion und kein Combo-Ziel.
 #define MOUSE_MOVE_INTERVAL_MS 10
-#define MOUSE_MOVE_ACCEL_MS    80
-#define MOUSE_MOVE_MAX_STEP    16
 
 bool isMouseSpeedAction(uint16_t a) { return a == ACT_MOUSE_SLOW || a == ACT_MOUSE_FAST; }
 // MOUSE_SLOW und MOUSE_FAST laufen wie die Bewegungstasten (gehalten, kein Combo-Ziel, nicht wiederholbar), bewegen aber nichts
@@ -1831,8 +1830,8 @@ void autoMouseExpire(unsigned long now) {
 }
 
 int8_t mouseMoveStepFor(unsigned long heldMs) {
-  unsigned long step = 1 + heldMs / MOUSE_MOVE_ACCEL_MS;
-  return (int8_t)(step > MOUSE_MOVE_MAX_STEP ? MOUSE_MOVE_MAX_STEP : step);
+  unsigned long step = 1 + heldMs / mouseAccelMs;
+  return (int8_t)(step > mouseMaxStep ? mouseMaxStep : step);
 }
 
 void mouseMoveTick(unsigned long now) {
@@ -1857,7 +1856,7 @@ void mouseMoveTick(unsigned long now) {
   for (int r = 0; r < NUM_ROWS; r++) {
     for (int c = 0; c < NUM_COLS; c++) {
       if (!mouseMoveActive[r][c]) continue;
-      int step = speed == 1 ? 1 : speed == 2 ? MOUSE_MOVE_MAX_STEP : mouseMoveStepFor((unsigned long)(now - mouseMoveStartMs[r][c]));
+      int step = speed == 1 ? 1 : speed == 2 ? (int)mouseMaxStep : mouseMoveStepFor((unsigned long)(now - mouseMoveStartMs[r][c]));
       switch (mouseMoveAction[r][c]) {
         case ACT_MOUSE_UP: y -= step; break;
         case ACT_MOUSE_DOWN: y += step; break;
@@ -3972,6 +3971,14 @@ void loadKeymapFromNVS() {
     uint16_t at = preferences.getUShort("am_to", MOUSE_TIMEOUT_DEFAULT_MS);
     if (at >= MOUSE_TIMEOUT_MIN_MS && at <= MOUSE_TIMEOUT_MAX_MS) mouseTimeoutMs = at;
   }
+  if (preferences.isKey("mouse_max")) {
+    uint8_t mm = preferences.getUChar("mouse_max", MOUSE_MAX_STEP_DEFAULT);
+    if (mm >= MOUSE_MAX_STEP_MIN && mm <= MOUSE_MAX_STEP_MAX) mouseMaxStep = mm;
+  }
+  if (preferences.isKey("mouse_acc")) {
+    uint16_t ma = preferences.getUShort("mouse_acc", MOUSE_ACCEL_DEFAULT_MS);
+    if (ma >= MOUSE_ACCEL_MIN_MS && ma <= MOUSE_ACCEL_MAX_MS) mouseAccelMs = ma;
+  }
   if (preferences.isKey("layer_to")) {
     uint16_t lt = preferences.getUShort("layer_to", 0);
     if (lt == 0 || (lt >= LAYER_TIMEOUT_MIN_MS && lt <= LAYER_TIMEOUT_MAX_MS)) layerTimeoutMs = lt;
@@ -4386,6 +4393,24 @@ bool saveMouseTimeoutToNVS(uint16_t ms) {
   preferences.end();
   if (ok) mouseTimeoutMs = ms;
   Serial.printf("NVS: Maus-Zeitlimit %s: %u ms\n", ok ? "gespeichert" : "FEHLER", ms);
+  return ok;
+}
+
+bool saveMouseMaxStepToNVS(uint8_t step) {
+  if (!preferences.begin("dactyl", false)) return false;
+  bool ok = preferences.putUChar("mouse_max", step) > 0;
+  preferences.end();
+  if (ok) mouseMaxStep = step;
+  Serial.printf("NVS: Maus-Höchstschritt %s: %u\n", ok ? "gespeichert" : "FEHLER", step);
+  return ok;
+}
+
+bool saveMouseAccelToNVS(uint16_t ms) {
+  if (!preferences.begin("dactyl", false)) return false;
+  bool ok = preferences.putUShort("mouse_acc", ms) > 0;
+  preferences.end();
+  if (ok) mouseAccelMs = ms;
+  Serial.printf("NVS: Maus-Beschleunigung %s: %u ms\n", ok ? "gespeichert" : "FEHLER", ms);
   return ok;
 }
 

@@ -996,6 +996,18 @@
         </div>
 
         <div class="form-group">
+          <label for="mouseMaxStepInput">Maus-Höchstschritt (Pixel je 10 Millisekunden, 4 bis 64):</label>
+          <input type="number" id="mouseMaxStepInput" class="form-control" value="16" min="4" max="64">
+          <small class="form-hint">Größter Schritt einer gehaltenen Mausbewegungstaste. Ein höherer Wert hilft auf großen Displays. <code>MOUSE_SLOW</code> und <code>MOUSE_FAST</code> bleiben unverändert; <code>MOUSE_FAST</code> nutzt diesen Höchstschritt. Gilt je Hälfte. Erfordert Firmware-Version 70 oder neuer.</small>
+        </div>
+
+        <div class="form-group">
+          <label for="mouseAccelInput">Maus-Beschleunigung (Millisekunden je Stufe, 20 bis 300):</label>
+          <input type="number" id="mouseAccelInput" class="form-control" value="80" min="20" max="300">
+          <small class="form-hint">Nach dieser Haltezeit wächst der Schritt der Mausbewegungstaste um 1 Pixel. Ein kleiner Wert beschleunigt schneller, ein großer Wert erlaubt genaues Arbeiten. Gilt je Hälfte. Erfordert Firmware-Version 70 oder neuer.</small>
+        </div>
+
+        <div class="form-group">
           <label for="bootLayerSelect">Start-Ebene:</label>
           <select id="bootLayerSelect" class="form-control">
             <option value="0">Ebene 0 (Basis)</option>

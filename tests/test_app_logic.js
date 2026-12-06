@@ -3592,7 +3592,7 @@ asyncTests.push(["Sync: Schrittzahl passt zu den gesendeten Schritten", async ()
   assert.strictEqual(progress[0], 2);
   assert.strictEqual(progress.at(-1), 0);
   const steps = progress.slice(1, -1);
-  const settings = sent.filter(c => /^(SET_(STANDBY|SLEEP|DEV_NAME|DEBOUNCE|DEBOUNCE_MODE|COMBO_TIMEOUT|TAPPING_TERM|HOLD_MODE|QUICK_TAP|PRIOR_IDLE|CHORDAL_HOLD|CHORDAL_EX|TRI_LAYER|CAPS_LED|LEADER_TIMEOUT|LAYER_TIMEOUT|LAYER_LOCK_TIMEOUT|AUTO_MOUSE_LAYER|MOUSE_TIMEOUT|ONESHOT_TIMEOUT|AUTO_SHIFT|AUTO_SHIFT_TERM|RETRO_TAP|NUM_WORD_LAYER|BOOT_LAYER) |CLEAR_TAP_TERMS$|CLEAR_TTAPS$|CLEAR_HOLD_FLAVORS$|CLEAR_QUICK_TAPS$)/.test(c)).length;
+  const settings = sent.filter(c => /^(SET_(STANDBY|SLEEP|DEV_NAME|DEBOUNCE|DEBOUNCE_MODE|COMBO_TIMEOUT|TAPPING_TERM|HOLD_MODE|QUICK_TAP|PRIOR_IDLE|CHORDAL_HOLD|CHORDAL_EX|TRI_LAYER|CAPS_LED|LEADER_TIMEOUT|LAYER_TIMEOUT|LAYER_LOCK_TIMEOUT|AUTO_MOUSE_LAYER|MOUSE_TIMEOUT|MOUSE_MAX_STEP|MOUSE_ACCEL|ONESHOT_TIMEOUT|AUTO_SHIFT|AUTO_SHIFT_TERM|RETRO_TAP|NUM_WORD_LAYER|BOOT_LAYER) |CLEAR_TAP_TERMS$|CLEAR_TTAPS$|CLEAR_HOLD_FLAVORS$|CLEAR_QUICK_TAPS$)/.test(c)).length;
   const names = sent.filter(c => c.startsWith("SET_NAME ")).length;
   const keys = sent.filter(c => c.startsWith("SET_K ")).length;
   const combos = sent.filter(c => c.startsWith("ADD_COMBO ")).length;
@@ -3657,7 +3657,7 @@ test("Sync: CLEAR_TAP_TERMS ist optional, hasKeyTapTerms erkennt eigene Werte", 
   vm.runInContext(`${section("js/config-sync.js", "// Einstellungs-Befehle des vollen Syncs", "// One-Shot-Auto-Sync")}
     this.build = buildSettingCommands; this.has = hasKeyTapTerms;`, ctx);
   const cmds = JSON.parse(JSON.stringify(ctx.build({}, R)));
-  assert.deepStrictEqual(cmds.at(-3), { cmd: "CLEAR_TAP_TERMS", ack: "CLEAR_TAP_TERMS", optional: true, quietUnknown: true });
+  assert.deepStrictEqual(cmds.at(-5), { cmd: "CLEAR_TAP_TERMS", ack: "CLEAR_TAP_TERMS", optional: true, quietUnknown: true });
   assert.strictEqual(ctx.has([[[{ tap: "KEY_J", hold: "KEY_B", tapTerm: 300 }]]]), true);
   assert.strictEqual(ctx.has([[[{ tap: "KEY_J", hold: "KEY_B" }]]]), false);
   assert.strictEqual(ctx.has([[[{ tap: "KEY_J", tapTerm: 300 }]]]), false);
@@ -3806,7 +3806,7 @@ test("Hold-Tap-Variante je Taste: keyHoldFlavor, normalizeKeyCell, GET_CONFIG-Ze
   vm.createContext(ctx);
   vm.runInContext(`${section("js/config-sync.js", "// Einstellungs-Befehle des vollen Syncs", "// One-Shot-Auto-Sync")}
     this.build = buildSettingCommands; this.has = hasKeyHoldFlavors;`, ctx);
-  assert.deepStrictEqual(JSON.parse(JSON.stringify(ctx.build({}, R).at(-2))), { cmd: "CLEAR_HOLD_FLAVORS", ack: "CLEAR_HOLD_FLAVORS", optional: "args", quietUnknown: true });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(ctx.build({}, R).at(-4))), { cmd: "CLEAR_HOLD_FLAVORS", ack: "CLEAR_HOLD_FLAVORS", optional: "args", quietUnknown: true });
   assert.strictEqual(ctx.has([[[{ tap: "KEY_J", hold: "KEY_B", holdFlavor: 2 }]]]), true);
   assert.strictEqual(ctx.has([[[{ tap: "KEY_J", hold: "KEY_B" }]]]), false);
   assert.strictEqual(ctx.has([[[{ tap: "KEY_J", holdFlavor: 2 }]]]), false);
@@ -3848,7 +3848,7 @@ test("Quick-Tap je Taste: keyQuickTap, normalizeKeyCell, QTAP_DATA, Diff und Syn
   vm.createContext(ctx);
   vm.runInContext(`${section("js/config-sync.js", "// Einstellungs-Befehle des vollen Syncs", "// One-Shot-Auto-Sync")}
     this.build = buildSettingCommands; this.has = hasKeyQuickTaps;`, ctx);
-  assert.deepStrictEqual(JSON.parse(JSON.stringify(ctx.build({}, R).at(-1))), { cmd: "CLEAR_QUICK_TAPS", ack: "CLEAR_QUICK_TAPS", optional: "args", quietUnknown: true });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(ctx.build({}, R).at(-3))), { cmd: "CLEAR_QUICK_TAPS", ack: "CLEAR_QUICK_TAPS", optional: "args", quietUnknown: true });
   assert.strictEqual(ctx.has([[[{ tap: "KEY_J", hold: "KEY_B", quickTap: 0 }]]]), true);
   assert.strictEqual(ctx.has([[[{ tap: "KEY_J", hold: "KEY_B" }]]]), false);
   assert.strictEqual(ctx.has(undefined), false);
@@ -3900,8 +3900,8 @@ test("Sync: countSyncSteps zählt jeden Einstellungs-Befehl und jede Combo", () 
   assert.strictEqual(ctx.count(6, 8, 0, 0, 0) - ctx.count(6, 8, 0), 1);
   assert.strictEqual(ctx.count(6, 8, 0, 0, 3) - ctx.count(6, 8, 0, 0, 0), 3);
   const cmds = ctx.build({}, R);
-  assert.strictEqual(cmds.length, 29);
-  assert.deepStrictEqual(JSON.parse(JSON.stringify(cmds.filter(c => c.optional).map(c => c.ack))), ["SET_TAPPING_TERM", "SET_HOLD_MODE", "SET_QUICK_TAP", "SET_PRIOR_IDLE", "SET_CHORDAL_HOLD", "SET_TRI_LAYER", "SET_CAPS_LED", "SET_LEADER_TIMEOUT", "SET_LAYER_TIMEOUT", "SET_LAYER_LOCK_TIMEOUT", "SET_AUTO_MOUSE_LAYER", "SET_MOUSE_TIMEOUT", "SET_ONESHOT_TIMEOUT", "SET_AUTO_SHIFT", "SET_AUTO_SHIFT_TERM", "SET_RETRO_TAP", "SET_DEBOUNCE_MODE", "SET_NUM_WORD_LAYER", "SET_BOOT_LAYER", "SET_CHORDAL_EX", "CLEAR_TTAPS", "CLEAR_TAP_TERMS", "CLEAR_HOLD_FLAVORS", "CLEAR_QUICK_TAPS"]);
+  assert.strictEqual(cmds.length, 31);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(cmds.filter(c => c.optional).map(c => c.ack))), ["SET_TAPPING_TERM", "SET_HOLD_MODE", "SET_QUICK_TAP", "SET_PRIOR_IDLE", "SET_CHORDAL_HOLD", "SET_TRI_LAYER", "SET_CAPS_LED", "SET_LEADER_TIMEOUT", "SET_LAYER_TIMEOUT", "SET_LAYER_LOCK_TIMEOUT", "SET_AUTO_MOUSE_LAYER", "SET_MOUSE_TIMEOUT", "SET_ONESHOT_TIMEOUT", "SET_AUTO_SHIFT", "SET_AUTO_SHIFT_TERM", "SET_RETRO_TAP", "SET_DEBOUNCE_MODE", "SET_NUM_WORD_LAYER", "SET_BOOT_LAYER", "SET_CHORDAL_EX", "CLEAR_TTAPS", "CLEAR_TAP_TERMS", "CLEAR_HOLD_FLAVORS", "CLEAR_QUICK_TAPS", "SET_MOUSE_MAX_STEP", "SET_MOUSE_ACCEL"]);
   assert.strictEqual(cmds[7].cmd, "SET_QUICK_TAP 0");
   assert.strictEqual(ctx.build({ quickTapMs: 120 }, R)[7].cmd, "SET_QUICK_TAP 120");
   assert.strictEqual(ctx.build({ quickTapMs: 900 }, R)[7].cmd, "SET_QUICK_TAP 500");
@@ -3919,7 +3919,7 @@ test("Sync: countSyncSteps zählt jeden Einstellungs-Befehl und jede Combo", () 
   assert.strictEqual(cmds[11].cmd, "SET_CAPS_LED 0");
   assert.strictEqual(ctx.build({ capsLed: 1 }, R)[11].cmd, "SET_CAPS_LED 1");
   // Die linke Hälfte hat keinen Host: kein Befehl
-  assert.strictEqual(ctx.build({ capsLed: 1 }, L).length, 28);
+  assert.strictEqual(ctx.build({ capsLed: 1 }, L).length, 30);
   // Auto Shift: Modus 0..4, Zeitlimit 50..500 (Standard 175); beide Befehle sind optional (ältere Firmware)
   const asCmd = (c, a) => c.find(x => x.ack === a);
   assert.strictEqual(asCmd(cmds, "SET_AUTO_SHIFT").cmd, "SET_AUTO_SHIFT 0");
@@ -8924,6 +8924,31 @@ test("Einstellung layerLockTimeoutMinutes: Bereich, Normalisierung, Befehl und A
   assert.ok(serial.includes("am.llt") && serial.includes("layerLockTimeoutInput"));
   assert.ok(read("js/config-sync.js").includes('SET_LAYER_LOCK_TIMEOUT ${clampSetting("layerLockTimeoutMinutes"'));
   assert.ok(read("index.html").includes('id="layerLockTimeoutInput"') && read("js/editor-events.js").includes("layerLockTimeoutMinutes: layerLockTimeout"));
+});
+
+test("Einstellung mouseMaxStep/mouseAccelMs: Bereich, Normalisierung, Befehle und AUTO_MOUSE-Felder mms und mac", () => {
+  assert.strictEqual(api.clampSetting("mouseMaxStep", 3), 4);
+  assert.strictEqual(api.clampSetting("mouseMaxStep", 65), 64);
+  assert.strictEqual(api.clampSetting("mouseMaxStep", 4), 4);
+  assert.strictEqual(api.clampSetting("mouseMaxStep", 64), 64);
+  assert.strictEqual(api.clampSetting("mouseMaxStep", "x"), 16);
+  assert.strictEqual(api.clampSetting("mouseAccelMs", 19), 20);
+  assert.strictEqual(api.clampSetting("mouseAccelMs", 301), 300);
+  assert.strictEqual(api.clampSetting("mouseAccelMs", "x"), 80);
+  const norm = api.normalizeConfig(JSON.parse(JSON.stringify(R.defaultConfig)), R).settings;
+  assert.strictEqual(norm.mouseMaxStep, 16);
+  assert.strictEqual(norm.mouseAccelMs, 80);
+  assert.strictEqual(api.settingsFromDeviceInfo({ mms: 40, mac: 120 }, {}).mouseMaxStep, 40);
+  assert.strictEqual(api.settingsFromDeviceInfo({ mms: 40, mac: 120 }, {}).mouseAccelMs, 120);
+  const serial = read("js/serial.js");
+  assert.ok(serial.includes("am.mms") && serial.includes("am.mac") && serial.includes("mouseMaxStepInput") && serial.includes("mouseAccelInput"));
+  const sync = read("js/config-sync.js");
+  assert.ok(sync.includes('SET_MOUSE_MAX_STEP ${clampSetting("mouseMaxStep"') && sync.includes('SET_MOUSE_ACCEL ${clampSetting("mouseAccelMs"'));
+  const html = read("index.html");
+  assert.match(html, /id="mouseMaxStepInput"[^>]*min="4"[^>]*max="64"/);
+  assert.match(html, /id="mouseAccelInput"[^>]*min="20"[^>]*max="300"/);
+  assert.ok(read("js/editor-events.js").includes("mouseMaxStep: mouseMaxStep") && read("js/editor-events.js").includes("mouseAccelMs: mouseAccel"));
+  assert.ok(read("app.js").includes('setVal("mouseMaxStepInput"') && read("app.js").includes('setVal("mouseAccelInput"'));
 });
 
 test("Einstellung layerTimeoutMs: Bereich, Normalisierung und DEVICE_INFO-Feld lt", () => {

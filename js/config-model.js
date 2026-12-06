@@ -25,6 +25,8 @@ const SETTINGS_RANGES = {
   layerTimeoutMs: [0, 60000, 0],    // 0 = aus, sonst 1000..60000 (kleinere Werte werden 1000)
   autoMouseLayer: [0, 255, 255],    // 0..7 = Ebene, 255 = aus (8..254 werden 255)
   mouseTimeoutMs: [100, 2000, 500],
+  mouseMaxStep: [4, 64, 16],
+  mouseAccelMs: [20, 300, 80],
   requirePriorIdleMs: [0, 500, 0],
   chordalHold: [0, 1, 0],
   retroTap: [0, 1, 0],
@@ -1616,6 +1618,8 @@ function normalizeConfig(cfg, profile) {
     layerLockTimeoutMinutes: clampSetting("layerLockTimeoutMinutes", s.layerLockTimeoutMinutes ?? 0),
     autoMouseLayer: clampSetting("autoMouseLayer", s.autoMouseLayer ?? 255),
     mouseTimeoutMs: clampSetting("mouseTimeoutMs", s.mouseTimeoutMs ?? 500),
+    mouseMaxStep: clampSetting("mouseMaxStep", s.mouseMaxStep ?? 16),
+    mouseAccelMs: clampSetting("mouseAccelMs", s.mouseAccelMs ?? 80),
     requirePriorIdleMs: clampSetting("requirePriorIdleMs", s.requirePriorIdleMs ?? 0),
     chordalHold: clampSetting("chordalHold", s.chordalHold ?? 0),
     chordalHoldExclusions: chordalExNormalize(s.chordalHoldExclusions),
@@ -2705,7 +2709,7 @@ function settingsFromDeviceInfo(info, base) {
   const map = {
     standby_timeout: "standbyTimeoutMinutes", sleep_timeout: "sleepTimeoutMinutes", debounce_ms: "debounceMs", dm: "debounceMode",
     combo_timeout_ms: "comboTimeoutMs", tapping_term_ms: "tappingTermMs", hold_tap_mode: "holdTapMode",
-    quick_tap_ms: "quickTapMs", qt: "quickTapMs", leader_timeout_ms: "leaderTimeoutMs", ld: "leaderTimeoutMs", lt: "layerTimeoutMs", require_prior_idle_ms: "requirePriorIdleMs", pi: "requirePriorIdleMs", chordal_hold: "chordalHold", rt: "retroTap", nwl: "numWordLayer", bl: "bootLayer", ot: "oneShotTimeoutMs", aml: "autoMouseLayer", amt: "mouseTimeoutMs", llt: "layerLockTimeoutMinutes",
+    quick_tap_ms: "quickTapMs", qt: "quickTapMs", leader_timeout_ms: "leaderTimeoutMs", ld: "leaderTimeoutMs", lt: "layerTimeoutMs", require_prior_idle_ms: "requirePriorIdleMs", pi: "requirePriorIdleMs", chordal_hold: "chordalHold", rt: "retroTap", nwl: "numWordLayer", bl: "bootLayer", ot: "oneShotTimeoutMs", aml: "autoMouseLayer", amt: "mouseTimeoutMs", llt: "layerLockTimeoutMinutes", mms: "mouseMaxStep", mac: "mouseAccelMs",
     as: "autoShift", at: "autoShiftMs"
   };
   for (const [key, field] of Object.entries(map)) if (info[key] !== undefined) out[field] = info[key];

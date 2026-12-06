@@ -157,8 +157,19 @@ test("Einstellung autoMouseLayer/mouseTimeoutMs: beide Sketche deklarieren sie, 
   const logic = readLogicSources();
   assert.ok(logic.includes('{"SET_AUTO_MOUSE_LAYER ", CFG_MATCH_PREFIX, cfgCmd_SET_AUTO_MOUSE_LAYER,') && logic.includes('"am_layer"'), "Befehl oder NVS-Schlüssel am_layer fehlt");
   assert.ok(logic.includes('{"SET_MOUSE_TIMEOUT ", CFG_MATCH_PREFIX, cfgCmd_SET_MOUSE_TIMEOUT,') && logic.includes('"am_to"'), "Befehl oder NVS-Schlüssel am_to fehlt");
-  assert.ok(logic.includes('AUTO_MOUSE:{\\"aml\\":%u,\\"amt\\":%u,\\"llt\\":%u,\\"dm\\":%u}'), "AUTO_MOUSE-Zeile fehlt (DEVICE_INFO hat keine Reserve)");
+  assert.ok(logic.includes('AUTO_MOUSE:{\\"aml\\":%u,\\"amt\\":%u,\\"llt\\":%u,\\"dm\\":%u,\\"mms\\":%u,\\"mac\\":%u}'), "AUTO_MOUSE-Zeile fehlt (DEVICE_INFO hat keine Reserve)");
   assert.ok(read("server.py").includes('uint8_t autoMouseLayer = {values["autoMouseLayer"]};') && read("server.py").includes('uint16_t mouseTimeoutMs = {values["mouseTimeoutMs"]};'), "server.py rendert die Einstellungen nicht");
+});
+
+test("Einstellung mouseMaxStep/mouseAccelMs: beide Sketche deklarieren sie, DactylLogic.h setzt und speichert sie, der Server rendert sie", () => {
+  for (const [name, src] of [["dactyl_right.ino", read("firmware/dactyl_right/dactyl_right.ino")], ["dactyl_left.ino", read("firmware/dactyl_left/dactyl_left.ino")]]) {
+    assert.ok(/^uint8_t mouseMaxStep = 16;$/m.test(src), `${name}: mouseMaxStep fehlt im Sketch`);
+    assert.ok(/^uint16_t mouseAccelMs = 80;$/m.test(src), `${name}: mouseAccelMs fehlt im Sketch`);
+  }
+  const logic = readLogicSources();
+  assert.ok(logic.includes('{"SET_MOUSE_MAX_STEP ", CFG_MATCH_PREFIX, cfgCmd_SET_MOUSE_MAX_STEP,') && logic.includes('"mouse_max"'), "Befehl oder NVS-Schlüssel mouse_max fehlt");
+  assert.ok(logic.includes('{"SET_MOUSE_ACCEL ", CFG_MATCH_PREFIX, cfgCmd_SET_MOUSE_ACCEL,') && logic.includes('"mouse_acc"'), "Befehl oder NVS-Schlüssel mouse_acc fehlt");
+  assert.ok(read("server.py").includes('uint8_t mouseMaxStep = {values["mouseMaxStep"]};') && read("server.py").includes('uint16_t mouseAccelMs = {values["mouseAccelMs"]};'), "server.py rendert die Einstellungen nicht");
 });
 
 test("Einstellung debounceMode: beide Sketche deklarieren sie, DactylLogic.h setzt sie, der Server rendert sie", () => {

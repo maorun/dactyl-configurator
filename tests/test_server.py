@@ -3304,6 +3304,112 @@ class TestServerHttp(unittest.TestCase):
         finally:
             restore()
 
+    def make_backups(self, count, side="R", start=0, t=1_800_000_000.0):
+        names = []
+        for i in range(start, start + count):
+            cfg = {"layers": [[[{"tap": "KEY_A"}]]], "layerNames": [f"v{i}"]}
+            names.append(server.create_backup(cfg, side, "flash", now=t + i)[:-len(".json")])
+        return names
+
+    def test_pinned_backup_survives_the_rotation(self):
+        restore = self.with_backup_dirs()
+        try:
+            names = self.make_backups(1)
+            pinned = names[0]
+            server.set_backup_pin("R", pinned, True)
+            self.make_backups(24, start=1)
+            backups = server.load_backups("R")["backups"]
+            unpinned = [b for b in backups if not b["pinned"]]
+            self.assertEqual(len(unpinned), server.MAX_BACKUPS)
+            self.assertEqual([b["id"] for b in backups if b["pinned"]], [pinned])
+            self.assertEqual(len(backups), server.MAX_BACKUPS + 1)
+            # Ein gelöstes Backup fällt mit der nächsten Rotation weg
+            server.set_backup_pin("R", pinned, False)
+            self.make_backups(1, start=25)
+            ids = [b["id"] for b in server.load_backups("R")["backups"]]
+            self.assertNotIn(pinned, ids)
+            self.assertEqual(len(ids), server.MAX_BACKUPS)
+        finally:
+            restore()
+
+    def test_pin_limit_unknown_id_and_sides(self):
+        restore = self.with_backup_dirs()
+        try:
+            names = self.make_backups(server.MAX_PINNED_BACKUPS + 1)
+            for name in names[:server.MAX_PINNED_BACKUPS]:
+                server.set_backup_pin("R", name, True)
+            # Erneutes Anheften zählt nicht doppelt
+            server.set_backup_pin("R", names[0], True)
+            with self.assertRaises(ValueError):
+                server.set_backup_pin("R", names[-1], True)
+            with self.assertRaises(server.BackupNotFound):
+                server.set_backup_pin("R", "backup-999999-20270101-000000-000", True)
+            with self.assertRaises(server.BackupNotFound):
+                server.set_backup_pin("R", "../pins", True)
+            # Die andere Hälfte hat eigene Backups und eigene Pins
+            with self.assertRaises(server.BackupNotFound):
+                server.set_backup_pin("L", names[0], True)
+        finally:
+            restore()
+
+    def test_corrupt_pin_file_stops_the_rotation_and_can_be_rebuilt(self):
+        restore = self.with_backup_dirs()
+        try:
+            names = self.make_backups(1)
+            server.set_backup_pin("R", names[0], True)
+            with open(os.path.join(server.BACKUP_DIR, server.BACKUP_PINS_FILE), "w", encoding="utf-8") as f:
+                f.write("{kaputt")
+            loaded = server.load_backups("R")
+            self.assertFalse(loaded["backups"][0]["pinned"])
+            self.assertTrue(loaded["pinsUnreadable"])
+            # Mit unlesbarer pins.json löscht die Rotation nichts: das angeheftete Backup bleibt erhalten
+            self.make_backups(server.MAX_BACKUPS + 4, start=1)
+            self.assertIn(names[0], [b["id"] for b in server.load_backups("R")["backups"]])
+            self.assertEqual(len(server.backup_file_names(server.BACKUP_DIR)), server.MAX_BACKUPS + 5)
+            # Neues Anheften baut die Datei neu auf; danach rotiert es wieder
+            server.set_backup_pin("R", names[0], True)
+            self.assertEqual(server.read_backup_pins(server.BACKUP_DIR), {names[0]})
+            self.assertNotIn("pinsUnreadable", server.load_backups("R"))
+            self.make_backups(1, start=100)
+            self.assertEqual(len(server.backup_file_names(server.BACKUP_DIR)), server.MAX_BACKUPS + 1)
+            self.assertIn(names[0], [b["id"] for b in server.load_backups("R")["backups"] if b["pinned"]])
+        finally:
+            restore()
+
+    def test_failed_pin_cleanup_does_not_fail_the_backup(self):
+        restore = self.with_backup_dirs()
+        try:
+            names = self.make_backups(1)
+            server.set_backup_pin("R", names[0], True)
+            os.remove(os.path.join(server.BACKUP_DIR, names[0] + ".json"))
+            with mock.patch.object(server, "write_backup_pins", side_effect=OSError("Platte voll")):
+                created = server.create_backup({"layers": [[[{"tap": "KEY_B"}]]]}, "R", "flash", now=1_800_000_100.0)
+            self.assertIsNotNone(created)
+            self.assertEqual(len(server.backup_file_names(server.BACKUP_DIR)), 1)
+        finally:
+            restore()
+
+    def test_unknown_pin_id_message_is_bounded(self):
+        restore = self.with_backup_dirs()
+        try:
+            with self.assertRaises(server.BackupNotFound) as ctx:
+                server.set_backup_pin("R", "x" * 5000, True)
+            self.assertLess(len(str(ctx.exception)), 200)
+        finally:
+            restore()
+
+    def test_rotation_drops_pins_of_deleted_files(self):
+        restore = self.with_backup_dirs()
+        try:
+            names = self.make_backups(2)
+            server.set_backup_pin("R", names[0], True)
+            server.set_backup_pin("R", names[1], True)
+            os.remove(os.path.join(server.BACKUP_DIR, names[0] + ".json"))
+            self.make_backups(1, start=2)
+            self.assertEqual(server.read_backup_pins(server.BACKUP_DIR), {names[1]})
+        finally:
+            restore()
+
     def test_backup_order_survives_a_clock_set_back(self):
         restore = self.with_backup_dirs()
         try:
@@ -3440,6 +3546,43 @@ class TestServerHttp(unittest.TestCase):
             self.assertEqual(status, 200)
         finally:
             server.save_config_and_firmware, server.flash_firmware = old
+            restore()
+
+    def test_backups_endpoint_pins_and_unpins(self):
+        restore = self.with_backup_dirs()
+        hdr = {"Origin": "http://localhost:8088"}
+        try:
+            names = self.make_backups(server.MAX_PINNED_BACKUPS + 1)
+            for name in names[:server.MAX_PINNED_BACKUPS]:
+                status, _ = self.request("POST", f"/api/backups?side=R&pin={name}", headers=hdr)
+                self.assertEqual(status, 200)
+            status, body = self.request("GET", "/api/backups?side=R")
+            self.assertEqual(sum(b["pinned"] for b in json.loads(body)["backups"]), server.MAX_PINNED_BACKUPS)
+            status, _ = self.request("POST", f"/api/backups?side=R&pin={names[-1]}", headers=hdr)
+            self.assertEqual(status, 400)
+            status, _ = self.request("POST", "/api/backups?side=R&pin=backup-999999-20270101-000000-000", headers=hdr)
+            self.assertEqual(status, 404)
+            status, _ = self.request("POST", "/api/backups?side=R&unpin=backup-999999-20270101-000000-000", headers=hdr)
+            self.assertEqual(status, 404)
+            status, _ = self.request("POST", f"/api/backups?side=R&pin={names[0]}&unpin={names[0]}", headers=hdr)
+            self.assertEqual(status, 400)
+            status, _ = self.request("POST", f"/api/backups?side=R&unpin={names[0]}", headers=hdr)
+            self.assertEqual(status, 200)
+            status, _ = self.request("POST", f"/api/backups?side=R&pin={names[-1]}", headers=hdr)
+            self.assertEqual(status, 200)
+            status, _ = self.request("POST", f"/api/backups?side=X&pin={names[0]}", headers=hdr)
+            self.assertEqual(status, 400)
+            # Leerer Wert, fehlende Hälfte und die andere Hälfte
+            status, _ = self.request("POST", "/api/backups?side=R&pin=", headers=hdr)
+            self.assertEqual(status, 404)
+            # Ohne side gilt die rechte Hälfte; names[1] ist dort schon angeheftet
+            status, _ = self.request("POST", f"/api/backups?pin={names[1]}", headers=hdr)
+            self.assertEqual(status, 200)
+            status, _ = self.request("POST", f"/api/backups?side=L&pin={names[0]}", headers=hdr)
+            self.assertEqual(status, 404)
+            status, _ = self.request("POST", f"/api/backups?side=R&pin={names[0]}&pin={names[1]}", headers=hdr)
+            self.assertEqual(status, 400)
+        finally:
             restore()
 
     def test_compile_ota_endpoint_checks_side(self):

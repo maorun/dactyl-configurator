@@ -75,6 +75,9 @@ MAX_PROFILES = 32
 BACKUP_DIR = os.path.join(DATA_DIR, "config_backups", "right")
 LEFT_BACKUP_DIR = os.path.join(DATA_DIR, "config_backups", "left")
 MAX_BACKUPS = 20
+# Angeheftete Backups löscht das Aufräumen nie; sie zählen nicht gegen MAX_BACKUPS. Höchstens so viele je Hälfte
+MAX_PINNED_BACKUPS = 10
+BACKUP_PINS_FILE = "pins.json"
 # Ein Sync legt höchstens alle 10 Minuten ein Backup an (der Live-Sync läuft nach jeder Änderung); ein Flash immer
 BACKUP_MIN_INTERVAL_S = 600
 BACKUP_REASONS = ("sync", "flash")
@@ -1543,6 +1546,55 @@ def read_backup_file(path):
         return None
     return data if isinstance(data, dict) else None
 
+def backup_id_of(name):
+    """ID eines Backups (Dateiname ohne .json)."""
+    return name[:-len(".json")]
+
+
+class BackupNotFound(LookupError):
+    """Das Backup mit dieser ID gibt es in dem Ordner dieser Hälfte nicht."""
+
+
+def read_backup_pins(folder):
+    """Menge der angehefteten Backup-Namen (ohne .json) oder None, wenn pins.json existiert, aber unlesbar ist.
+    Eine fehlende Datei ergibt eine leere Menge. None hält die Rotation an: sonst zählte jedes Backup als lose."""
+    try:
+        with open(os.path.join(folder, BACKUP_PINS_FILE), "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        return set()
+    except (OSError, ValueError):
+        return None
+    pinned = data.get("pinned") if isinstance(data, dict) else None
+    if not isinstance(pinned, list):
+        return None
+    return {p for p in pinned if isinstance(p, str)}
+
+def write_backup_pins(folder, pins):
+    write_file_atomic(os.path.join(folder, BACKUP_PINS_FILE), json.dumps({"pinned": sorted(pins)}, indent=2))
+
+def set_backup_pin(side, backup_id, pinned):
+    """Heftet ein Backup an oder löst es. Ein unbekannter Name ergibt BackupNotFound, das 11. Anheften ValueError.
+    Ein schon angeheftetes Backup erneut anzuheften und ein loses zu lösen ist ohne Wirkung."""
+    folder = side_paths(side)["backups"]
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, ".lock"), "a", encoding="utf-8") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        existing = {backup_id_of(n) for n in backup_file_names(folder)}
+        if not isinstance(backup_id, str) or backup_id not in existing:
+            shown = backup_id[:60] if isinstance(backup_id, str) else "?"
+            raise BackupNotFound(f"Backup nicht gefunden: {shown}")
+        # Pins ohne Datei (von Hand gelöscht) zählen nicht. Eine unlesbare pins.json beginnt neu: die Rotation
+        # hat bis dahin nichts gelöscht, der Nutzer heftet die Backups erneut an
+        pins = (read_backup_pins(folder) or set()) & existing
+        if pinned:
+            if backup_id not in pins and len(pins) >= MAX_PINNED_BACKUPS:
+                raise ValueError(f"Höchstens {MAX_PINNED_BACKUPS} angeheftete Backups je Hälfte.")
+            pins.add(backup_id)
+        else:
+            pins.discard(backup_id)
+        write_backup_pins(folder, pins)
+
 def config_fingerprint(config):
     return json.dumps(config, sort_keys=True, separators=(",", ":"))
 
@@ -1577,17 +1629,31 @@ def create_backup(config, side="R", reason="sync", now=None):
         saved_at = time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(now))
         write_file_atomic(os.path.join(folder, name),
                           json.dumps({"created": now, "savedAt": saved_at, "reason": reason, "config": config}, indent=2))
-        for old in backup_file_names(folder)[MAX_BACKUPS:]:
-            try:
-                os.remove(os.path.join(folder, old))
-            except FileNotFoundError:
-                pass
+        pins = read_backup_pins(folder)
+        # Eine unlesbare pins.json hält die Rotation an: kein angeheftetes Backup darf verloren gehen
+        if pins is not None:
+            remaining = backup_file_names(folder)
+            unpinned = [n for n in remaining if backup_id_of(n) not in pins]
+            for old in unpinned[MAX_BACKUPS:]:
+                try:
+                    os.remove(os.path.join(folder, old))
+                except FileNotFoundError:
+                    pass
+            # Pins ohne Datei entfernen, damit pins.json nicht wächst
+            alive = {backup_id_of(n) for n in backup_file_names(folder)}
+            if pins - alive:
+                try:
+                    write_backup_pins(folder, pins & alive)
+                except OSError:
+                    pass  # Das Aufräumen ist optional: das Backup existiert bereits
     return name
 
 def load_backups(side="R"):
     """Backups einer Hälfte, neueste zuerst: { backups: [{ id, savedAt, reason, config }], skipped }.
     Ein unlesbares oder ungültiges Backup wird übersprungen und nur gezählt."""
     folder = side_paths(side)["backups"]
+    stored_pins = read_backup_pins(folder)
+    pins = stored_pins or set()
     backups, skipped = [], 0
     for name in backup_file_names(folder):
         data = read_backup_file(os.path.join(folder, name))
@@ -1601,8 +1667,13 @@ def load_backups(side="R"):
             continue
         reason = data.get("reason") if data.get("reason") in BACKUP_REASONS else "sync"
         saved_at = data.get("savedAt") if isinstance(data.get("savedAt"), str) else ""
-        backups.append({"id": name[:-len(".json")], "savedAt": saved_at, "reason": reason, "config": config})
-    return {"backups": backups, "skipped": skipped}
+        backups.append({"id": backup_id_of(name), "savedAt": saved_at, "reason": reason,
+                        "pinned": backup_id_of(name) in pins, "config": config})
+    result = {"backups": backups, "skipped": skipped}
+    # Nur bei einer unlesbaren pins.json: die Antwort bleibt sonst unverändert
+    if stored_pins is None:
+        result["pinsUnreadable"] = True
+    return result
 
 class NvsEmptyError(RuntimeError):
     """Die gelesene NVS-Partition ist gelöscht (nur 0xFF): es gibt nichts zu sichern."""
@@ -2530,6 +2601,26 @@ class ConfiguratorHandler(http.server.SimpleHTTPRequestHandler):
             return
 
         if path == "/api/backups":
+            # Ein leerer Wert (pin=) bleibt ein Pin-Aufruf und endet bei 404, nicht im Config-Pfad
+            query = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
+            pin, unpin = query.get("pin"), query.get("unpin")
+            if pin is not None or unpin is not None:
+                if pin is not None and unpin is not None or len(pin or unpin) != 1:
+                    self.send_json(400, {"success": False, "error": "Genau einen Parameter 'pin' oder 'unpin' angeben."})
+                    return
+                try:
+                    set_backup_pin(side, (pin or unpin)[0], pin is not None)
+                except BackupNotFound as e:
+                    self.send_json(404, {"success": False, "error": str(e)})
+                    return
+                except ValueError as e:
+                    self.send_json(400, {"success": False, "error": str(e)})
+                    return
+                except OSError as e:
+                    self.send_json(500, {"success": False, "error": str(e)})
+                    return
+                self.send_json(200, {"success": True, "pinned": pin is not None})
+                return
             config = self.read_json_body()
             if config is None:
                 return

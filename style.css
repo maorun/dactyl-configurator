@@ -2669,3 +2669,19 @@ body {
 .ble-rssi[data-level="fair"] .ble-rssi-bar.is-on { background: #d9a400; }
 .ble-rssi[data-level="weak"] .ble-rssi-bar.is-on { background: #d64545; }
 .ble-rssi-text { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+
+.history-chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 48px;
+  min-width: 120px;
+}
+
+.history-bar {
+  flex: 0 0 6px;
+  min-height: 2px;
+  height: calc(var(--history-share, 0) * 1%);
+  border-radius: 2px 2px 0 0;
+  background: rgba(245, 158, 11, 0.7);
+}

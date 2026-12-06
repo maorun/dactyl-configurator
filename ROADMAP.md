@@ -59,15 +59,6 @@ Rules for this file:
 - **Goal:** In config mode, the firmware sends `CONFIG_LEFT:<seconds>` every 15 s and after each `OK` answer. The pill `#configModeStatusPill` shows the remaining time. Below 30 s, the pill changes color and the app offers a button that sends `GET_INFO` to restart the timer. The line goes only over the config characteristic and USB serial, never in keyboard mode.
 - **Acceptance test:** `firmware/tests/test_firmware_logic.cpp` checks the line at entry, after a command and its absence in keyboard mode. `tests/test_app_logic.js` checks the parser and the color threshold.
 
-### Typing statistics history per day (`typingHistory`)
-
-- **Rank:** Feature model. Total 24/40 (typing 3, configuration 4, harmony 7, safety 10). Effort S. Estimate.
-- **Area:** app, heatmap.
-- **Code:** `js/heatmap.js` (`computeLiveWpm`, `serializeTypingStats`, `localStorage`), `js/config-model.js` (`recordKeyPress`), `index.html`.
-- **Problem:** The app shows the live WPM of the last 10 s and the total key counts. It keeps no history. The user cannot see if a layout change makes the typing faster or slower over some days.
-- **Goal:** Store per half and per day the number of key presses, the number of `Backspace` presses and the median WPM of the active typing windows. Keep the last 60 days in `localStorage`. Show a small bar chart in the heatmap panel. Add the history to the JSON export.
-- **Acceptance test:** `tests/test_app_logic.js` checks the day bucket across midnight, the 60-day limit, the median and the export field. A corrupt stored history gives an empty history and no error.
-
 ### Mouse speed settings per half (`mouseMaxStep`, `mouseAccelMs`)
 
 - **Rank:** Feature model. Total 24/40 (typing 5, configuration 4, harmony 7, safety 8). Effort M. Estimate.

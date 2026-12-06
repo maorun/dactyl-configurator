@@ -16,6 +16,7 @@ function saveHeatmapNow() {
     clearTimeout(heatmapSaveTimer);
     heatmapSaveTimer = null;
   }
+  for (const side of Dactyl.SIDE_IDS) flushHistoryWindow(typingStatsFor(side), Date.now());
   try {
     for (const side of Dactyl.SIDE_IDS) {
       localStorage.setItem(SIDE_PROFILES[side].heatmapStorageKey, JSON.stringify(serializeTypingStats(typingStatsFor(side))));
@@ -88,6 +89,8 @@ function updateLiveWpmPill(nowMs = Date.now()) {
 
 // WPM und Anschläge der bearbeiteten Hälfte
 function updateTypingStatsUI() {
+  // Ein abgelaufenes Tippfenster zählt auch ohne weiteren Anschlag; danach speichern
+  if (Dactyl.SIDE_IDS.map(side => flushHistoryWindow(typingStatsFor(side), Date.now())).some(Boolean)) saveHeatmapSoon();
   const stats = typingStatsFor(editSide);
   const wpmEl = document.getElementById("liveWpm");
   const totalEl = document.getElementById("liveKeyTotal");
@@ -95,6 +98,26 @@ function updateTypingStatsUI() {
   if (totalEl) totalEl.textContent = String(stats.total);
   updateLiveWpmPill();
   updateFingerLoadUI();
+  updateTypingHistoryChart();
+}
+
+// Balkendiagramm der Anschläge je Tag der bearbeiteten Hälfte (typingHistory); Tooltip: Backspace und Median-WPM
+function updateTypingHistoryChart() {
+  const chart = document.getElementById("typingHistoryChart");
+  if (!chart) return;
+  const days = typingHistoryDays(typingStatsFor(editSide));
+  const signature = JSON.stringify(days);
+  if (chart.dataset.signature === signature) return; // unverändert: kein Neuaufbau
+  chart.dataset.signature = signature;
+  const max = days.reduce((m, d) => Math.max(m, d.keys), 0);
+  chart.textContent = "";
+  for (const d of days) {
+    const bar = document.createElement("span");
+    bar.className = "history-bar";
+    bar.style.setProperty("--history-share", String(max ? Math.max(4, Math.round(d.keys / max * 100)) : 0));
+    bar.title = `${d.day}: ${d.keys} Anschläge, ${d.backspaces} Backspace, Median ${d.medianWpm === null ? "-" : d.medianWpm + " WPM"}`;
+    chart.appendChild(bar);
+  }
 }
 
 function formatShare(share) {
@@ -311,7 +334,7 @@ function initHeatmapUI() {
   if (reset) {
     reset.addEventListener("click", () => {
       const profile = activeProfile();
-      if (!confirm(`Tasten-Statistik (Heatmap & Anschläge) der ${profile.label} zurücksetzen?`)) return;
+      if (!confirm(`Tasten-Statistik (Heatmap, Anschläge und Verlauf der letzten 60 Tage) der ${profile.label} zurücksetzen?`)) return;
       ergonomicSwappedFor(editSide).clear();
       sideStore.save(editSide, { typingStats: resetKeyPressStats(typingStatsFor(editSide)) });
       if (heatmapSaveTimer) saveHeatmapNow();

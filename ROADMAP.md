@@ -140,15 +140,6 @@ Rules for this file:
 - **Goal:** Extend the mouse report to 5 buttons (`USAGE_MAXIMUM (5)`, 3 padding bits). Add the actions `MOUSE_BACK` and `MOUSE_FORWARD` with free codes after `0x13C`. Extend the split mouse mask to `1..31`. Increase `DACTYL_FW_VERSION`. Document in `FEATURES.md` that macOS needs a new pairing, because it caches the report map.
 - **Acceptance test:** `firmware/tests/test_firmware_logic.cpp` checks the descriptor bytes and the button bits in the report. `firmware/tests/test_split_hid.cpp` accepts mask 16 and rejects mask 32. `tests/test_app_logic.js` and `tests/test_server.py` check the codes.
 
-### Pinned backups that the rotation keeps (`backupPin`)
-
-- **Rank:** Feature model. Total 21/40 (typing 1, configuration 5, harmony 6, safety 9). Effort S. Estimate.
-- **Area:** app, server.
-- **Code:** `server.py` (`MAX_BACKUPS` 20, `create_backup`, `load_backups`, `/api/backups`), `js/layout-profiles-ui.js`.
-- **Problem:** Each sync and each flash makes a backup. The server keeps the last 20 and deletes the older ones. A known good layout from last month is lost after 20 syncs.
-- **Goal:** Add `POST /api/backups?side=L|R&pin=<id>` and `&unpin=<id>`. The rotation never deletes a pinned backup and counts only unpinned backups against `MAX_BACKUPS`. Allow at most 10 pinned backups per half. The dialog "Profile" shows a pin button for each backup.
-- **Acceptance test:** `tests/test_server.py` creates 25 backups with one pinned backup and expects 20 unpinned backups and the pinned one. An eleventh pin returns HTTP 400. A pin with an unknown ID returns HTTP 404.
-
 ## Priority 4
 
 ### Fuzz test for the split parser and the config parser (`parserFuzz`)

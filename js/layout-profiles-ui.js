@@ -158,7 +158,7 @@ async function reloadLayoutBackups(side) {
     if (!data || !Array.isArray(data.backups)) throw new Error("Antwort des Servers enthält keine Backup-Liste.");
     if (seq !== layoutBackupsSeq || layoutProfilesSide !== side) return;
     layoutBackups = data.backups;
-    renderLayoutBackups(Number.isInteger(data.skipped) ? data.skipped : 0);
+    renderLayoutBackups(Number.isInteger(data.skipped) ? data.skipped : 0, data.pinsUnreadable === true);
   } catch (e) {
     if (seq !== layoutBackupsSeq || layoutProfilesSide !== side) return;
     setLayoutBackupsStatus(`⚠️ Backups konnten nicht geladen werden: ${e.message}`);
@@ -170,7 +170,7 @@ function setLayoutBackupsStatus(text) {
   if (el) el.textContent = text;
 }
 
-function renderLayoutBackups(skipped = 0) {
+function renderLayoutBackups(skipped = 0, pinsUnreadable = false) {
   const list = document.getElementById("layoutBackupsList");
   if (!list) return;
   list.replaceChildren();
@@ -180,7 +180,7 @@ function renderLayoutBackups(skipped = 0) {
     setLayoutBackupsStatus(`Noch kein Backup. Der nächste Sync oder Flash legt eines an.${skippedText}`);
     return;
   }
-  setLayoutBackupsStatus(`Die letzten ${layoutBackups.length} Stände vor einem Sync oder Flash.${skippedText}`);
+  setLayoutBackupsStatus(`${layoutBackups.length} Stände vor einem Sync oder Flash (angeheftete bleiben erhalten).${skippedText}${pinsUnreadable ? " ⚠️ Die Pin-Datei ist unlesbar: die Rotation ist angehalten, bis du ein Backup erneut anheftest." : ""}`);
   layoutBackups.forEach(entry => {
     const li = document.createElement("li");
     const name = document.createElement("strong");
@@ -193,10 +193,33 @@ function renderLayoutBackups(skipped = 0) {
     btnLoad.className = "btn btn-outline btn-sm";
     btnLoad.textContent = "Laden";
     btnLoad.addEventListener("click", () => loadLayoutBackup(entry.id));
-    li.append(name, reason, btnLoad);
+    const btnPin = document.createElement("button");
+    btnPin.className = "btn btn-outline btn-sm";
+    btnPin.textContent = entry.pinned ? "📌 Lösen" : "📌 Anheften";
+    btnPin.title = entry.pinned
+      ? "Backup nicht mehr anheften: die Rotation darf es löschen."
+      : "Backup anheften: die Rotation löscht es nie (höchstens 10 je Hälfte).";
+    btnPin.addEventListener("click", () => toggleLayoutBackupPin(entry.id, !entry.pinned));
+    li.append(name, reason, btnLoad, btnPin);
     list.appendChild(li);
   });
   if (layoutProfilesBusy) setLayoutProfilesBusy(true);
+}
+
+// Heftet ein Backup an oder löst es (POST /api/backups?side=..&pin=<id> | &unpin=<id>) und lädt die Liste neu
+async function toggleLayoutBackupPin(id, pin) {
+  const side = layoutProfilesSide;
+  if (layoutProfilesBusy) return;
+  try {
+    const res = await fetch(`/api/backups?side=${side}&${pin ? "pin" : "unpin"}=${encodeURIComponent(id)}`, { method: "POST" });
+    let data = null;
+    try { data = await res.json(); } catch (_) {}
+    if (!res.ok) throw new Error((data && data.error) || `HTTP ${res.status}`);
+  } catch (e) {
+    if (layoutProfilesSide === side) setLayoutBackupsStatus(`⚠️ Anheften fehlgeschlagen: ${e.message}`);
+    return;
+  }
+  if (layoutProfilesSide === side) await reloadLayoutBackups(side);
 }
 
 // Ersetzt die Belegung der Hälfte durch ein Backup (wie ein Profil)

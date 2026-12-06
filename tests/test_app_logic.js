@@ -5586,6 +5586,7 @@ function profilesHarness(responses) {
     // Backups haben eine eigene Antwort; die Warteschlange gilt nur für /api/profiles
     if (url.startsWith("/api/backups")) {
       h.log.backupFetches = (h.log.backupFetches || 0) + 1;
+      if (opts.method === "POST") (h.log.backupPosts = h.log.backupPosts || []).push(url);
       const { status = 200, body } = h.backups;
       return { ok: status >= 200 && status < 300, status, json: async () => body };
     }
@@ -5672,6 +5673,49 @@ asyncTests.push(["Backups: Dialog listet Backups der Hälfte und lädt eines mit
   vm.runInContext(`editSide = "L";`, h.w);
   h.w.loadLayoutBackup("backup-000002-20261029-120000-000");
   assert.strictEqual(h.log.pending.length, 1);
+}]);
+
+asyncTests.push(["Backups: Pin-Button heftet an, löst und zeigt Fehler", async () => {
+  const h = profilesHarness([{ body: { profiles: [], revision: 0, skipped: [] } }]);
+  const id = "backup-000002-20261029-120000-000";
+  const cfg = { layers: [[[{ tap: "KEY_W" }]]] };
+  h.backups = { body: { backups: [
+    { id, savedAt: "", reason: "flash", pinned: false, config: cfg },
+    { id: "backup-000001-20261029-110000-000", savedAt: "", reason: "sync", pinned: true, config: cfg }
+  ], skipped: 0 } };
+  await h.w.openLayoutProfilesDialog();
+  const list = h.dom.document.getElementById("layoutBackupsList");
+  assert.ok(list.children[0].children[3].textContent.includes("Anheften"));
+  assert.ok(list.children[1].children[3].textContent.includes("Lösen"));
+  const fetchesBefore = h.log.backupFetches;
+  await list.children[0].children[3].click();
+  assert.deepStrictEqual(h.log.backupPosts, [`/api/backups?side=R&pin=${id}`]);
+  assert.ok(h.log.backupFetches > fetchesBefore, "Liste wird neu geladen");
+  // Nach dem Neuladen zeigt der Button den neuen Zustand: der Server meldet das Backup jetzt als angeheftet
+  h.backups = { body: { backups: [
+    { id, savedAt: "", reason: "flash", pinned: true, config: cfg },
+    { id: "backup-000001-20261029-110000-000", savedAt: "", reason: "sync", pinned: true, config: cfg }
+  ], skipped: 0 } };
+  await h.w.openLayoutProfilesDialog();
+  const list2 = h.dom.document.getElementById("layoutBackupsList");
+  assert.ok(list2.children[0].children[3].textContent.includes("Lösen"));
+  assert.strictEqual(list2.children.length, 2);
+  h.backups = { body: { backups: [
+    { id, savedAt: "", reason: "flash", pinned: false, config: cfg },
+    { id: "backup-000001-20261029-110000-000", savedAt: "", reason: "sync", pinned: true, config: cfg }
+  ], skipped: 0 } };
+  await h.w.openLayoutProfilesDialog();
+  await list.children[1].children[3].click();
+  assert.strictEqual(h.log.backupPosts[1], "/api/backups?side=R&unpin=backup-000001-20261029-110000-000");
+  // Unlesbare Pin-Datei: die Liste zeigt die Warnung
+  h.backups = { body: { backups: [{ id, savedAt: "", reason: "flash", pinned: false, config: cfg }], skipped: 0, pinsUnreadable: true } };
+  await h.w.openLayoutProfilesDialog();
+  assert.ok(h.dom.document.getElementById("layoutBackupsStatus").textContent.includes("Pin-Datei ist unlesbar"));
+  const list3 = h.dom.document.getElementById("layoutBackupsList");
+  // Fehler vom Server (11. Pin): Hinweis, keine Exception
+  h.backups = { status: 400, body: { success: false, error: "Höchstens 10" } };
+  await list.children[0].children[3].click();
+  assert.ok(h.dom.document.getElementById("layoutBackupsStatus").textContent.includes("Höchstens 10"));
 }]);
 
 asyncTests.push(["Backups: Fehler und leere Liste zeigen einen Hinweis", async () => {

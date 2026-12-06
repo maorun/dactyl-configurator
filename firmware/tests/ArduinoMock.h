@@ -229,7 +229,7 @@ std::string Preferences::failRemoveKey;
 std::string Preferences::failUCharKey;
 
 // Werte wie im ESP-IDF (esp_system.h)
-enum esp_reset_reason_t {
+enum esp_reset_reason_t : int {  // fester Basistyp: Tests übergeben ungültige Werte (UBSan)
   ESP_RST_UNKNOWN = 0, ESP_RST_POWERON = 1, ESP_RST_EXT = 2, ESP_RST_SW = 3, ESP_RST_PANIC = 4,
   ESP_RST_INT_WDT = 5, ESP_RST_TASK_WDT = 6, ESP_RST_WDT = 7, ESP_RST_DEEPSLEEP = 8, ESP_RST_BROWNOUT = 9,
   ESP_RST_SDIO = 10, ESP_RST_USB = 11, ESP_RST_JTAG = 12, ESP_RST_EFUSE = 13, ESP_RST_PWR_GLITCH = 14,

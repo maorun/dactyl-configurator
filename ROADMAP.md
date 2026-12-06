@@ -88,15 +88,6 @@ Rules for this file:
 
 ## Priority 4
 
-### Fuzz test for the split parser and the config parser (`parserFuzz`)
-
-- **Rank:** Maintenance model. Total 19/40 (reach 5, safety 8, speed 3, unblocks 3). Effort M. Estimate.
-- **Area:** tests, security, split.
-- **Code:** `firmware/dactyl_right/DactylSplitHid.h` (`parseSplitHidPacket`), `firmware/dactyl_right/DactylLogic.h` (`handleConfigCommand`), `firmware/tests/run_tests.sh`, `.github/workflows/tests.yml`.
-- **Problem:** The tests send chosen packets and commands. No test sends random bytes. A missing range check in one op or in one command argument stays unseen until a nearby transmitter or BLE client sends the bad value.
-- **Goal:** Add a deterministic fuzz test with a fixed seed. It sends 100000 random packets of 0 to 8 bytes to `parseSplitHidPacket` and 20000 random command lines to `handleConfigCommand` in config mode. Build it with AddressSanitizer and UndefinedBehaviorSanitizer. Each accepted packet must pass the value check of its op again.
-- **Acceptance test:** The fuzz test runs in `bash firmware/tests/run_tests.sh` in less than 30 s and has no sanitizer report. A test with a removed range check for `SPLIT_OP_MOUSE_SCROLL` fails.
-
 ### Split the firmware test file by topic (`firmwareTestSplit`)
 
 - **Rank:** Maintenance model. Total 19/40 (reach 6, safety 3, speed 6, unblocks 4). Effort M. Estimate.

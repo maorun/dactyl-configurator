@@ -13890,6 +13890,82 @@ TEST(test_normal_combos_are_unchanged_by_the_bilateral_extension) {
     if (n.find("COMBO_DATA") != std::string::npos) assert(n.find("[2,1,2,2,0,177,255]") != std::string::npos);
 }
 
+// -----------------------------------------------------------------------------
+// Fuzz-Test (parserFuzz): zufällige Befehlszeilen im Config-Modus, feste Saat, ASan und UBSan über run_tests.sh
+// -----------------------------------------------------------------------------
+struct CfgFuzzRng {  // splitmix64
+  uint64_t x;
+  uint64_t next() {
+    uint64_t z = (x += 0x9E3779B97F4A7C15ULL);
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+    return z ^ (z >> 31);
+  }
+  uint32_t below(uint32_t n) { return (uint32_t)(next() % n); }
+};
+
+static std::string cfgFuzzToken(CfgFuzzRng &r) {
+  static const char *edge[] = {"0", "1", "2", "5", "6", "7", "8", "15", "16", "17", "31", "32", "33", "127", "128",
+                               "255", "256", "1000", "65535", "65536", "-1", "-128", "-129", "2147483647",
+                               "2147483648", "4294967295", "4294967296", "99999999999999999999", "", "x", "0x10",
+                               "1e3", "+5", "--", "NaN", "\t", "%s%n", "[", "]", "{", "}", "\"", ",", ":"};
+  switch (r.below(4)) {
+    case 0: return edge[r.below(sizeof(edge) / sizeof(edge[0]))];
+    case 1: return std::to_string((int)r.below(300) - 20);
+    case 2: return std::to_string((long long)(int64_t)r.next());
+    default: {
+      std::string t;
+      uint32_t n = r.below(12);
+      for (uint32_t i = 0; i < n; i++) t += (char)(r.below(255) + 1); // alle Bytes außer NUL
+      return t;
+    }
+  }
+}
+
+TEST(test_fuzz_config_commands_random_lines_in_config_mode) {
+  resetState();
+  CfgFuzzRng rng{0xC0FF16ULL};
+  uint32_t dispatched = 0;
+  for (int i = 0; i < 20000; i++) {
+    if (i % 500 == 0) { resetState(); otaInProgress = false; }  // ein angenommenes OTA_BEGIN darf spätere Zeilen nicht sperren
+    isConfigMode = true;
+    std::string line;
+    uint32_t kind = rng.below(10);
+    if (kind == 0) {  // reiner Zufall, auch leer und sehr lang
+      uint32_t n = rng.below(4) == 0 ? rng.below(700) : rng.below(40);
+      for (uint32_t k = 0; k < n; k++) line += (char)(rng.below(255) + 1);
+    } else {          // gültiger Befehlsname, zufällige Argumente
+      const ConfigCommandEntry &e = CONFIG_COMMANDS[rng.below((uint32_t)CONFIG_COMMAND_COUNT)];
+      line = e.name;
+      if (kind >= 8 && !line.empty()) line.pop_back();  // Name um ein Zeichen kürzen (prüft auch den Präfix-Vergleich)
+      uint32_t args = rng.below(9);
+      for (uint32_t a = 0; a < args; a++) {
+        if (!line.empty() && line.back() != ' ') line += ' ';
+        line += cfgFuzzToken(rng);
+      }
+    }
+    bool fromBle = rng.below(2) != 0;
+    mockChar.notifications.clear();
+    Serial.clear();
+    uint32_t before = configCommandDispatchCount;
+    handleConfigCommand(String(line), fromBle);
+    dispatched += configCommandDispatchCount - before;
+    // Invarianten: kein Zähler läuft über seine Tabelle hinaus, die Antworten bleiben begrenzt
+    assert(numCombos <= MAX_COMBOS);
+    assert(numKeyPairs <= MAX_KEY_PAIRS);
+    assert(numMacros <= MAX_MACROS);
+    assert(numAltRepeats <= MAX_ALT_REPEATS);
+    assert(numLeaderSeqs <= MAX_LEADER_SEQS);
+    assert(numKeyOverrides <= MAX_KEY_OVERRIDES);
+    assert(numTriLayers <= 3);
+    for (int m = 0; m < MAX_MACROS; m++) assert(macroLengths[m] <= MAX_MACRO_STEPS);
+    assert(mockChar.notifications.size() < 5000);
+  }
+  assert(dispatched > 5000);  // der Lauf erreicht wirklich die Handler
+  isConfigMode = false;
+  resetState();
+}
+
 int main() {
   std::cout << "==================================================" << std::endl;
   std::cout << "  Dactyl Firmware Unit Test Suite" << std::endl;

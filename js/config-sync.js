@@ -635,7 +635,9 @@ function showSyncDiffDialog(profile, diff, options = {}) {
     : " Combos, Tastenpaare und Makros vergleicht die Firmware dieses Geräts nicht: Hälfte flashen.";
   const loading = options.mode === "load";
   const what = lists.known ? "Tasten, Ebenen-Namen, Combos, Tastenpaare und Makros" : "Tasten und Ebenen-Namen";
-  summary.textContent = total === 0
+  summary.textContent = total === 0 && loading && options.subject
+    ? `Keine Änderungen: ${options.subject} ist gleich der lokalen Belegung.`
+    : total === 0
     ? `${what} der ${profile.label} sind auf dem Gerät gleich.${listsHint}`
     : `${diff.keys.length} Taste(n), ${diff.names.length} Ebenen-Name(n)` + (chordalRows.length ? `, ${chordalRows.length} Chordal-Hold-Ausnahme(n)` : "") +
       (lists.known ? `, ${lists.combos.length} Combo(s), ${lists.pairs.length} Tastenpaar(e), ${lists.overrides.length} Überschreibung(en), ${lists.leader.length} Leader-Sequenz(en), ${altrepRows.length} Alt-Repeat-Paar(e) und ${lists.macros.length} Makro(s)` : "") +
@@ -644,7 +646,7 @@ function showSyncDiffDialog(profile, diff, options = {}) {
   const hint = document.getElementById("syncDiffHint");
   if (hint) {
     hint.textContent = loading
-      ? "Links steht die lokale Belegung, rechts die Belegung auf dem Gerät. Beim Laden ersetzt die Geräte-Belegung die lokale (Rückgängig über die vorgemerkten Änderungen)."
+      ? `Links steht die lokale Belegung, rechts die geladene Belegung (${options.subject || "Gerät"}). Beim Laden ersetzt sie die lokale (Rückgängig über die vorgemerkten Änderungen).`
       : "Links steht die Belegung auf dem Gerät, rechts die neue Belegung. Combos und Tastenpaare werden ohne Vergleich übertragen.";
   }
   btnConfirm.textContent = loading ? "Laden" : "Übertragen";

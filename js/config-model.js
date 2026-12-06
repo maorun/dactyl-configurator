@@ -2521,6 +2521,50 @@ function normalizeDeviceActions(tapCode, holdCode, dtapCode) {
   return { tapCode, holdCode: holdCode || 0, dtapCode: dtapCode || 0 };
 }
 
+// Baut aus einer Config einen Geräte-Snapshot, als hätte ein Gerät mit genau dieser Belegung GET_CONFIG gesendet.
+// So vergleicht diffKeymap zwei Configs (Profil laden). Die Regeln für Tapping-Term, Variante, Quick-Tap und
+// Dreifach-Tipp spiegeln die Normalisierung von diffKeymap auf der Geräteseite.
+function snapshotFromConfig(cfg) {
+  const snap = createDeviceSnapshot();
+  snap.names = Array.from({ length: NUM_LAYERS }, (_, l) => sanitizeCommandText(cfg.layerNames && cfg.layerNames[l], DEFAULT_LAYER_NAMES[l]));
+  const grid = () => Array.from({ length: NUM_ROWS }, () => Array(NUM_COLS).fill(0));
+  for (const f of ["tap", "hold", "dtap", "ttap", "term", "flavor", "qtap"]) snap[f] = Array.from({ length: NUM_LAYERS }, grid);
+  for (let l = 0; l < NUM_LAYERS; l++) {
+    const layer = (cfg.layers && cfg.layers[l]) || [];
+    for (let r = 0; r < NUM_ROWS; r++) {
+      for (let c = 0; c < NUM_COLS; c++) {
+        const key = (layer[r] || [])[c];
+        const a = keyToNumericActions(key);
+        snap.tap[l][r][c] = a.tapCode;
+        snap.hold[l][r][c] = a.holdCode;
+        snap.dtap[l][r][c] = a.dtapCode;
+        snap.ttap[l][r][c] = a.tapCode && a.dtapCode ? keyTtapCode(key) : 0;
+        snap.term[l][r][c] = a.holdCode || a.dtapCode ? keyTapTerm(key) : 0;
+        snap.flavor[l][r][c] = a.holdCode || a.dtapCode ? keyHoldFlavor(key) : 0;
+        snap.qtap[l][r][c] = a.holdCode && !a.dtapCode ? keyQuickTap(key) : 0;
+      }
+    }
+  }
+  snap.chordalEx = chordalExNormalize(cfg.settings && cfg.settings.chordalHoldExclusions);
+  snap.combos = localComboTuples(cfg);
+  snap.pairs = localPairTuples(cfg);
+  snap.overrides = localOverrideTuples(cfg);
+  snap.leader = localLeaderTuples(cfg);
+  snap.altrep = localAltRepeatTuples(cfg);
+  snap.macros = localMacroSteps(cfg);
+  snap.macroLens = snap.macros.map(steps => steps.length);
+  snap.macroRep = (cfg.macros || []).slice(0, MAX_MACROS).map(m => m.repeat === true);
+  snap.counts = { combos: snap.combos.length, pairs: snap.pairs.length, macros: snap.macros.length, overrides: snap.overrides.length, leader: snap.leader.length, altrep: snap.altrep.length };
+  return snap;
+}
+
+// Diff für "Profil laden": lokale Belegung (cfg) gegen die Belegung des Profils (target, schon normalisiert).
+// Im Ergebnis steht das Profil in den Feldern "device" (die Seite, die beim Laden gilt), cfg in "local".
+function diffConfigs(cfg, target, profile) {
+  const diff = diffKeymap(cfg, snapshotFromConfig(target), profile);
+  return { diff, settingsRows: diffSettings(target.settings, cfg.settings) };
+}
+
 // Unterschiede pro physischer Taste und pro Ebenen-Name. device/local = { tapCode, holdCode, dtapCode }.
 function diffKeymap(cfg, snapshot, profile) {
   const keys = [];

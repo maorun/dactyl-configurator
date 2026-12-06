@@ -21,15 +21,6 @@ Rules for this file:
 
 ## Priority 2
 
-### Layout diff before a profile load (`profileLoadDiff`)
-
-- **Rank:** Feature model. Total 26/40 (typing 2, configuration 7, harmony 8, safety 9). Effort S. Estimate.
-- **Area:** app, keymap.
-- **Code:** `js/layout-profiles-ui.js`, `js/config-model.js` (`diffKeymap`), `js/config-sync.js` (`showSyncDiffDialog`).
-- **Problem:** The dialog "Profile" loads a named layout at once as a pending change. The user sees no list of the keys, combos and macros that the load changes. A wrong profile replaces a good edit, and the user finds the change only after the next sync.
-- **Goal:** Before a load, calculate `diffKeymap` between the edited config and the profile. Show the result in the existing diff dialog with the buttons "Laden" and "Abbrechen". Show "Keine Änderungen" for an equal profile. Keep the load as one snapshot pending change with the flags `pairs` and `macros`.
-- **Acceptance test:** `tests/test_app_logic.js` checks that a profile with one changed key gives one diff row, and that an equal profile gives no row. A test checks that "Abbrechen" adds no pending change.
-
 ## Priority 3
 
 ### Config mode countdown in the app (`configModeCountdown`)

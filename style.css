@@ -2685,3 +2685,6 @@ body {
   border-radius: 2px 2px 0 0;
   background: rgba(245, 158, 11, 0.7);
 }
+
+/* Der Diff-Dialog vor einem Profil-Laden öffnet über dem Dialog "Profile" (gleiche Ebene, späterer DOM-Eintrag gewinnt sonst) */
+#syncDiffModal { z-index: 1100; }

@@ -1605,6 +1605,11 @@ const CHARS_PER_WORD = 5;
 const LIVE_WPM_WINDOW_MS = 10000;
 const LIVE_WPM_MIN_SPAN_MS = 2000;
 const HEAT_LEVELS = 5;
+// Verlauf je Tag (typingHistory): Fenster aktiven Tippens, Mindestanschläge je Fenster, Tage, Grenze der WPM
+const HISTORY_WINDOW_MS = 10000;
+const HISTORY_WINDOW_MIN_KEYS = 10;
+const HISTORY_MAX_DAYS = 60;
+const HISTORY_MAX_WPM = 500;
 
 // Finger der Hände von außen nach innen, danach der Daumen (Reihenfolge der Anzeige)
 const FINGER_IDS = ["pinky", "ring", "middle", "index", "thumb"];
@@ -1701,10 +1706,105 @@ function sanitizeKeyCounts(counts, profile) {
   return { counts: out, total };
 }
 
+// Kalendertag (lokale Zeit) eines Zeitstempels als "JJJJ-MM-TT"; null bei ungültiger Zeit
+function historyDayKey(ms) {
+  const d = new Date(ms);
+  if (!Number.isFinite(d.getTime())) return null;
+  const p = n => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+// Gültiger Kalendertag: echtes Datum, höchstens ein Tag nach heute (Zeitzonen, falsche Uhr)
+function validHistoryDay(day, nowMs) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  if (!m) return false;
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return historyDayKey(d.getTime()) === day && d.getTime() <= nowMs + 2 * 86400000;
+}
+
+// Gespeicherten Verlauf prüfen: je Tag { keys, backspaces, wpm: { "<WPM>": Fenster } }. Ein ungültiger Wert
+// gibt einen leeren Verlauf (kein Fehler); gültige Tage bleiben, höchstens die letzten HISTORY_MAX_DAYS.
+function sanitizeTypingHistory(stored, nowMs = Date.now()) {
+  const out = {};
+  const src = stored && typeof stored === "object" && !Array.isArray(stored)
+    && Object.prototype.hasOwnProperty.call(stored, "history") ? stored.history : null;
+  if (!src || typeof src !== "object" || Array.isArray(src)) return out;
+  const count = n => Number.isSafeInteger(n) && n >= 0;
+  for (const [day, e] of Object.entries(src)) {
+    if (!validHistoryDay(day, nowMs) || !e || typeof e !== "object" || Array.isArray(e)) continue;
+    if (!count(e.keys) || !count(e.backspaces)) continue;
+    const wpm = {};
+    if (e.wpm && typeof e.wpm === "object" && !Array.isArray(e.wpm)) {
+      for (const [w, n] of Object.entries(e.wpm)) {
+        if (/^(0|[1-9]\d*)$/.test(w) && Number(w) <= HISTORY_MAX_WPM && Number.isSafeInteger(n) && n > 0) wpm[w] = n;
+      }
+    }
+    out[day] = { keys: e.keys, backspaces: e.backspaces, wpm };
+  }
+  trimTypingHistory(out);
+  return out;
+}
+
+// Behält nur die letzten HISTORY_MAX_DAYS Tage (die Schlüssel sortieren als Text wie als Datum)
+function trimTypingHistory(history) {
+  const days = Object.keys(history).sort();
+  for (const day of days.slice(0, Math.max(0, days.length - HISTORY_MAX_DAYS))) delete history[day];
+}
+
+// Tageseintrag des Verlaufs (wird angelegt); null, wenn der Tag älter ist als die behaltenen HISTORY_MAX_DAYS Tage
+function historyEntryFor(stats, day) {
+  if (!stats.history[day]) {
+    stats.history[day] = { keys: 0, backspaces: 0, wpm: {} };
+    trimTypingHistory(stats.history);
+  }
+  return stats.history[day] || null;
+}
+
+// Median aus einem WPM-Histogramm { "<WPM>": Anzahl }; null ohne Fenster
+function medianFromHistogram(hist) {
+  const entries = Object.entries(hist || {}).map(([w, n]) => [Number(w), n]).sort((a, b) => a[0] - b[0]);
+  const total = entries.reduce((sum, e) => sum + e[1], 0);
+  if (!total) return null;
+  const at = k => { // k-ter Wert (ab 0) der sortierten Fenster
+    let seen = 0;
+    for (const [w, n] of entries) { seen += n; if (k < seen) return w; }
+    return entries[entries.length - 1][0];
+  };
+  return total % 2 ? at((total - 1) / 2) : Math.round((at(total / 2 - 1) + at(total / 2)) / 2);
+}
+
+// Schließt das offene 10-s-Fenster: ab HISTORY_WINDOW_MIN_KEYS Anschlägen zählt es als aktives Fenster
+// seines Starttags mit seiner WPM (5 Anschläge = 1 Wort)
+function closeHistoryWindow(stats) {
+  const n = stats.windowCount;
+  const day = historyDayKey(stats.windowStartMs);
+  stats.windowCount = 0;
+  if (n < HISTORY_WINDOW_MIN_KEYS || !day) return false;
+  const entry = historyEntryFor(stats, day);
+  if (!entry) return false;
+  const wpm = String(Math.min(HISTORY_MAX_WPM, Math.round(n / CHARS_PER_WORD / (HISTORY_WINDOW_MS / 60000))));
+  entry.wpm[wpm] = (entry.wpm[wpm] || 0) + 1;
+  return true;
+}
+
+// Schließt ein abgelaufenes offenes Fenster ohne neuen Anschlag (Pause, Speichern); true, wenn der Verlauf wuchs
+function flushHistoryWindow(stats, nowMs) {
+  if (!stats.windowCount || !(nowMs - stats.windowStartMs >= HISTORY_WINDOW_MS)) return false;
+  return closeHistoryWindow(stats);
+}
+
+// Verlauf einer Hälfte, ältester Tag zuerst: [{ day, keys, backspaces, medianWpm }] (medianWpm null ohne Fenster)
+function typingHistoryDays(stats) {
+  const history = stats && stats.history && typeof stats.history === "object" ? stats.history : {};
+  return Object.keys(history).sort().map(day => ({
+    day, keys: history[day].keys, backspaces: history[day].backspaces, medianWpm: medianFromHistogram(history[day].wpm)
+  }));
+}
+
 // stored: { "r_c": n, layers: { "<ebene>": { "r_c": n } }, sameFinger: { pairs: { "r_c|r_c": n } } }. Die
 // Gesamtzähler bleiben oben, so liest eine ältere App-Version sie weiter (sie verwirft die Schlüssel "layers"
 // und "sameFinger"); die alte Form hat nur "r_c"-Schlüssel, dann sind die Folgen leer.
-function createTypingStats(stored, profile) {
+function createTypingStats(stored, profile, nowMs = Date.now()) {
   const base = sanitizeKeyCounts(stored, profile);
   const same = sanitizeSameFinger(stored, profile);
   const hasCorrections = stored && typeof stored === "object" && !Array.isArray(stored)
@@ -1714,7 +1814,8 @@ function createTypingStats(stored, profile) {
     counts: base.counts, total: base.total, layerCounts: [], recent: [], profile,
     sameFingerPairs: same.pairs, sameFingerTotal: same.total, lastKeyId: null, lastKeyMs: 0,
     corrections: corrections.counts, lastTypedId: null, lastTypedMs: 0,
-    bigrams: sanitizeBigrams(stored, profile), lastBigramId: null, lastBigramMs: 0
+    bigrams: sanitizeBigrams(stored, profile), lastBigramId: null, lastBigramMs: 0,
+    history: sanitizeTypingHistory(stored, nowMs), windowStartMs: 0, windowCount: 0
   };
   for (let l = 0; l < NUM_LAYERS; l++) stats.layerCounts.push({});
   const layers = stored && typeof stored === "object" && !Array.isArray(stored)
@@ -1738,6 +1839,7 @@ function serializeTypingStats(stats) {
   if (stats.sameFingerTotal > 0) out.sameFinger = { pairs: { ...stats.sameFingerPairs } };
   if (Object.keys(stats.corrections).length) out.corrections = { ...stats.corrections };
   if (Object.keys(stats.bigrams).length) out.bigrams = { ...stats.bigrams };
+  if (stats.history && Object.keys(stats.history).length) out.history = JSON.parse(JSON.stringify(stats.history));
   return out;
 }
 
@@ -1777,6 +1879,19 @@ function recordKeyPress(stats, r, c, nowMs, layer, role = "typed") {
   if (isValidIndex(layer, NUM_LAYERS)) {
     const layerCounts = stats.layerCounts[layer];
     layerCounts[id] = (layerCounts[id] || 0) + 1;
+  }
+  // Verlauf je Tag: Anschläge und Backspace sofort, WPM über 10-s-Fenster
+  // (ohne Zeitstempel, nowMs <= 0, gibt es keinen Tag)
+  const day = nowMs > 0 ? historyDayKey(nowMs) : null;
+  if (day) {
+    const entry = historyEntryFor(stats, day);
+    if (entry) {
+      entry.keys++;
+      if (role === "backspace") entry.backspaces++;
+    }
+    if (stats.windowCount && (nowMs < stats.windowStartMs || nowMs - stats.windowStartMs >= HISTORY_WINDOW_MS)) closeHistoryWindow(stats);
+    if (!stats.windowCount) stats.windowStartMs = nowMs;
+    stats.windowCount++;
   }
   stats.recent.push(nowMs);
   pruneRecentPresses(stats, nowMs);
@@ -2100,10 +2215,11 @@ function resetKeyPressStats(stats) {
 
 // JSON der Anschlagzähler. heatmapData: [{ side, stats }]. "counts": ein Eintrag je Hälfte, Ebene, Zeile und Spalte
 // mit Zähler > 0; "totals": die Gesamtzähler je Taste (auch Anschläge ohne gültige Ebene). Nur Zähler, kein Text,
-// keine Zeit und keine Tastenfolge. Ungültige oder leere Eingabe gibt null zurück.
+// keine Zeit und keine Tastenfolge; "history": je Hälfte und Tag { side, day, keys, backspaces, medianWpm }
+// (typingHistory, höchstens 60 Tage). Ungültige oder leere Eingabe gibt null zurück.
 function exportKeyPressStatsJson(heatmapData) {
   if (!Array.isArray(heatmapData) || !heatmapData.length) return null;
-  const counts = [], totals = [];
+  const counts = [], totals = [], history = [];
   const positive = n => Number.isSafeInteger(n) && n > 0;
   const position = id => {
     const m = /^(\d+)_(\d+)$/.exec(id);
@@ -2126,7 +2242,10 @@ function exportKeyPressStatsJson(heatmapData) {
       if (positive(stats.counts[id])) totals.push({ side: entry.side, row: pos.r, col: pos.c, count: stats.counts[id] });
     }
   }
-  return JSON.stringify({ format: "dactyl-keypress-stats", version: 1, counts, totals }, null, 2) + "\n";
+  for (const entry of heatmapData) {
+    for (const d of typingHistoryDays(entry.stats)) history.push({ side: entry.side, ...d });
+  }
+  return JSON.stringify({ format: "dactyl-keypress-stats", version: 1, counts, totals, history }, null, 2) + "\n";
 }
 
 // Rolle einer Aktion für recordKeyPress: Backspace, ohne Zeichen (keine Belegung, Modifier, Ebenen- und

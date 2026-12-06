@@ -36,7 +36,7 @@ vm.runInContext(`${code}
 this.api = { keyToNumericActions, sanitizeCommandText, clampSetting, normalizeTriLayers, validateConfigShape,
              normalizeConfig, isPhysicalKey, findDefinitionByCode, actionCodeToNumeric, SETTINGS_RANGES,
              LEGACY_HOLD_CODES, normalizeHoldCode, holdSublabel,
-             createTypingStats, recordKeyPress, correctionShares, topCorrectedKeys, keyPressRole, CORRECTION_WINDOW_MS, CORRECTION_MIN_PRESSES, fingerOfKey, fingerLoad, halfLoad, topSameFingerPairs, sameFingerPairKey, FINGER_IDS, SAME_FINGER_MAX_GAP_MS, computeWpm, computeLiveWpm, LIVE_WPM_WINDOW_MS, LIVE_WPM_MIN_SPAN_MS, suggestErgonomicSwaps, suggestCombos, heatLevel, maxKeyCount, serializeTypingStats, heatmapCounts, buildHeatmapCsv, exportKeyPressStatsJson, resetKeyPressStats, WPM_WINDOW_MS, HEAT_LEVELS,
+             createTypingStats, recordKeyPress, correctionShares, topCorrectedKeys, keyPressRole, CORRECTION_WINDOW_MS, CORRECTION_MIN_PRESSES, fingerOfKey, fingerLoad, halfLoad, topSameFingerPairs, sameFingerPairKey, FINGER_IDS, SAME_FINGER_MAX_GAP_MS, computeWpm, computeLiveWpm, LIVE_WPM_WINDOW_MS, LIVE_WPM_MIN_SPAN_MS, suggestErgonomicSwaps, suggestCombos, heatLevel, maxKeyCount, serializeTypingStats, heatmapCounts, buildHeatmapCsv, exportKeyPressStatsJson, resetKeyPressStats, typingHistoryDays, historyDayKey, flushHistoryWindow, HISTORY_MAX_DAYS, WPM_WINDOW_MS, HEAT_LEVELS,
              isWiredSwitch, createMatrixTest, markMatrixKeyTested, summarizeMatrixTest, parseMatrixLine,
              parseMatrixRawLine, createMatrixRawState, applyMatrixRaw, resetMatrixRawState,
              recordMatrixBounce, MATRIX_BOUNCE_MS, lintLayouts, findActionUsages, findActionUsagesForSides, charPairIndexFromCode, clearAbsentKeyActions,
@@ -9722,6 +9722,98 @@ test("Anschlagzähler: 50 Anschläge als JSON exportieren, zurücksetzen, alle Z
     assert.ok(handler.includes(part), part);
   }
   assert.ok(read("js/heatmap.js").includes("exportKeyPressStatsJson("));
+});
+
+test("Verlauf je Tag: Tageswechsel, 60-Tage-Grenze, Median, Export, defekter Speicher", () => {
+  const at = (y, mo, d, h, mi, sec) => new Date(y, mo - 1, d, h, mi, sec).getTime();
+  const s = api.createTypingStats(null, R);
+  api.recordKeyPress(s, 0, 0, at(2026, 3, 1, 23, 59, 58), 0);
+  api.recordKeyPress(s, 0, 0, at(2026, 3, 1, 23, 59, 59), 0, "backspace");
+  api.recordKeyPress(s, 0, 0, at(2026, 3, 2, 0, 0, 1), 0);
+  assert.strictEqual(JSON.stringify(api.typingHistoryDays(s).map(d => [d.day, d.keys, d.backspaces])), JSON.stringify([["2026-03-01", 2, 1], ["2026-03-02", 1, 0]]));
+  // Median: Fenster mit 10, 20 und 30 Anschlägen in 10 s = 12, 24, 36 WPM -> 24; ein viertes mit 40 (48) -> (24+36)/2 = 30
+  const m = api.createTypingStats(null, R);
+  let t = at(2026, 3, 5, 10, 0, 0);
+  for (const n of [10, 20, 30, 40]) {
+    for (let i = 0; i < n; i++) api.recordKeyPress(m, 1, 1, t + i * 10, 0);
+    t += 60000;
+  }
+  api.recordKeyPress(m, 1, 1, t, 0); // schließt das vierte Fenster
+  assert.strictEqual(api.typingHistoryDays(m)[0].medianWpm, 30);
+  // Fenster mit weniger als 10 Anschlägen zählen nicht
+  const few = api.createTypingStats(null, R);
+  for (let i = 0; i < 9; i++) api.recordKeyPress(few, 1, 1, at(2026, 3, 6, 9, 0, 0) + i * 100, 0);
+  api.recordKeyPress(few, 1, 1, at(2026, 3, 6, 9, 5, 0), 0);
+  assert.strictEqual(api.typingHistoryDays(few)[0].medianWpm, null);
+  // 60-Tage-Grenze
+  const old = api.createTypingStats(null, R);
+  for (let i = 0; i < 65; i++) api.recordKeyPress(old, 0, 0, at(2026, 1, 1 + i, 12, 0, 0), 0);
+  const days = api.typingHistoryDays(old);
+  assert.strictEqual(days.length, api.HISTORY_MAX_DAYS);
+  assert.strictEqual(days[days.length - 1].day, api.historyDayKey(at(2026, 1, 65, 12, 0, 0)));
+  // Speichern, Laden, Export
+  const back = api.createTypingStats(JSON.parse(JSON.stringify(api.serializeTypingStats(s))), R);
+  assert.strictEqual(JSON.stringify(api.typingHistoryDays(back)), JSON.stringify(api.typingHistoryDays(s)));
+  const doc = JSON.parse(api.exportKeyPressStatsJson([{ side: "R", stats: s }]));
+  assert.deepStrictEqual(doc.history.map(h => [h.side, h.day, h.keys, h.backspaces, h.medianWpm]),
+    [["R", "2026-03-01", 2, 1, null], ["R", "2026-03-02", 1, 0, null]]);
+  // Defekter Verlauf: leer, kein Fehler
+  for (const bad of ["x", 5, null, [], { a: 1 }, { "2026-03-01": { keys: -1, backspaces: 0 } }, { "2026-03-01": "x" }]) {
+    const c = api.createTypingStats({ history: bad }, R);
+    assert.strictEqual(api.typingHistoryDays(c).length, 0);
+  }
+  assert.strictEqual(api.typingHistoryDays(old)[0].day, api.historyDayKey(at(2026, 1, 6, 12, 0, 0))); // ältester behaltener Tag
+  // Ungerader Median: Fenster mit 10, 20, 30 Anschlägen -> 24
+  const odd = api.createTypingStats(null, R);
+  t = at(2026, 4, 1, 8, 0, 0);
+  for (const n of [10, 20, 30]) {
+    for (let i = 0; i < n; i++) api.recordKeyPress(odd, 1, 1, t + i * 10, 0);
+    t += 60000;
+  }
+  api.recordKeyPress(odd, 1, 1, t, 0);
+  assert.strictEqual(api.typingHistoryDays(odd)[0].medianWpm, 24);
+  // Fenster über Mitternacht zählt für den Tag seines ersten Anschlags
+  const mid = api.createTypingStats(null, R);
+  const start = at(2026, 5, 1, 23, 59, 55);
+  for (let i = 0; i < 12; i++) api.recordKeyPress(mid, 1, 1, start + i * 800, 0); // reicht bis 00:00:04
+  api.recordKeyPress(mid, 1, 1, at(2026, 5, 2, 0, 5, 0), 0);
+  const midDays = api.typingHistoryDays(mid);
+  assert.strictEqual(JSON.stringify(midDays.map(d => [d.day, d.keys, d.medianWpm !== null])), JSON.stringify([["2026-05-01", 7, true], ["2026-05-02", 6, false]]));
+  // Ohne Zeitstempel (nowMs 0) gibt es keinen Verlauf
+  const zero = api.createTypingStats(null, R);
+  api.recordKeyPress(zero, 0, 0, 0, 0);
+  assert.strictEqual(api.typingHistoryDays(zero).length, 0);
+  // Offenes Fenster zählt nach Ablauf ohne weiteren Anschlag
+  const idle = api.createTypingStats(null, R);
+  const t0 = at(2026, 6, 1, 9, 0, 0);
+  for (let i = 0; i < 12; i++) api.recordKeyPress(idle, 1, 1, t0 + i * 100, 0);
+  assert.strictEqual(api.flushHistoryWindow(idle, t0 + 5000), false);
+  assert.strictEqual(api.flushHistoryWindow(idle, t0 + 11000), true);
+  assert.strictEqual(api.typingHistoryDays(idle)[0].medianWpm, 14);
+  assert.strictEqual(api.flushHistoryWindow(idle, t0 + 20000), false);
+  // Teilweise gültiger Verlauf: schlechte Tage, Prototyp-Schlüssel, unechte Daten, Zukunft, WPM-Schlüssel
+  const mixed = api.createTypingStats(JSON.parse(`{"history":{"2026-03-01":{"keys":5,"backspaces":1,"wpm":{"30":2,"030":9,"constructor":1,"9999":1}},
+    "__proto__":{"keys":1,"backspaces":0,"wpm":{}},"2026-13-45":{"keys":1,"backspaces":0,"wpm":{}},"2999-01-01":{"keys":1,"backspaces":0,"wpm":{}},
+    "2026-03-02":{"keys":"x","backspaces":0,"wpm":{}}}}`), R);
+  assert.strictEqual(JSON.stringify(api.typingHistoryDays(mixed)), JSON.stringify([{ day: "2026-03-01", keys: 5, backspaces: 1, medianWpm: 30 }]));
+  assert.ok(read("index.html").includes('id="typingHistoryChart"'));
+  // Gespeicherter Verlauf über 60 Tage wird beim Laden gekürzt (neueste Tage bleiben)
+  const big = {};
+  for (let i = 0; i < 70; i++) big[api.historyDayKey(at(2026, 1, 1 + i, 12, 0, 0))] = { keys: 1, backspaces: 0, wpm: {} };
+  const loaded = api.typingHistoryDays(api.createTypingStats({ history: big }, R, at(2026, 4, 1, 12, 0, 0)));
+  assert.strictEqual(loaded.length, api.HISTORY_MAX_DAYS);
+  assert.strictEqual(loaded[0].day, api.historyDayKey(at(2026, 1, 11, 12, 0, 0)));
+  // Uhr springt zurück: ein Tag, der älter ist als alle behaltenen 60 Tage, legt keinen Eintrag an und geht nicht verloren
+  const back2 = api.createTypingStats({ history: big }, R, at(2026, 4, 1, 12, 0, 0));
+  assert.strictEqual(api.recordKeyPress(back2, 0, 0, at(2025, 1, 1, 12, 0, 0), 0), true);
+  assert.strictEqual(api.typingHistoryDays(back2).length, api.HISTORY_MAX_DAYS);
+  assert.strictEqual(api.typingHistoryDays(back2)[0].day, loaded[0].day);
+  // Zeit vor dem Fensterstart schließt das offene Fenster
+  const clock = api.createTypingStats(null, R);
+  const c0 = at(2026, 7, 1, 9, 0, 0);
+  for (let i = 0; i < 12; i++) api.recordKeyPress(clock, 1, 1, c0 + i * 100, 0);
+  api.recordKeyPress(clock, 1, 1, c0 - 60000, 0);
+  assert.strictEqual(api.typingHistoryDays(clock).find(d => d.day === api.historyDayKey(c0)).medianWpm, 14);
 });
 
 test("Heatmap-CSV: beide Hälften und Formel-Schutz im Label", () => {

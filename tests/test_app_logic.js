@@ -40,7 +40,7 @@ this.api = { keyToNumericActions, sanitizeCommandText, clampSetting, normalizeTr
              isWiredSwitch, createMatrixTest, markMatrixKeyTested, summarizeMatrixTest, parseMatrixLine,
              parseMatrixRawLine, createMatrixRawState, applyMatrixRaw, resetMatrixRawState,
              recordMatrixBounce, MATRIX_BOUNCE_MS, lintLayouts, findActionUsages, findActionUsagesForSides, charPairIndexFromCode, clearAbsentKeyActions,
-             COMBO_ALL_LAYERS, comboKeys, comboWindowMs, comboThirdKey, comboLayerMask, comboMaskLayers, comboAppliesOnLayer, isValidComboLayerMask, describeComboTuple, localComboTuples, comboIsBilateral, comboKeySide, comboKeysOnSide, orderedCombos, comboSideFlag,
+             COMBO_ALL_LAYERS, comboKeys, comboWindowMs, comboThirdKey, comboLayerMask, comboMaskLayers, comboAppliesOnLayer, isValidComboLayerMask, describeComboTuple, localComboTuples, comboIsBilateral, comboKeySide, comboKeysOnSide, orderedCombos, combosForLayer, comboSummaryText, comboSideFlag,
              SIDE_PROFILES,
              applyLayerOperation, swapLayersWithRefs, transparentLayer, isUndoBlocked, swapLayerKeys, mirrorLayerAcrossSides, swappedSelectionPosition, parseKeyDragPayload,
              ACT_KEY_PAIR_BASE, MAX_KEY_PAIRS, pairIndexFromCode, isKeyPairMember, isStandardKeyOrModifier, keyPairLabel,
@@ -10563,4 +10563,56 @@ function configFor() { return cfg; }
 this.find = findLayerTriggerKey;`, ctxT);
   assert.deepStrictEqual(JSON.parse(JSON.stringify(ctxT.find(4))), { r: 3, c: 2, label: "A" });
   assert.strictEqual(ctxT.find(5), null);
+});
+
+test("Combo-Marker: combosForLayer beachtet Ebenenmaske, Dreier-Combo und Hälften-Combo", () => {
+  const k = (r, c) => ({ r, c, label: `K${r}${c}` });
+  const cfg = { combos: [
+    { key1: k(1, 1), key2: k(1, 2), action: "KEY_ESC", actionLabel: "Esc", layerMask: 0b10 },
+    { key1: k(2, 1), key2: k(2, 2), key3: k(2, 3), action: "KEY_TAB", actionLabel: "Tab" },
+    { key1: k(3, 1), key2: k(3, 2), side1: "L", side2: "R", action: "KEY_A", actionLabel: "A" }
+  ] };
+  const l0 = api.combosForLayer(cfg, 0, "R");
+  assert.deepStrictEqual(Array.from(l0.map(c => c.index)), [1, 2], "Combo außerhalb der Maske fehlt");
+  assert.strictEqual(l0[0].keys.length, 3, "Dreier-Combo mit drei Mitgliedern");
+  assert.strictEqual(l0[0].ownKeys.length, 3);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(l0[1].ownKeys)), [{ side: "R", r: 3, c: 2, label: "K32" }], "eigene Taste der Hälften-Combo");
+  assert.strictEqual(l0[1].keys.length, 2, "keys nennt beide Hälften");
+  assert.deepStrictEqual(Array.from(api.combosForLayer(cfg, 0, "L")[1].ownKeys.map(x => x.r + "" + x.c)), ["31"]);
+  assert.deepStrictEqual(Array.from(api.combosForLayer(cfg, 1, "R").map(c => c.index)), [0, 1, 2], "Maske gilt auf Ebene 1");
+  assert.deepStrictEqual(Array.from(api.combosForLayer({ combos: [cfg.combos[0]] }, 0, "R")), [], "nichts außerhalb der Maske");
+  assert.deepStrictEqual(Array.from(api.combosForLayer(null, 0, "R")), []);
+});
+
+test("Combo-Marker: Text, Spickzettel und Hover-Hervorhebung", () => {
+  const k = (r, c) => ({ r, c, label: `K${r}${c}` });
+  const cfg = { combos: [
+    { key1: k(1, 1), key2: k(1, 2), side1: "L", side2: "R", action: "KEY_ESC", actionLabel: "Esc" },
+    { key1: k(2, 1), key2: k(2, 2), action: "", actionLabel: "" }
+  ] };
+  const [bi, plain] = api.combosForLayer(cfg, 0, "R");
+  assert.strictEqual(api.comboSummaryText(bi), "L: K11 + R: K12 → Esc");
+  assert.strictEqual(api.comboSummaryText(plain), "R: K21 + R: K22", "ohne Aktion kein Pfeil");
+  // Spickzettel: Combo auf Ebene 1 (Maske 0b10) erscheint nur dort
+  const cfgs = {};
+  for (const side of ["R", "L"]) cfgs[side] = JSON.parse(JSON.stringify(api.SIDE_PROFILES[side].defaultConfig));
+  cfgs.R.combos = [{ key1: k(1, 1), key2: k(1, 2), action: "KEY_ESC", actionLabel: "Esc", layerMask: 0b10 }];
+  cfgs.L.combos = [];
+  cfgs.R.layers[1][0][1] = { tap: "KEY_A", hold: "NONE", dtap: "NONE", label: "" };
+  const sheet = api.buildLayerSheet(cfgs, api.SIDE_PROFILES, code => code, ["L", "R"]);
+  const half = n => sheet.layers.find(x => x.layer === n).halves.find(h => h.side === "R");
+  assert.deepStrictEqual(Array.from(half(1).combos), ["R: K11 + R: K12 → Esc"]);
+  assert.deepStrictEqual(Array.from(half(0).combos), [], "Ebene 0 liegt außerhalb der Maske");
+  assert.strictEqual(sheet.layers.find(x => x.layer === 1).halves.find(h => h.side === "L").combos.length, 0);
+  // Hover: highlightComboMembers setzt die Klasse auf allen Mitgliedern beider Hälften und nimmt sie wieder weg
+  const toggled = [];
+  const hctx = { document: { querySelector: sel => ({ toggle: (c, on) => toggled.push([sel, c, on]), classList: { toggle: (c, on) => toggled.push([sel, c, on]) } }) } };
+  vm.createContext(hctx);
+  vm.runInContext(`${section("js/editor.js", "// Hebt die Mitglieder der Combos", "function createKeycapElement(")}; this.f = highlightComboMembers;`, hctx);
+  hctx.f([bi], true);
+  hctx.f([bi], false);
+  assert.strictEqual(toggled.length, 4);
+  assert.ok(toggled[0][0].includes('data-side="L"') && toggled[1][0].includes('data-side="R"'));
+  assert.deepStrictEqual([toggled[0][1], toggled[0][2], toggled[2][2]], ["combo-member-hover", true, false]);
+  assert.ok(read("js/editor.js").includes("combosForLayer(configFor(side), activeLayerIndex, side)"));
 });

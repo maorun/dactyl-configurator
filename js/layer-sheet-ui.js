@@ -46,6 +46,16 @@ function sheetHalfElement(half) {
   half.thumbs.filter(key => key.exists).forEach(key => thumbs.appendChild(sheetKeyElement(key)));
   body.append(fingers, thumbs);
   wrap.appendChild(body);
+  if (half.combos && half.combos.length) {
+    const list = document.createElement("ul");
+    list.className = "sheet-combos";
+    for (const cb of half.combos) {
+      const li = document.createElement("li");
+      li.textContent = cb;
+      list.appendChild(li);
+    }
+    wrap.appendChild(list);
+  }
   return wrap;
 }
 

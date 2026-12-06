@@ -501,6 +501,11 @@ Rules for this file:
 - A Mod-Tap key of a three-key combo waits for the third key: while two keys are held inside the window and the window since the first press has not ended, `hasPressedComboPartnerInWindow` is true (`hasPendingThreeKeyCombo`), so the Mod-Tap hold and the chordal-hold tap do not send before the combo can fire. After the window the key resolves as usual.
 - The firmware accepts a window of `0` or `COMBO_WINDOW_MIN` (10) to `COMBO_WINDOW_MAX` (500) in `ADD_COMBO` and in the NVS loader; other values return `ERR ARGS` or load as `0`. The loader also drops a third key that equals key 1 or key 2.
 
+#### Combo markers (`combosForLayer`, `comboMarkers`)
+
+- `combosForLayer(cfg, layer, side)` in `js/config-model.js` is pure. It returns each combo that applies on `layer` (layer mask) and has at least one key on `side`: `{ index, action, actionLabel, keys, ownKeys }`. `keys` holds all member keys with their half (`{ side, r, c, label }`), `ownKeys` only the keys on `side`. A cross-half combo returns its own key in `ownKeys` and both keys in `keys`. A combo outside the mask returns nothing.
+- `createKeycapElement` (`js/editor.js`) adds the marker `.combo-marker` (⚡) and the class `has-combo` to each member key of the shown layer. The marker title lists the combos (`comboSummaryText`). Hover on the marker sets `.combo-member-hover` on all member keys that are visible, also on the other half in the split view (`highlightComboMembers`).
+
 #### Cross-half combos (`KeyCombo.sideFlags`, `SPLIT_OP_COMBO_KEY`)
 
 - A combo can join one key of the left half and one key of the right half. The config stores `side1` and `side2` (`"L"` / `"R"`, different, both set) next to `key1` / `key2`; `key1` lies on `side1`, `key2` on `side2`. A cross-half combo has no third key. The master fires it; both halves store the same entry (the app mirrors it into the other config, `js/combos-ui.js`).
@@ -1105,6 +1110,7 @@ Rules for this file:
 - A layer is listed when at least one half has an own key on it (layer 0 counts like any other). Other layers are left out.
 - Each key carries `tap`, `hold` and `dtap` labels. A key without own action on layers 1 to 7 has `transparent: true` and the label of layer 0 (`▽` mark); missing physical keys have `exists: false`.
 - `renderLayerSheet` reads the configs of all halves through `configFor` and `Dactyl.SIDE_IDS`; the order follows `Dactyl.sidesInDisplayOrder()`. No side literals.
+- Each half of a layer carries `combos`: one text per combo that applies on the layer (`combosForLayer`, `comboSummaryText`, for example `L: K11 + R: K12 → Esc`). The sheet lists them below the half (`.sheet-combos`).
 
 
 ### Layout practice mode (`js/practice-ui.js`)

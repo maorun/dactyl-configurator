@@ -21,15 +21,6 @@ Rules for this file:
 
 ## Priority 2
 
-### Combo markers in the matrix and the layer sheet (`comboMarkers`)
-
-- **Rank:** Feature model. Total 27/40 (typing 4, configuration 8, harmony 7, safety 8). Effort S. Estimate.
-- **Area:** app, combos.
-- **Code:** `js/editor.js` (`renderMatrix`, `renderCombosTable`), `js/layer-sheet-ui.js` (`renderLayerSheet`, `sheetKeyElement`), `js/config-model.js`, `style.css`.
-- **Problem:** The matrix and the printable layer sheet show only the tap, hold and double-tap actions. A combo is visible only in the combo table. The user cannot see on a key that it is a combo member, and the printed sheet does not show combos at all. So the user forgets combos and presses the members by accident.
-- **Goal:** Add a pure function `combosForLayer(cfg, layer, side)` in `js/config-model.js`. It returns each combo that applies on the layer (layer mask) with its member keys, also the own key of a cross-half combo. Show a small marker on each member key in the matrix. Hover on the marker highlights the other members and shows the combo action. The layer sheet lists the combos of the layer below each half.
-- **Acceptance test:** `tests/test_app_logic.js` checks `combosForLayer` with a layer mask, a three-key combo and a cross-half combo. A combo outside the mask returns nothing. `tests/test_ui_smoke.py` still passes.
-
 ### Layout diff before a profile load (`profileLoadDiff`)
 
 - **Rank:** Feature model. Total 26/40 (typing 2, configuration 7, harmony 8, safety 9). Effort S. Estimate.

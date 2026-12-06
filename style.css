@@ -889,12 +889,16 @@ body {
   border-color: var(--warning);
 }
 
-.key-cap.has-combo::after {
-  content: "⚡";
+.key-cap .combo-marker {
   position: absolute;
   top: 2px;
   right: 2px;
   font-size: 10px;
+  cursor: help;
+}
+
+.key-cap.combo-member-hover {
+  box-shadow: 0 0 10px var(--warning);
 }
 
 .key-cap .key-label {
@@ -2573,6 +2577,7 @@ body {
 }
 .sheet-key.sheet-key-spacer { visibility: hidden; }
 .sheet-key.is-transparent { border-style: dashed; opacity: 0.6; font-style: italic; }
+.sheet-combos { margin: 0.4rem 0 0; padding-left: 1rem; font-size: 0.7rem; }
 .sheet-tap { font-weight: 700; }
 .sheet-hold, .sheet-dtap { font-size: 0.6rem; opacity: 0.85; }
 

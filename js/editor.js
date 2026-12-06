@@ -1343,6 +1343,16 @@ function createHalfMatrix(matrixData, side) {
   return halfEl;
 }
 
+// Hebt die Mitglieder der Combos in der Matrix hervor (auch die Taste der anderen Hälfte, wenn sichtbar)
+function highlightComboMembers(combos, on) {
+  for (const cb of combos) {
+    for (const k of cb.keys) {
+      const el = document.querySelector(`.key-cap[data-side="${k.side}"][data-row="${k.r}"][data-col="${k.c}"]`);
+      if (el) el.classList.toggle("combo-member-hover", on);
+    }
+  }
+}
+
 function createKeycapElement(r, c, side, keyData, isThumb = false) {
   const profile = SIDE_PROFILES[side];
   const keyEl = document.createElement("div");
@@ -1362,12 +1372,18 @@ function createKeycapElement(r, c, side, keyData, isThumb = false) {
     keyEl.classList.add("is-pressed");
   }
 
-  // Check if part of an active combo
-  const isComboKey = configFor(side).combos.some(combo => combo.key1 && combo.key2 &&
-    comboKeysOnSide(combo, side).some(k => k.r === r && k.c === c)
-  );
-  if (isComboKey) {
+  // Mitglied einer Combo, die auf der angezeigten Ebene gilt: Marker mit Hover auf die anderen Mitglieder
+  const memberCombos = combosForLayer(configFor(side), activeLayerIndex, side)
+    .filter(cb => cb.ownKeys.some(k => k.r === r && k.c === c));
+  if (memberCombos.length) {
     keyEl.classList.add("has-combo");
+    const marker = document.createElement("span");
+    marker.className = "combo-marker";
+    marker.textContent = "⚡";
+    marker.title = memberCombos.map(comboSummaryText).join("\n");
+    marker.addEventListener("mouseenter", () => highlightComboMembers(memberCombos, true));
+    marker.addEventListener("mouseleave", () => highlightComboMembers(memberCombos, false));
+    keyEl.appendChild(marker);
   }
 
   const labelEl = document.createElement("span");

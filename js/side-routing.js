@@ -398,7 +398,7 @@
     return { state: "down", weak: false, text: `${label}: getrennt seit ${formatTime(status.since)}`, title: counters };
   }
 
-  // Diagnose (GET_DIAG): DIAG:{"reset":"<Grund>","uptime_s":n,"heap_free":n,"heap_min":n,"loop_max_us":n[,"sq_max":n,"sq_drop":n][,"nvs_used":n,"nvs_free":n]}
+  // Diagnose (GET_DIAG): DIAG:{"reset":"<Grund>","uptime_s":n,"heap_free":n,"heap_min":n,"loop_max_us":n[,"sq_max":n,"sq_drop":n[,"tx_fail":n,"tx_retry":n,"tx_ok":n]][,"nvs_used":n,"nvs_free":n]}
   // Reset-Gründe, die keine Störung zeigen (Firmware: resetReasonName in DactylLogic.h)
   const GIT_HASH_RE = /^([0-9a-f]{7,12}(-dirty)?|unknown)$/;
   const NORMAL_RESET_REASONS = ["power_on", "deep_sleep", "software"];
@@ -416,6 +416,8 @@
     };
     // Sendewarteschlange (nur die linke Hälfte); ältere Firmware oder der Master senden sie nicht
     if (isCount(raw.sq_max) && isCount(raw.sq_drop)) { out.sqMax = raw.sq_max; out.sqDrop = raw.sq_drop; }
+    // Sendeergebnisse (nur die linke Hälfte, Firmware 68); ältere Firmware sendet sie nicht
+    if (isCount(raw.tx_fail) && isCount(raw.tx_retry) && isCount(raw.tx_ok)) { out.txFail = raw.tx_fail; out.txRetry = raw.tx_retry; out.txOk = raw.tx_ok; }
     // NVS-Füllstand in Einträgen à 32 Byte (beide Hälften); ältere Firmware sendet ihn nicht
     if (isCount(raw.nvs_used) && isCount(raw.nvs_free)) { out.nvsUsed = raw.nvs_used; out.nvsFree = raw.nvs_free; }
     return out;
@@ -444,6 +446,18 @@
     return d > 0 ? `${d} d ${h} h` : h > 0 ? `${h} h ${m} min` : m > 0 ? `${m} min ${s % 60} s` : `${s} s`;
   }
 
+  // Fehlerrate je 100 Sendeversuche: fehlgeschlagene Sendeergebnisse / alle Sendeergebnisse (null ohne Ergebnis).
+  // Jede Wiederholung ist ein eigener Versuch; ein Paket, das dreimal scheitert, zählt dreimal.
+  function sendFailureRate(diag) {
+    const total = diag.txFail + diag.txOk;
+    return total > 0 ? Math.round((diag.txFail / total) * 1000) / 10 : null;
+  }
+
+  function describeSendFailures(diag) {
+    const rate = sendFailureRate(diag);
+    return `${diag.txFail} fehlgeschlagen, ${diag.txRetry} wiederholt, ${rate === null ? "noch keine Sendeversuche" : `${String(rate).replace(".", ",")} je 100 Sendeversuche`}`;
+  }
+
   // Anzeigetexte einer Hälfte (Label kommt aus dem Profil)
   function describeDiag(diag) {
     return {
@@ -454,7 +468,8 @@
       heapMin: `${diag.heapMin} B`,
       loopMax: `${diag.loopMaxUs} µs`,
       nvs: typeof diag.nvsUsed === "number" ? `${diag.nvsUsed} belegt, ${diag.nvsFree} frei (Einträge à 32 Byte)` : null,
-      sendQueue: typeof diag.sqMax === "number" ? `höchster Füllstand ${diag.sqMax}, verworfen ${diag.sqDrop}` : null
+      sendQueue: typeof diag.sqMax === "number" ? `höchster Füllstand ${diag.sqMax}, verworfen ${diag.sqDrop}` : null,
+      sendFailures: typeof diag.txFail === "number" ? describeSendFailures(diag) : null
     };
   }
 
@@ -465,7 +480,7 @@
   }
 
   root.Dactyl = Object.assign(root.Dactyl || {}, {
-    parseDiagLine, nvsFillWarning, NVS_FREE_WARN_ENTRIES, parseGitInfoLine, describeDiag, summarizeDiag, NORMAL_RESET_REASONS,
+    parseDiagLine, sendFailureRate, nvsFillWarning, NVS_FREE_WARN_ENTRIES, parseGitInfoLine, describeDiag, summarizeDiag, NORMAL_RESET_REASONS,
     parseSplitFwLine, createFirmwareVersions, parseHostLeds, parseHostLedsLine, parseBleRssiLine, describeBleRssi, parseDmRecLine, parseModeStateLine, describeModeState, describeHostLeds, parseSplitLinkLine, createSplitLinkStatus, describeSplitLink, splitLinkStaysValid,
     parseSplitKeyLine, createSplitKeyTracker, SPLIT_KEY_STALE_MS,
     connectedSide, routeCommand, usbDisconnectAckScope, createAckRegistry, retryUntil

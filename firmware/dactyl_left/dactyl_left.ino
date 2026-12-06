@@ -397,6 +397,9 @@ static void queueComboKey(uint8_t r, uint8_t c, bool pressed, uint8_t layer, uin
 // Diagnose (GET_DIAG): Füllstand und Verluste der Sendewarteschlange
 #define DIAG_SEND_QUEUE_MAX() sendQueue.highWater
 #define DIAG_SEND_QUEUE_DROPPED() sendQueue.dropped
+#define DIAG_SEND_TX_FAIL() sendQueue.txFail
+#define DIAG_SEND_TX_RETRY() sendQueue.txRetry
+#define DIAG_SEND_TX_OK() sendQueue.txOk
 // Diagnose (GET_DIAG): NVS-Füllstand in Einträgen à 32 Byte; false, wenn der Messwert fehlt
 static bool diagNvsStats(uint32_t *used, uint32_t *freeEntries) {
   nvs_stats_t st = {};

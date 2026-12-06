@@ -4974,17 +4974,21 @@ const char* resetReasonName(esp_reset_reason_t reason) {
   }
 }
 
-// DIAG:{"reset":"<Grund>","uptime_s":n,"heap_free":n,"heap_min":n,"loop_max_us":n[,"sq_max":n,"sq_drop":n][,"nvs_used":n,"nvs_free":n]}
+// DIAG:{"reset":"<Grund>","uptime_s":n,"heap_free":n,"heap_min":n,"loop_max_us":n[,"sq_max":n,"sq_drop":n,"tx_fail":n,"tx_retry":n,"tx_ok":n][,"nvs_used":n,"nvs_free":n]}
 // sq_max und sq_drop (Sendewarteschlange) meldet nur die linke Hälfte (DIAG_SEND_QUEUE_MAX / DIAG_SEND_QUEUE_DROPPED).
+// tx_fail, tx_retry und tx_ok (Sendeergebnisse) stehen direkt nach sq_drop und kommen ebenfalls nur von der linken Hälfte
+// (DIAG_SEND_TX_FAIL / DIAG_SEND_TX_RETRY / DIAG_SEND_TX_OK).
 // nvs_used und nvs_free (NVS-Einträge à 32 Byte) melden beide Hälften (DIAG_NVS_STATS); ohne Messwert fehlen beide Felder.
-// Längste Zeile: unter 320 Byte (Puffer), weit unter dem Limit von 512 Byte einer BLE-Antwort.
+// Längste Zeile: unter 384 Byte (Puffer), weit unter dem Limit von 512 Byte einer BLE-Antwort.
 String buildDiagLine(esp_reset_reason_t reason, uint32_t uptimeS, uint32_t heapFree, uint32_t heapMin, uint32_t loopMaxUs,
                      bool withQueue = false, uint32_t sqMax = 0, uint32_t sqDrop = 0,
-                     bool withNvs = false, uint32_t nvsUsed = 0, uint32_t nvsFree = 0) {
-  char buf[320];
+                     bool withNvs = false, uint32_t nvsUsed = 0, uint32_t nvsFree = 0,
+                     bool withTx = false, uint32_t txFail = 0, uint32_t txRetry = 0, uint32_t txOk = 0) {
+  char buf[384];
   int n = snprintf(buf, sizeof(buf), "DIAG:{\"reset\":\"%s\",\"uptime_s\":%lu,\"heap_free\":%lu,\"heap_min\":%lu,\"loop_max_us\":%lu",
     resetReasonName(reason), (unsigned long)uptimeS, (unsigned long)heapFree, (unsigned long)heapMin, (unsigned long)loopMaxUs);
   if (withQueue) n += snprintf(buf + n, sizeof(buf) - n, ",\"sq_max\":%lu,\"sq_drop\":%lu", (unsigned long)sqMax, (unsigned long)sqDrop);
+  if (withTx) n += snprintf(buf + n, sizeof(buf) - n, ",\"tx_fail\":%lu,\"tx_retry\":%lu,\"tx_ok\":%lu", (unsigned long)txFail, (unsigned long)txRetry, (unsigned long)txOk);
   if (withNvs) n += snprintf(buf + n, sizeof(buf) - n, ",\"nvs_used\":%lu,\"nvs_free\":%lu", (unsigned long)nvsUsed, (unsigned long)nvsFree);
   snprintf(buf + n, sizeof(buf) - n, "}");
   return String(buf);

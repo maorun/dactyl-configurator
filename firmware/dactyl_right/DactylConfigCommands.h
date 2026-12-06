@@ -981,6 +981,14 @@ static void cfgCmd_GET_DIAG([[maybe_unused]] String &cmd, [[maybe_unused]] bool 
   sqMax = (uint32_t)DIAG_SEND_QUEUE_MAX();
   sqDrop = (uint32_t)DIAG_SEND_QUEUE_DROPPED();
 #endif
+  bool withTx = false;
+  uint32_t txFail = 0, txRetry = 0, txOk = 0;
+#ifdef DIAG_SEND_TX_FAIL
+  withTx = true;
+  txFail = (uint32_t)DIAG_SEND_TX_FAIL();
+  txRetry = (uint32_t)DIAG_SEND_TX_RETRY();
+  txOk = (uint32_t)DIAG_SEND_TX_OK();
+#endif
   // NVS-Füllstand beider Hälften (Einträge à 32 Byte); ohne Messwert fehlen die Felder
   bool withNvs = false;
   uint32_t nvsUsed = 0, nvsFree = 0;
@@ -989,7 +997,7 @@ static void cfgCmd_GET_DIAG([[maybe_unused]] String &cmd, [[maybe_unused]] bool 
 #endif
   sendConfigNotification(buildDiagLine((esp_reset_reason_t)diagBootReason, (uint32_t)(esp_timer_get_time() / 1000000LL),
     (uint32_t)ESP.getFreeHeap(), (uint32_t)ESP.getMinFreeHeap(), diagLoopMaxUs,
-    withQueue, sqMax, sqDrop, withNvs, nvsUsed, nvsFree));
+    withQueue, sqMax, sqDrop, withNvs, nvsUsed, nvsFree, withTx, txFail, txRetry, txOk));
 }
 
 static void cfgCmd_TEST_MATRIX_1([[maybe_unused]] String &cmd, [[maybe_unused]] bool fromBle) {

@@ -244,6 +244,31 @@ TEST(test_queue_retries_same_event_then_drops) {
   assert(queueOnSendResult(q, false, now) == SEND_RETRY);
 }
 
+TEST(test_queue_counts_tx_fail_and_retry) {
+  // Drei fehlgeschlagene Ergebnisse und ein Erfolg: tx_fail 3, tx_retry 3, tx_ok 1
+  queueReset(q);
+  q.txFail = q.txRetry = q.txOk = 0;
+  queuePush(q, makeSplitHidEvent(SPLIT_OP_KEY_PRESS, keyCode(1, 1)));
+  SplitHidEvent ev;
+  unsigned long now = 0;
+  for (int i = 0; i < 3; i++) {
+    assert(queueNextToSend(q, now, ev));
+    assert(queueOnSendResult(q, false, now) == SEND_RETRY);
+    now += ESPNOW_RETRY_DELAY_MS;
+  }
+  assert(queueNextToSend(q, now, ev));
+  assert(queueOnSendResult(q, true, now) == SEND_DELIVERED);
+  assert(q.txFail == 3 && q.txRetry == 3 && q.txOk == 1);
+  // Ein verworfenes Paket zählt als Fehler, aber nicht als Wiederholung
+  queuePush(q, makeSplitHidEvent(SPLIT_OP_MOUSE_SCROLL, 0, 1));
+  assert(queueNextToSend(q, now, ev));
+  assert(queueOnSendResult(q, false, now) == SEND_DROPPED);
+  assert(q.txFail == 4 && q.txRetry == 3 && q.txOk == 1);
+  // queueReset (ESP-NOW-Neustart) lässt die Zähler stehen
+  queueReset(q);
+  assert(q.txFail == 4 && q.txRetry == 3 && q.txOk == 1);
+}
+
 TEST(test_scroll_is_not_retried) {
   // Ein doppelt zugestelltes Scroll-Paket scrollte doppelt: Scrollen wird nie wiederholt
   queueReset(q);

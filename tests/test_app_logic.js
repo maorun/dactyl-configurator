@@ -9508,7 +9508,7 @@ test("Diagnosebericht: enthält alle Felder aus den Beispieldaten", () => {
   assert.strictEqual(h.device_info.config_mode, false);
   assert.strictEqual(h.left_fw, 11);
   assert.deepStrictEqual(h.left_link, { up: 1, ms: 5000, ever: 1, losses: 2, rx_dropped: 0, key_dropped: 1, rssi: -60, rssi_min: -80 });
-  assert.deepStrictEqual(h.diag, { reset: "power_on", uptimeS: 90, heapFree: 1000, heapMin: 800, loopMaxUs: 400, sqMax: null, sqDrop: null });
+  assert.deepStrictEqual(h.diag, { reset: "power_on", uptimeS: 90, heapFree: 1000, heapMin: 800, loopMaxUs: 400, sqMax: null, sqDrop: null, txFail: null, txRetry: null, txOk: null });
   // Sendewarteschlange der linken Hälfte gelangt in den Bericht, fehlt sie, wird sie null
   const repQ = JSON.parse(JSON.stringify(api.buildSupportReport({ devices: { L: { diag: { ...diag, sqMax: 7, sqDrop: 2 } } } }))).halves.L;
   assert.strictEqual(repQ.diag.sqMax, 7);
@@ -10777,6 +10777,24 @@ test("NVS-Füllstand: parseDiagLine mit und ohne die neuen Felder, Warnschwelle 
   // Mit Warteschlange der linken Hälfte
   const both = D.parseDiagLine(`DIAG:{${base},"sq_max":3,"sq_drop":0,"nvs_used":10,"nvs_free":20}`);
   assert.ok(both.sqMax === 3 && both.nvsFree === 20);
+  // Sendeergebnisse (Firmware 68): alle drei Felder oder keines; ältere Firmware bleibt gültig
+  const tx = D.parseDiagLine(`DIAG:{${base},"sq_max":3,"sq_drop":0,"tx_fail":3,"tx_retry":3,"tx_ok":1}`);
+  assert.ok(tx.txFail === 3 && tx.txRetry === 3 && tx.txOk === 1 && tx.sqMax === 3);
+  assert.strictEqual(both.txFail, undefined);
+  assert.strictEqual(D.describeDiag(both).sendFailures, null);
+  for (const extra of ['"tx_fail":1', '"tx_fail":1,"tx_retry":1', '"tx_fail":-1,"tx_retry":1,"tx_ok":1', '"tx_fail":"x","tx_retry":1,"tx_ok":1']) {
+    const d = D.parseDiagLine(`DIAG:{${base},"sq_max":3,"sq_drop":0,${extra}}`);
+    assert.ok(d && d.txFail === undefined && d.txRetry === undefined && d.txOk === undefined, extra);
+  }
+  // Fehlerrate je 100 Sendeversuche: 3 Fehler bei 3 + 1 Ergebnissen = 75
+  assert.strictEqual(D.sendFailureRate(tx), 75);
+  assert.strictEqual(D.sendFailureRate({ txFail: 1, txOk: 199 }), 0.5);
+  assert.strictEqual(D.sendFailureRate({ txFail: 0, txOk: 0 }), null);
+  assert.strictEqual(D.describeDiag(tx).sendFailures, "3 fehlgeschlagen, 3 wiederholt, 75 je 100 Sendeversuche");
+  assert.strictEqual(D.describeDiag({ ...tx, txFail: 1, txOk: 199 }).sendFailures, "1 fehlgeschlagen, 3 wiederholt, 0,5 je 100 Sendeversuche");
+  assert.strictEqual(D.describeDiag({ ...tx, txFail: 0, txRetry: 0, txOk: 0 }).sendFailures, "0 fehlgeschlagen, 0 wiederholt, noch keine Sendeversuche");
+  const repTx = JSON.parse(JSON.stringify(api.buildSupportReport({ devices: { L: { diag: { reset: "power_on", uptimeS: 1, heapFree: 1, heapMin: 1, loopMaxUs: 1, ...tx } } } }))).halves.L;
+  assert.ok(repTx.diag.txFail === 3 && repTx.diag.txRetry === 3 && repTx.diag.txOk === 1);
   // Anzeige
   assert.strictEqual(D.describeDiag(withNvs).nvs, "100 belegt, 500 frei (Einträge à 32 Byte)");
   assert.strictEqual(D.describeDiag(without).nvs, null);

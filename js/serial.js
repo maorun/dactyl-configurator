@@ -273,6 +273,7 @@ function updateDiagUI() {
       `Heap frei ${view.heapFree} (Minimum ${view.heapMin}), längster loop() ${view.loopMax}` +
       (view.nvs ? `, NVS ${view.nvs}` : "") +
       (view.sendQueue ? `, Sendewarteschlange ${view.sendQueue}` : "") +
+      (view.sendFailures ? `, Sendefehler ${view.sendFailures}` : "") +
       ` (Stand ${new Date(diagByRole[id].at).toLocaleTimeString()})`;
     if (view.abnormal) {
       const flag = document.createElement("span");

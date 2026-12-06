@@ -4812,7 +4812,55 @@ bool saveLayerNameToNVS(int idx, String name) {
 // -----------------------------------------------------------------------------
 // Konfigurations-Benachrichtigungen & Befehle (USB-Serial und BLE GATT)
 // -----------------------------------------------------------------------------
+// Config-Mode-Countdown: Restzeit bis zum automatischen Ende (3 Min ohne Aktivität).
+// "CONFIG_LEFT:<Sekunden>" geht nur im Config-Modus über Serial und die Config-Characteristic.
+#define CONFIG_MODE_TIMEOUT_MS 180000UL
+#define CONFIG_COUNTDOWN_PERIOD_MS 15000UL
+
+static unsigned long configCountdownNextMs = 0;
+static unsigned long configCountdownLastMs = 0;
+static bool configCountdownSentOnce = false;
+// Nach einer OK-Antwort höchstens eine Zeile je Sekunde: eine Sync-Folge verdoppelt sonst die Notifications
+#define CONFIG_COUNTDOWN_AFTER_OK_MIN_MS 1000UL
+
+// Restsekunden (abgerundet, 0..180) bei der letzten Aktivität lastActivity und der Zeit now
+static inline uint16_t configCountdownSeconds(unsigned long now, unsigned long lastActivity) {
+  unsigned long elapsed = now - lastActivity;
+  if (elapsed >= CONFIG_MODE_TIMEOUT_MS) return 0;
+  return (uint16_t)((CONFIG_MODE_TIMEOUT_MS - elapsed) / 1000UL);
+}
+
+void sendConfigNotification(String msg, bool addDelay);
+
+void sendConfigCountdown() {
+  if (!isConfigMode) return;
+  unsigned long now = millis();
+  configCountdownNextMs = now + CONFIG_COUNTDOWN_PERIOD_MS;
+  configCountdownLastMs = now;
+  configCountdownSentOnce = true;
+  sendConfigNotification("CONFIG_LEFT:" + String(configCountdownSeconds(now, lastActivityTime)), false);
+}
+
+// Beim Eintritt in den Config-Modus: die erste Zeile ist sofort fällig
+void configCountdownReset(unsigned long now) {
+  configCountdownNextMs = now;
+  configCountdownSentOnce = false;
+}
+
+// Aus loop() im Config-Modus: sendet die Zeile alle 15 s
+void configCountdownTick(unsigned long now) {
+  if (!isConfigMode) return;
+  if ((long)(now - configCountdownNextMs) < 0) return;
+  // Wie jeder Befehlspfad unter configMutex: der BLE-Task schreibt dieselbe Characteristic. Bei Besetzung
+  // bleibt die Zeile fällig und der nächste loop()-Durchlauf versucht es erneut.
+  if (configMutex && xSemaphoreTake(configMutex, 0) != pdTRUE) return;
+  sendConfigCountdown();
+  if (configMutex) xSemaphoreGive(configMutex);
+}
+
 void sendConfigNotification(String msg, bool addDelay) {
+  // Der Countdown existiert nur im Config-Modus (nie im Tastaturmodus, auch nicht über USB-Serial)
+  if (!isConfigMode && msg.startsWith("CONFIG_LEFT:")) return;
   Serial.println(msg);
   if (pConfigCharacteristic) {
     // Im normalen Mac-Tastaturmodus keine Tastendrücke über BLE-Notifications senden (Keylogger-Schutz)
@@ -4824,6 +4872,11 @@ void sendConfigNotification(String msg, bool addDelay) {
     if (addDelay) {
       delay(15);
     }
+  }
+  // Nach jeder OK-Antwort die Restzeit mitsenden (die Antwort hat den Timer gerade neu gestartet)
+  if (isConfigMode && msg.startsWith("OK ") &&
+      (!configCountdownSentOnce || millis() - configCountdownLastMs >= CONFIG_COUNTDOWN_AFTER_OK_MIN_MS)) {
+    sendConfigCountdown();
   }
 }
 

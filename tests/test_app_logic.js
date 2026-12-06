@@ -37,7 +37,7 @@ this.api = { keyToNumericActions, sanitizeCommandText, clampSetting, normalizeTr
              normalizeConfig, isPhysicalKey, findDefinitionByCode, actionCodeToNumeric, SETTINGS_RANGES,
              LEGACY_HOLD_CODES, normalizeHoldCode, holdSublabel,
              createTypingStats, recordKeyPress, correctionShares, topCorrectedKeys, keyPressRole, CORRECTION_WINDOW_MS, CORRECTION_MIN_PRESSES, fingerOfKey, fingerLoad, halfLoad, topSameFingerPairs, sameFingerPairKey, FINGER_IDS, SAME_FINGER_MAX_GAP_MS, computeWpm, computeLiveWpm, LIVE_WPM_WINDOW_MS, LIVE_WPM_MIN_SPAN_MS, suggestErgonomicSwaps, suggestCombos, heatLevel, maxKeyCount, serializeTypingStats, heatmapCounts, buildHeatmapCsv, exportKeyPressStatsJson, resetKeyPressStats, typingHistoryDays, historyDayKey, flushHistoryWindow, HISTORY_MAX_DAYS, WPM_WINDOW_MS, HEAT_LEVELS,
-             isWiredSwitch, createMatrixTest, markMatrixKeyTested, summarizeMatrixTest, parseMatrixLine,
+             isWiredSwitch, createMatrixTest, markMatrixKeyTested, summarizeMatrixTest, parseMatrixLine, parseConfigLeftLine, configCountdownLeft, isConfigCountdownLow, formatConfigCountdown, CONFIG_COUNTDOWN_WARN_S,
              parseMatrixRawLine, createMatrixRawState, applyMatrixRaw, resetMatrixRawState,
              recordMatrixBounce, MATRIX_BOUNCE_MS, lintLayouts, findActionUsages, findActionUsagesForSides, charPairIndexFromCode, clearAbsentKeyActions,
              COMBO_ALL_LAYERS, comboKeys, comboWindowMs, comboThirdKey, comboLayerMask, comboMaskLayers, comboAppliesOnLayer, isValidComboLayerMask, describeComboTuple, localComboTuples, comboIsBilateral, comboKeySide, comboKeysOnSide, orderedCombos, combosForLayer, comboSummaryText, comboSideFlag,
@@ -89,6 +89,45 @@ function test(name, fn) {
   passed++;
   console.log(`[       OK ] ${name}`);
 }
+test("Config-Mode-Countdown: Parser der Zeile CONFIG_LEFT und Farbschwelle", () => {
+  assert.strictEqual(api.parseConfigLeftLine("CONFIG_LEFT:180"), 180);
+  assert.strictEqual(api.parseConfigLeftLine("CONFIG_LEFT:0"), 0);
+  assert.strictEqual(api.parseConfigLeftLine(" CONFIG_LEFT:45 \r"), 45);
+  for (const bad of ["CONFIG_LEFT:", "CONFIG_LEFT:181", "CONFIG_LEFT:-1", "CONFIG_LEFT:1.5", "CONFIG_LEFT:abc", "CONFIG_LEFT:1000", "XCONFIG_LEFT:10", "", null, 5]) {
+    assert.strictEqual(api.parseConfigLeftLine(bad), null, String(bad));
+  }
+  assert.strictEqual(api.CONFIG_COUNTDOWN_WARN_S, 30);
+  assert.strictEqual(api.isConfigCountdownLow(30), false);
+  assert.strictEqual(api.isConfigCountdownLow(29), true);
+  assert.strictEqual(api.isConfigCountdownLow(0), true);
+  assert.strictEqual(api.isConfigCountdownLow(180), false);
+  assert.strictEqual(api.isConfigCountdownLow(null), false);
+  assert.strictEqual(api.formatConfigCountdown(180), "3:00");
+  assert.strictEqual(api.formatConfigCountdown(65), "1:05");
+  assert.strictEqual(api.formatConfigCountdown(-3), "0:00");
+  // Kürzeste Restzeit mehrerer Verbindungen, mit Herunterzählen seit dem Empfang
+  assert.strictEqual(api.configCountdownLeft([], 5000), null);
+  assert.strictEqual(api.configCountdownLeft([{ seconds: 100, at: 0 }], 10500), 90);
+  assert.strictEqual(api.configCountdownLeft([{ seconds: 100, at: 0 }, { seconds: 40, at: 0 }], 15000), 25);
+  assert.strictEqual(api.configCountdownLeft([{ seconds: 10, at: 0 }], 60000), 0);
+  // Verdrahtung: Zeile -> Zähler, Pille und Button
+  const serial = read("js/serial.js");
+  assert.ok(serial.includes('line.startsWith("CONFIG_LEFT:")') && serial.includes("setConfigCountdown(left,"));
+  assert.ok(read("index.html").includes('id="btnExtendConfigMode"'));
+  assert.ok(read("app.js").includes("mode-config-low"));
+  // Je Verbindung eine Restzeit (BLE und USB); ein USB-Trennen vergisst die USB-Zeit
+  assert.ok(serial.includes('setConfigCountdown(left, transport === "usb" ? "usb" : "ble")'));
+  assert.ok(serial.includes('forgetConfigCountdown("usb")'));
+  assert.ok(read("app.js").includes("const configCountdowns = new Map()"));
+  // Der Verlängern-Button sendet GET_INFO an jede verbundene Verbindung
+  const editor = read("js/editor.js");
+  // Ein BLE-Ende lässt die USB-Zeit bestehen
+  assert.ok(read("app.js").includes('function dropBleConfigMode()') && read("app.js").includes('configCountdowns.has("usb")'));
+  assert.ok(read("js/ble.js").split("dropBleConfigMode()").length - 1 >= 2);
+  assert.ok(editor.includes('sends.push(sendBleCommand("GET_INFO"))') && editor.includes('sends.push(sendSerialCommand("GET_INFO"))'));
+  assert.ok(read("js/editor.js").includes('sendBleCommand("GET_INFO")'));
+});
+
 test("Hälften-Combo: Erkennung, Hälfte je Taste, Reihenfolge und Normalisierung", () => {
   const k = (r, c) => ({ r, c, label: `R${r}C${c}` });
   const normal = { id: "n", key1: k(2, 1), key2: k(2, 2), behavior: "KEY_PRESS", action: "KEY_ESC" };

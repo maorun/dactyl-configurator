@@ -259,9 +259,18 @@ class BLECharacteristic {
 public:
   std::string value;
   std::vector<std::string> notifications;
-  void setValue(const char* v) { value = v ? v : ""; }
-  void setValue(const uint8_t* d, size_t len) { value.assign((const char*)d, len); }
-  void notify() { notifications.push_back(value); }
+  // "CONFIG_LEFT:<s>" (Config-Mode-Countdown) folgt jeder OK-Antwort. Der Mock führt die Zeilen getrennt und lässt
+  // value/notifications unberührt, damit die Prüfungen der Antworten den Countdown nicht sehen.
+  std::vector<std::string> countdown;
+  std::vector<std::string> order;  // jede Notification in der Reihenfolge des Sendens, auch CONFIG_LEFT
+  std::string prevValue;
+  void setValue(const char* v) { prevValue = value; value = v ? v : ""; }
+  void setValue(const uint8_t* d, size_t len) { prevValue = value; value.assign((const char*)d, len); }
+  void notify() {
+    order.push_back(value);
+    if (value.rfind("CONFIG_LEFT:", 0) == 0) { countdown.push_back(value); value = prevValue; return; }
+    notifications.push_back(value);
+  }
   const uint8_t* getData() const { return (const uint8_t*)value.data(); }
   size_t getLength() const { return value.size(); }
 };

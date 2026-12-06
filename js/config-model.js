@@ -238,6 +238,39 @@ function parseMatrixLine(line) {
   return parsed;
 }
 
+// Config-Mode-Countdown: Die Firmware sendet "CONFIG_LEFT:<Sekunden>" alle 15 s und nach jeder OK-Antwort.
+// Rückgabe: die Restsekunden (0..180) oder null bei einer ungültigen Zeile.
+const CONFIG_MODE_TIMEOUT_S = 180;
+const CONFIG_COUNTDOWN_WARN_S = 30;
+function parseConfigLeftLine(line) {
+  if (typeof line !== "string") return null;
+  const m = /^CONFIG_LEFT:(\d{1,3})$/.exec(line.trim());
+  if (!m) return null;
+  const sec = Number(m[1]);
+  return sec <= CONFIG_MODE_TIMEOUT_S ? sec : null;
+}
+
+// Unter 30 s wechselt die Pille die Farbe und die App bietet die Verlängerung an
+function isConfigCountdownLow(seconds) {
+  return Number.isInteger(seconds) && seconds >= 0 && seconds < CONFIG_COUNTDOWN_WARN_S;
+}
+
+// Kürzeste Restzeit mehrerer Verbindungen ({ seconds, at } je Zeile, at = Empfangszeit in ms); null ohne Eintrag
+function configCountdownLeft(entries, now) {
+  let min = null;
+  for (const { seconds, at } of entries) {
+    const left = Math.max(0, seconds - Math.floor((now - at) / 1000));
+    if (min === null || left < min) min = left;
+  }
+  return min;
+}
+
+// Anzeige "m:ss" der Restzeit
+function formatConfigCountdown(seconds) {
+  const s = Math.max(0, Math.min(CONFIG_MODE_TIMEOUT_S, Math.floor(seconds)));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
 // Matrix-Diagnose (TEST_MATRIX 1|0): MATRIX_RAW:<Seite>,<Zeile>,<Spalte>,<1|0> je Schalteränderung, nur über USB-Serial.
 // Rückgabe { side, r, c, down } oder null. Die Seite ist die Kennung eines registrierten Profils (R, L).
 function parseMatrixRawLine(line) {

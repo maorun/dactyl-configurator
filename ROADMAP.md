@@ -23,15 +23,6 @@ Rules for this file:
 
 ## Priority 3
 
-### Config mode countdown in the app (`configModeCountdown`)
-
-- **Rank:** Feature model. Total 24/40 (typing 2, configuration 7, harmony 6, safety 9). Effort S. Estimate.
-- **Area:** app, firmware.
-- **Code:** `firmware/dactyl_right/DactylLogic.h` (config mode inactivity timer, `sendConfigNotification`), `app.js` (`updateConfigModeUI`, `#configModeStatusPill`), `js/ble.js` (`handleBleNotification`).
-- **Problem:** The config mode ends after 3 min without activity. The app does not show the remaining time. A long edit without a command ends the config mode, and the next sync fails without a clear reason.
-- **Goal:** In config mode, the firmware sends `CONFIG_LEFT:<seconds>` every 15 s and after each `OK` answer. The pill `#configModeStatusPill` shows the remaining time. Below 30 s, the pill changes color and the app offers a button that sends `GET_INFO` to restart the timer. The line goes only over the config characteristic and USB serial, never in keyboard mode.
-- **Acceptance test:** `firmware/tests/test_firmware_logic.cpp` checks the line at entry, after a command and its absence in keyboard mode. `tests/test_app_logic.js` checks the parser and the color threshold.
-
 ### Mouse speed settings per half (`mouseMaxStep`, `mouseAccelMs`)
 
 - **Rank:** Feature model. Total 24/40 (typing 5, configuration 4, harmony 7, safety 8). Effort M. Estimate.

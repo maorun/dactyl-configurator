@@ -73,6 +73,10 @@ let bleConfigChar = null;
 // Hälfte der BLE-Verbindung: kommt aus dem Config-Mode-Namen ("Dactyl Config L" = links)
 let bleSide = null;
 let isConfigModeActive = false;
+// Restzeit des Config-Modus je Verbindung ("ble", "usb"): { seconds, at }; kommt aus "CONFIG_LEFT:<s>" (js/serial.js).
+// Jede Hälfte hat ihren eigenen Timer; die Pille zeigt die kürzeste Restzeit.
+const configCountdowns = new Map();
+let configCountdownTimer = null;
 let isAutoSyncing = false;
 let isConnectingBle = false;
 let pendingSyncCount = 0;
@@ -122,9 +126,51 @@ document.addEventListener("DOMContentLoaded", () => {
   initOnScreenKeyboardPicker();
 });
 
+// Restzeit der Firmware; die App zählt zwischen den Zeilen (alle 15 s) selbst herunter
+function currentConfigCountdown() {
+  return configCountdownLeft(configCountdowns.values(), Date.now());
+}
+
+function setConfigCountdown(seconds, source = "ble") {
+  configCountdowns.set(source, { seconds, at: Date.now() });
+  if (!configCountdownTimer) configCountdownTimer = setInterval(renderConfigCountdown, 1000);
+  renderConfigCountdown();
+}
+
+// Eine Verbindung ist weg: ihre Restzeit zählt nicht mehr
+function forgetConfigCountdown(source) {
+  configCountdowns.delete(source);
+  if (configCountdowns.size === 0) stopConfigCountdown();
+  else renderConfigCountdown();
+}
+
+// Die BLE-Verbindung endet: ohne USB-Hälfte im Config-Modus endet auch die Anzeige
+function dropBleConfigMode() {
+  forgetConfigCountdown("ble");
+  if (!configCountdowns.has("usb")) updateConfigModeUI(false, false);
+}
+
+function stopConfigCountdown() {
+  configCountdowns.clear();
+  if (configCountdownTimer) { clearInterval(configCountdownTimer); configCountdownTimer = null; }
+}
+
+function renderConfigCountdown() {
+  const pill = document.getElementById("configModeStatusPill");
+  const pillText = document.getElementById("configModeText");
+  const btn = document.getElementById("btnExtendConfigMode");
+  const left = currentConfigCountdown();
+  const show = isConfigModeActive && !isAutoSyncing && left !== null;
+  const low = show && isConfigCountdownLow(left);
+  if (pill) pill.classList.toggle("mode-config-low", low);
+  if (pillText && show) pillText.textContent = `KONFIG-MODUS AKTIV · noch ${formatConfigCountdown(left)}`;
+  if (btn) btn.style.display = low ? "inline-flex" : "none";
+}
+
 function updateConfigModeUI(active, syncing = false) {
   isConfigModeActive = active;
   isAutoSyncing = syncing;
+  if (!active) stopConfigCountdown();
 
   const pill = document.getElementById("configModeStatusPill");
   const pillIcon = document.getElementById("configModeIcon");
@@ -164,6 +210,7 @@ function updateConfigModeUI(active, syncing = false) {
   if (btnExit) {
     btnExit.style.display = (active && !syncing) ? "inline-flex" : "none";
   }
+  renderConfigCountdown();
 }
 
 function renderPendingSyncUI() {

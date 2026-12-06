@@ -577,6 +577,128 @@ TEST(test_security_ble_notification_suppression) {
   assert(mockChar.notifications[1] == "KEY_PRESS:{\"r\":1,\"c\":1,\"key\":\"A\"}");
 }
 
+// Config-Mode-Countdown: "CONFIG_LEFT:<s>" nur im Config-Modus (Eintritt, alle 15 s, nach OK-Antwort)
+static int countCountdownLines(const std::vector<std::string> &n, std::string *last = nullptr) {
+  int c = 0;
+  for (const auto &m : n) if (m.rfind("CONFIG_LEFT:", 0) == 0) { c++; if (last) *last = m; }
+  return c;
+}
+
+TEST(test_config_countdown_entry_and_period) {
+  resetState();
+  isConfigMode = true;
+  setMillis(10000);
+  lastActivityTime = 10000;
+  mockChar.notifications.clear(); mockChar.countdown.clear();
+  configCountdownReset(millis());
+  configCountdownTick(millis());
+  std::string last;
+  assert(countCountdownLines(mockChar.countdown, &last) == 1);
+  assert(last == "CONFIG_LEFT:180");
+  // Innerhalb von 15 s keine weitere Zeile
+  advanceMillis(14000);
+  configCountdownTick(millis());
+  assert(countCountdownLines(mockChar.countdown) == 1);
+  advanceMillis(1000);
+  configCountdownTick(millis());
+  assert(countCountdownLines(mockChar.countdown, &last) == 2);
+  assert(last == "CONFIG_LEFT:165");
+  // Die Restzeit endet bei 0, nie negativ
+  assert(configCountdownSeconds(lastActivityTime + 180000UL, lastActivityTime) == 0);
+  assert(configCountdownSeconds(lastActivityTime + 999999UL, lastActivityTime) == 0);
+  assert(configCountdownSeconds(lastActivityTime + 150500UL, lastActivityTime) == 29);
+}
+
+TEST(test_config_countdown_after_ok_answer_and_get_info) {
+  resetState();
+  isConfigMode = true;
+  setMillis(50000);
+  mockChar.notifications.clear(); mockChar.countdown.clear(); mockChar.order.clear();
+  configCountdownReset(millis());
+  handleConfigCommand("SAVE_NVS", true);
+  // Der Befehl startet den Timer neu; direkt nach der OK-Antwort folgt die volle Frist
+  assert(!mockChar.notifications.empty() && mockChar.notifications.back().rfind("OK SAVE_NVS", 0) == 0);
+  assert(mockChar.countdown.size() == 1 && mockChar.countdown[0] == "CONFIG_LEFT:180");
+  // Reihenfolge: erst die OK-Antwort, dann die Restzeit
+  assert(mockChar.order.size() >= 2);
+  assert(mockChar.order[mockChar.order.size() - 2].rfind("OK SAVE_NVS", 0) == 0);
+  assert(mockChar.order.back() == "CONFIG_LEFT:180");
+  // Eine zweite OK-Antwort binnen 1 s bekommt keine zweite Zeile (sonst verdoppelt eine Sync-Folge die Notifications)
+  advanceMillis(500);
+  handleConfigCommand("SAVE_NVS", true);
+  assert(mockChar.countdown.size() == 1);
+  // Nach 1 s folgt die Zeile wieder
+  advanceMillis(600);
+  handleConfigCommand("SAVE_NVS", true);
+  assert(mockChar.countdown.size() == 2);
+  // Die Zeile nach der OK-Antwort setzt die 15-s-Periode neu
+  mockChar.countdown.clear();
+  advanceMillis(14000);
+  configCountdownTick(millis());
+  assert(mockChar.countdown.empty());
+  advanceMillis(1000);
+  configCountdownTick(millis());
+  assert(mockChar.countdown.size() == 1);
+  // GET_INFO (Verlängern-Button) hat keine OK-Antwort und liefert die Restzeit trotzdem
+  advanceMillis(100000);
+  mockChar.notifications.clear(); mockChar.countdown.clear();
+  handleConfigCommand("GET_INFO", true);
+  std::string last;
+  assert(countCountdownLines(mockChar.countdown, &last) == 1);
+  assert(last == "CONFIG_LEFT:180");
+}
+
+TEST(test_config_countdown_absent_in_keyboard_mode) {
+  resetState();
+  isConfigMode = false;
+  setMillis(20000);
+  mockChar.notifications.clear(); mockChar.countdown.clear();
+  Serial.clear();
+  configCountdownReset(millis());
+  configCountdownTick(millis());
+  sendConfigCountdown();
+  handleConfigCommand("GET_INFO", true);
+  handleConfigCommand("SAVE_NVS", false);
+  // Auch eine direkt gesendete Zeile bleibt im Tastaturmodus aus
+  sendConfigNotification("CONFIG_LEFT:100");
+  assert(countCountdownLines(mockChar.countdown) == 0);
+  assert(countCountdownLines(mockChar.notifications) == 0);
+  // Auch USB-Serial bleibt frei von der Zeile
+  assert(countCountdownLines(Serial.outputLines) == 0);
+}
+
+// Ohne configMutex (vor dem Setup) sendet der Tick ohne Take
+TEST(test_config_countdown_tick_without_config_mutex) {
+  resetState();
+  isConfigMode = true;
+  setMillis(40000);
+  lastActivityTime = 40000;
+  mockChar.countdown.clear();
+  SemaphoreHandle_t saved = configMutex;
+  configMutex = nullptr;
+  configCountdownReset(millis());
+  configCountdownTick(millis());
+  configMutex = saved;
+  assert(mockChar.countdown.size() == 1);
+}
+
+// Der Tick läuft in loop() und teilt die Characteristic mit dem BLE-Task: bei besetztem configMutex entfällt er
+// und die Zeile bleibt fällig
+TEST(test_config_countdown_tick_waits_for_config_mutex) {
+  resetState();
+  isConfigMode = true;
+  setMillis(30000);
+  lastActivityTime = 30000;
+  mockChar.notifications.clear(); mockChar.countdown.clear();
+  configCountdownReset(millis());
+  _mock_mutex_busy = true;
+  configCountdownTick(millis());
+  assert(countCountdownLines(mockChar.countdown) == 0);
+  _mock_mutex_busy = false;
+  configCountdownTick(millis());
+  assert(countCountdownLines(mockChar.countdown) == 1);
+}
+
 // -----------------------------------------------------------------------------
 // Test 3a: Reines Matrix-Ereignis auch für Tasten ohne Aktion (Matrix-Test)
 // -----------------------------------------------------------------------------

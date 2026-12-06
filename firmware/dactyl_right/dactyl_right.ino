@@ -1081,6 +1081,7 @@ void setup() {
   configMutex = xSemaphoreCreateMutex();
 
   lastActivityTime = millis();
+  configCountdownReset(lastActivityTime);
 
   Serial.println("\n=============================================");
   Serial.println("  Dactyl True-Wireless (Rechte Hand)");
@@ -1340,7 +1341,8 @@ void loop() {
       lastActivityTime = millis();
     }
     // Im Config Mode: Nach 3 Min ohne Aktion automatisch in Tastaturmodus zurückkehren
-    if (millis() - lastActivityTime > (3UL * 60UL * 1000UL)) {
+    configCountdownTick(millis());
+    if (millis() - lastActivityTime > CONFIG_MODE_TIMEOUT_MS) {
       Serial.println("[CONFIG MODE] 3 Min Inaktivität -> Kehre automatisch in Tastaturmodus zurück.");
       exitConfigMode();
     }

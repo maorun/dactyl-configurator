@@ -934,13 +934,13 @@ TEST(test_num_word_digits_from_layer_space_from_layer_zero) {
   KEYMAP[0][3][3] = ' ';
   KEYMAP[1][3][3] = 'q';           // Ebene 1 belegt die Stelle mit einem Buchstaben: Space kommt trotzdem von Ebene 0
   setMillis(1000); pressKey(5, 0, true); pressKey(5, 0, false);
-  assert(numWordActive && getActiveLayer() == 1);
+  assert(numWord.active && getActiveLayer() == 1);
   setMillis(1100); pressKey(2, 1, true); pressKey(2, 1, false);   // '1' von der Ebene (Ebene 0 hat 'a')
   setMillis(1200); pressKey(2, 2, true); pressKey(2, 2, false);   // '2' von der Ebene (Ebene 0 hat 'b')
   assert(countPresses('1') == 1 && countPresses('2') == 1 && countPresses('a') == 0 && countPresses('b') == 0);
-  assert(numWordActive && getActiveLayer() == 1);
+  assert(numWord.active && getActiveLayer() == 1);
   setMillis(1300); pressKey(3, 3, true);                          // beendet Num Word und gilt auf Ebene 0
-  assert(!numWordActive && getActiveLayer() == 0);
+  assert(!numWord.active && getActiveLayer() == 0);
   assert(countPresses(' ') == 1 && countPresses('q') == 0 && pressedAction[3][3] == ' ');
   pressKey(3, 3, false);
   assert(bleKeyboard.pressedKeys.empty());
@@ -951,18 +951,18 @@ TEST(test_num_word_symbols_modifiers_and_layer_keys_keep_it_open) {
   KEYMAP[1][4][0] = ACT_MO_BASE + 2;
   setMillis(1000); pressKey(5, 0, true); pressKey(5, 0, false);
   setMillis(1100); pressKey(3, 1, true); pressKey(3, 1, false);   // '.'
-  assert(numWordActive);
+  assert(numWord.active);
   setMillis(1200); pressKey(2, 3, true);                          // Shift
-  assert(numWordActive);
+  assert(numWord.active);
   pressKey(2, 3, false);
   setMillis(1300); pressKey(4, 0, true); pressKey(4, 0, false);   // Ebenen-Taste
-  assert(numWordActive);
+  assert(numWord.active);
   for (char ch : {',', '-', '+', '*', '/', '='}) {
     nwSetup();
     KEYMAP[1][3][1] = (uint16_t)ch;
     setMillis(1000); pressKey(5, 0, true); pressKey(5, 0, false);
     setMillis(1100); pressKey(3, 1, true); pressKey(3, 1, false);
-    assert(numWordActive);
+    assert(numWord.active);
   }
 }
 
@@ -971,34 +971,34 @@ TEST(test_num_word_idle_timer_resets_and_expires) {
   setMillis(1000); pressKey(5, 0, true); pressKey(5, 0, false);
   setMillis(5900); pressKey(2, 1, true); pressKey(2, 1, false);   // Ziffer startet die Frist neu
   setMillis(10800); numWordExpire(10800);
-  assert(numWordActive);                                          // 4900 ms seit der Ziffer
+  assert(numWord.active);                                          // 4900 ms seit der Ziffer
   setMillis(10950); numWordExpire(10950);
-  assert(!numWordActive && getActiveLayer() == 0);                // 5050 ms ohne Taste
+  assert(!numWord.active && getActiveLayer() == 0);                // 5050 ms ohne Taste
 }
 
 TEST(test_num_word_second_tap_ends_and_layer_zero_setting_does_nothing) {
   nwSetup();
   setMillis(1000); pressKey(5, 0, true); pressKey(5, 0, false);
-  assert(numWordActive);
+  assert(numWord.active);
   setMillis(1100); pressKey(5, 0, true); pressKey(5, 0, false);
-  assert(!numWordActive && getActiveLayer() == 0);
+  assert(!numWord.active && getActiveLayer() == 0);
   numWordLayer = 0;
   setMillis(1200); pressKey(5, 0, true); pressKey(5, 0, false);
-  assert(!numWordActive && getActiveLayer() == 0);
+  assert(!numWord.active && getActiveLayer() == 0);
   numWordLayer = 3;
   setMillis(1300); pressKey(5, 0, true); pressKey(5, 0, false);
-  assert(numWordActive && getActiveLayer() == 3);
+  assert(numWord.active && getActiveLayer() == 3);
 }
 
 TEST(test_num_word_stops_on_release_all_and_manual_layer_change) {
   nwSetup();
   setMillis(1000); pressKey(5, 0, true); pressKey(5, 0, false);
   oslClearAll();
-  assert(!numWordActive && getActiveLayer() == 0);
+  assert(!numWord.active && getActiveLayer() == 0);
   setMillis(2000); pressKey(5, 0, true); pressKey(5, 0, false);
   toggleLayers[1] = false;                                        // Ebene von Hand gelöst
   setMillis(2100); pressKey(2, 1, true); pressKey(2, 1, false);
-  assert(!numWordActive);
+  assert(!numWord.active);
 }
 
 TEST(test_tt_keys_tap_changes_ram_and_reboot_restores_nvs) {
@@ -1088,10 +1088,10 @@ TEST(test_tt_keys_keep_num_word_open) {
   ttSetup();
   KEYMAP[0][2][3] = ACT_NUM_WORD;
   setMillis(1000); pressKey(2, 3, true); pressKey(2, 3, false);
-  assert(numWordActive);
+  assert(numWord.active);
   KEYMAP[1][5][0] = ACT_TT_UP;
   setMillis(1100); pressKey(5, 0, true); pressKey(5, 0, false);
-  assert(numWordActive && tappingTermMs == 210);
+  assert(numWord.active && tappingTermMs == 210);
 }
 
 // Clear-state key (ACT_CLEAR_STATE): ein Druck setzt Ebenen und alle Modi zurück
@@ -1116,11 +1116,43 @@ TEST(test_clear_state_key_resets_layers_and_all_modes) {
   setMillis(2000); pressKey(5, 4, true); pressKey(5, 4, false);
   assert(getActiveLayer() == 0);
   for (int l = 1; l < NUM_LAYERS; l++) assert(!toggleLayers[l]);
-  assert(layerLockedMask == 0 && !numWordActive && !swapLocked && !swapActive());
+  assert(layerLockedMask == 0 && !numWord.active && !swapLocked && !swapActive());
   assert(oslArmed == 0 && !keepAwakeActive && !leaderState.active);
   assert(!macroRun.active && !mouseMoveActive[2][2]);
   assert((bleKeyboard.oneShotEvents == std::vector<int>{BleKeyboard::CLEAR_STATE_EVENT}));
   assert(bleKeyboard.pressedKeys.empty() && bleKeyboard.writtenKeys.empty());
+}
+
+// logicHeaderSplit: der Zustand von Num Word (NumWordState) fällt über den zentralen Pfad oslClearAll()
+// (RELEASE_ALL, CLEAR_STATE, Link-Ausfall, Host-Verlust, Config Mode, Standby) auf den Ausgangswert
+TEST(test_num_word_state_resets_through_central_reset) {
+  nwSetup();
+  assert(numWord == NumWordState());                // Ausgangswert
+  setMillis(1000);
+  numWordPress(1000);
+  assert(numWord.active && numWord.on == 1 && numWord.lastMs == 1000 && toggleLayers[1]);
+  oslClearAll();
+  assert(numWord == NumWordState());
+  assert(!toggleLayers[1] && getActiveLayer() == 0);   // die eingerastete Ebene ist gelöst
+  // Zustand, den numWordStop() nicht anfasst, bleibt ohne reset() stehen
+  numWord.on = 5;
+  numWord.lastMs = 4242;
+  oslClearAll();
+  assert(numWord == NumWordState());
+}
+
+// Eine von Hand gelöste Num-Word-Ebene (TG, Layer Lock, Timeout) beendet Num Word; der Zustand fällt dabei ganz auf den Ausgangswert
+TEST(test_num_word_state_resets_when_the_layer_is_released_by_hand) {
+  nwSetup();
+  setMillis(1000);
+  numWordPress(1000);
+  toggleLayers[numWord.on] = false;
+  numWordExpire(1100);
+  assert(numWord == NumWordState());
+  numWordPress(2000);
+  toggleLayers[numWord.on] = false;
+  assert(!numWordNoteKeyPress('a', 0, 0, 2100));
+  assert(numWord == NumWordState());
 }
 
 TEST(test_mode_state_reports_caps_word_and_keep_awake_on_serial) {
@@ -1144,10 +1176,10 @@ TEST(test_mode_state_reports_caps_word_and_keep_awake_on_serial) {
   // Sentence Case, Swap Hands und Num Word
   bleKeyboard.sentenceCaseToggle();
   swapLocked = true;
-  numWordActive = true;
+  numWord.active = true;
   modeStateService();
   assert(Serial.outputLines.back() == "MODE_STATE:{\"cw\":0,\"nw\":1,\"sc\":1,\"sh\":1,\"ka\":0,\"ll\":0,\"lli\":0,\"ld\":0}");
-  numWordActive = false;
+  numWord.active = false;
   swapClearAll();
   bleKeyboard.sentenceCaseToggle();
 }

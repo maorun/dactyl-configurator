@@ -75,6 +75,7 @@ Rules for this file:
 - **Code:** `firmware/dactyl_right/DactylLogic.h` (5270 lines, about 87 global state variables), `firmware/dactyl_left/DactylLeftLogic.h`, `firmware/tests/test_*.cpp`, `firmware/tests/test_logic_common.h`.
 - **Problem:** Tap-hold, combos, Num Word, Keep Awake, the tapping term tune keys, the deep-sleep key and the NVS persistence live in one header. The state of each feature is a set of free global variables, for example `ttUpHeld` and `leaderConsumed[r][c]`. A reset path must know each variable by name. A missed variable keeps old state after `CLEAR_STATE` or standby.
 - **Goal:** Move each feature into its own header, as `DactylLeader.h`, `DactylKeyLock.h` and `DactylBleHost.h` already do. Group the state of each feature into one struct with a `reset()` method. Call all `reset()` methods from one central function, which `CLEAR_STATE`, `RELEASE_ALL` and standby use. Do the work in several pull requests, one feature for each pull request. Do not change the behavior.
+- **Progress:** Num Word is extracted (`DactylNumWord.h`, `NumWordState`, `numWordReset()` called by `oslClearAll()` and standby). The other features remain.
 - **Acceptance test:** `bash firmware/tests/run_tests.sh` passes without a change of an assertion. A new test sets the state of each feature, calls the central reset and checks that each struct equals its default value. The firmware of both halves compiles with the CI FQBN.
 
 ## Priority 4

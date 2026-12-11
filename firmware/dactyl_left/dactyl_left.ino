@@ -159,6 +159,7 @@ void flushSendQueue(unsigned long maxMs);
 void stopMacro(bool releaseKeys);
 void resetMouseMove();
 void oslClearAll();
+void numWordReset();
 void deepSleepClear();
 void swapClearAll();
 static void queueSplitLayerRelease();
@@ -239,6 +240,7 @@ void enterStandby() {
   if (!isStandby) {
     isStandby = true;
     swapClearAll();
+    numWordReset();
     autoMouseStop();
     applyLeftWakeWindow(true);
     Serial.println("[POWER] Inaktivität erreicht -> Standby aktiv (gedrosselter Matrix-Scan, CPU bleibt 240 MHz)");

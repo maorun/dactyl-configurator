@@ -544,60 +544,16 @@ function setupEventListeners() {
       alert(`Maximal ${MAX_COMBOS} Combos werden von der Firmware unterstützt.`);
       return;
     }
-    if (isMouseMoveCode(action)) {
-      alert("Combos unterstützen keine Mausbewegung. Bitte eine normale Taste mit der Aktion belegen.");
+    // Kein Combo-Ziel (Flag comboAllowed in actions.json); die Begründung kommt aus der Tabelle
+    const denyText = actionComboDenyText(action);
+    if (denyText) {
+      alert(`Combos unterstützen ${denyText}. Bitte eine normale Taste mit der Aktion belegen.`);
       return;
     }
-    if (isOslCode(action)) {
-      alert("Combos unterstützen keine One-Shot-Ebene. Bitte eine normale Taste mit der Aktion belegen.");
-      return;
-    }
-    if (isTapToggleCode(action)) {
-      alert("Combos unterstützen keine Tap-Toggle-Ebene. Bitte eine normale Taste mit der Aktion belegen.");
-      return;
-    }
-    if (isLeaderCode(action)) {
-      alert("Combos unterstützen kein Leader. Bitte eine normale Taste mit der Aktion belegen.");
-      return;
-    }
-    if (isKeyLockCode(action)) {
-      alert("Combos unterstützen kein Key Lock. Bitte eine normale Taste mit der Aktion belegen.");
-      return;
-    }
-    if (isSwapHandsCode(action)) {
-      alert("Combos unterstützen kein Swap Hands. Bitte eine normale Taste mit der Aktion belegen.");
-      return;
-    }
-    if (isNumWordCode(action)) {
-      alert("Combos unterstützen kein Num Word. Bitte eine normale Taste mit der Aktion belegen.");
-      return;
-    }
-    if (isTtCode(action)) {
-      alert("Combos unterstützen keine Tapping-Term-Tasten. Bitte eine normale Taste mit der Aktion belegen.");
-      return;
-    }
-    if (isClearStateCode(action)) {
-      alert("Combos unterstützen kein Clear State. Bitte eine normale Taste mit der Aktion belegen.");
-      return;
-    }
-    if (isDeepSleepCode(action)) {
-      alert("Combos unterstützen kein Deep Sleep. Bitte eine normale Taste mit der Aktion belegen.");
-      return;
-    }
-    if (isKeepAwakeCode(action)) {
-      alert("Combos unterstützen kein Keep-awake. Bitte eine normale Taste mit der Aktion belegen.");
-      return;
-    }
-    if (isBleHostCode(action)) {
-      alert("Combos unterstützen keine BLE-Host-Slots. Bitte eine normale Taste mit der Aktion belegen.");
-      return;
-    }
-    if (isDynamicMacroCode(action)) {
-      alert("Combos unterstützen keine dynamischen Makros. Bitte eine normale Taste mit der Aktion belegen.");
-      return;
-    }
-    if (behavior !== "KEY_PRESS" && action === "LAYER_LOCK") {
-      alert("Layer Lock funktioniert nur mit dem Verhalten \"Einzeltaste senden\".");
+    // Eigene Meldung der Aktion (Layer Lock) vor der allgemeinen zu Modifier Hold
+    const keyPressOnlyText = behavior !== "KEY_PRESS" ? actionComboKeyPressOnlyText(action) : "";
+    if (keyPressOnlyText && actionHasOwnComboKeyPressOnlyText(action)) {
+      alert(keyPressOnlyText);
       return;
     }
     if (behavior === "MODIFIER_HOLD" && isOneShotOrCapsWordCode(action)) {

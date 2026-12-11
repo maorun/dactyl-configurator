@@ -613,9 +613,8 @@ static void cfgCmd_ADD_COMBO([[maybe_unused]] String &cmd, [[maybe_unused]] bool
       mask >= 1 && mask <= 0xFF &&
       numCombos < MAX_COMBOS && r1 >= 0 && r1 < NUM_ROWS && c1 >= 0 && c1 < NUM_COLS &&
       r2 >= 0 && r2 < NUM_ROWS && c2 >= 0 && c2 < NUM_COLS &&
-      beh >= 0 && beh <= 2 && act >= 0 && act <= 0xFFFF && !isMacroAction((uint16_t)act) && !isDynamicMacroAction((uint16_t)act) &&
-      !isMouseMoveAction((uint16_t)act) && !isOslAction((uint16_t)act) && !isTapToggleAction((uint16_t)act) && act != ACT_LEADER && act != ACT_KEY_LOCK && act != ACT_SWAP_HANDS && act != ACT_NUM_WORD && !isTtAction((uint16_t)act) && !isKeepAwakeAction((uint16_t)act) && !isDeepSleepAction((uint16_t)act) && !isClearStateAction((uint16_t)act) && !isBleHostAction((uint16_t)act) &&
-      !(beh != 0 && (isRepeatKeyAction((uint16_t)act) || act == ACT_LAYER_LOCK))) {
+      beh >= 0 && beh <= 2 && act >= 0 && act <= 0xFFFF && actionComboAllowed((uint16_t)act) &&
+      !(beh != 0 && actionComboKeyPressOnly((uint16_t)act))) {
     userCombos[numCombos].r1 = (uint8_t)r1;
     userCombos[numCombos].c1 = (uint8_t)c1;
     userCombos[numCombos].r2 = (uint8_t)r2;

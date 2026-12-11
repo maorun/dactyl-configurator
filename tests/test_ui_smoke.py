@@ -200,7 +200,7 @@ def active_layers(dom):
 
 def copy_app(dest):
     """Kopiert die Dateien, die server.py ausliefert und braucht, in `dest`."""
-    for name in ("index.html", "app.js", "server.py", "style.css", "default_config.json", "default_config_left.json"):
+    for name in ("index.html", "app.js", "server.py", "dactyl_actions.py", "style.css", "default_config.json", "default_config_left.json"):
         src = os.path.join(ROOT, name)
         if os.path.exists(src):
             shutil.copy(src, dest)

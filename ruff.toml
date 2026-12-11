@@ -1,4 +1,4 @@
-# Pinned in .github/workflows/tests.yml (ruff 0.8.6). Run: ruff check server.py scripts tests
+# Pinned in .github/workflows/tests.yml (ruff 0.8.6). Run: ruff check server.py dactyl_actions.py scripts tests
 target-version = "py311"
 
 [lint.per-file-ignores]

@@ -195,7 +195,6 @@ inline int matrixRawFormat(char *buf, size_t size, char side, uint8_t row, uint8
 // Tap-Toggle-Ebene: halten = MO_n, zweimal schnell tippen = TG_n (0x193 .. 0x19A für Ebene 0..7)
 #define ACT_TT_BASE              0x193
 #define NUM_TT_ACTIONS           8
-inline bool isTapToggleAction(uint16_t a) { return a >= ACT_TT_BASE && a < ACT_TT_BASE + NUM_TT_ACTIONS; }
 inline uint8_t tapToggleLayer(uint16_t a) { return (uint8_t)(a - ACT_TT_BASE); }
 
 #define NUM_LAYERS 8
@@ -349,9 +348,8 @@ inline uint16_t altRepeatAction(uint16_t a) {
   return 0;
 }
 
-inline bool isRepeatKeyAction(uint16_t a) { return a == ACT_REPEAT || a == ACT_ALT_REPEAT; }
-inline bool isBleHostAction(uint16_t a) { return a >= ACT_HOST_BASE && a < ACT_HOST_BASE + NUM_HOST_ACTIONS; }
-inline bool isDynamicMacroAction(uint16_t a) { return a == ACT_DM_REC || a == ACT_DM_PLAY || a == ACT_DM_SAVE; }
+// is<Gruppe>Action() und die Flags (actionComboAllowed, actionMasterOnly, actionLeaderAborts, ...) stehen in DactylActions.h
+// (erzeugt aus actions.json); die Codewerte oben prüft es mit static_assert.
 
 // Chordal-Hold-Ausnahmen je Taste: Bit (r * NUM_COLS + c) gesetzt = die Taste ist von der Opposite-Hand-Regel
 // (chordalHold) ausgenommen. Die Matrix hat höchstens 64 Tasten (6 x 7 = 42).
@@ -362,3 +360,6 @@ inline bool chordalExIsExempt(uint64_t mask, int r, int c) {
 }
 // Nur Bits physischer Matrixpositionen bleiben erhalten (die Bits 42..63 sind immer 0)
 inline uint64_t chordalExValidMask() { return ((uint64_t)1 << (NUM_ROWS * NUM_COLS)) - 1; }
+
+// Aktionstabelle (erzeugt aus actions.json); nach allen ACT_*-Codes und Zählern
+#include "DactylActions.h"

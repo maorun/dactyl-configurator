@@ -21,6 +21,15 @@ Rules for this file:
 
 ## Priority 2
 
+### Action metadata in one source (`actionMetadata`)
+
+- **Rank:** Maintenance model. Total 27/40 (reach 8, safety 7, speed 7, unblocks 5). Effort M. Estimate.
+- **Area:** tech-debt, firmware, app, tests.
+- **Code:** `firmware/dactyl_right/DactylCommon.h` (`ACT_*`), `firmware/dactyl_right/DactylLogic.h` (`leaderConsumeKey`, combo checks, `is*Action` helpers), `js/keycodes.js` (`is*Code` helpers, codes), `server.py` (action validation), `tests/test_app_logic.js`, `tests/test_server.py`.
+- **Problem:** Each action code is defined three times: in `DactylCommon.h`, in `server.py` and in `js/keycodes.js`. Each special action also has a helper in C++ and in JS, for example `isTtAction` and `isTtCode`. Rules like "no combo action", "master only" or "aborts the leader capture" are spread over long conditions, for example in `leaderConsumeKey()` (`DactylLogic.h:2070`, 20 types in one condition). A new action needs changes in many places. A missed place gives a silent fault.
+- **Goal:** Add one versioned table `firmware/dactyl_right/actions.json` with the name, the code or code range and the flags of each action (`comboAllowed`, `masterOnly`, `leaderAborts`, `repeatable`, `numWordKeeps`). Add a script that generates `DactylActions.h`, a JS module and a Python module from the table. Replace the hand-written helpers and conditions with lookups of the flags. Do not change a code value.
+- **Acceptance test:** A test in each suite fails when a generated file differs from a new run of the generator. The existing tests for combo, leader, repeat and Num Word pass without a change of an assertion. A test checks that each code in the table is unique.
+
 ## Priority 3
 
 ### Minus as underscore in Caps Word (`capsWordMinus`)
@@ -68,6 +77,15 @@ Rules for this file:
 - **Goal:** Extend the mouse report to 5 buttons (`USAGE_MAXIMUM (5)`, 3 padding bits). Add the actions `MOUSE_BACK` and `MOUSE_FORWARD` with free codes after `0x13C`. Extend the split mouse mask to `1..31`. Increase `DACTYL_FW_VERSION`. Document in `FEATURES.md` that macOS needs a new pairing, because it caches the report map.
 - **Acceptance test:** `firmware/tests/test_firmware_logic.cpp` checks the descriptor bytes and the button bits in the report. `firmware/tests/test_split_hid.cpp` accepts mask 16 and rejects mask 32. `tests/test_app_logic.js` and `tests/test_server.py` check the codes.
 
+### Split `DactylLogic.h` into feature headers (`logicHeaderSplit`)
+
+- **Rank:** Maintenance model. Total 21/40 (reach 7, safety 4, speed 6, unblocks 4). Effort L. Estimate.
+- **Area:** tech-debt, firmware.
+- **Code:** `firmware/dactyl_right/DactylLogic.h` (5270 lines, about 87 global state variables), `firmware/dactyl_left/DactylLeftLogic.h`, `firmware/tests/test_firmware_logic.cpp`.
+- **Problem:** Tap-hold, combos, Num Word, Keep Awake, the tapping term tune keys, the deep-sleep key and the NVS persistence live in one header. The state of each feature is a set of free global variables, for example `ttUpHeld` and `leaderConsumed[r][c]`. A reset path must know each variable by name. A missed variable keeps old state after `CLEAR_STATE` or standby.
+- **Goal:** Move each feature into its own header, as `DactylLeader.h`, `DactylKeyLock.h` and `DactylBleHost.h` already do. Group the state of each feature into one struct with a `reset()` method. Call all `reset()` methods from one central function, which `CLEAR_STATE`, `RELEASE_ALL` and standby use. Do the work in several pull requests, one feature for each pull request. Do not change the behavior.
+- **Acceptance test:** `bash firmware/tests/run_tests.sh` passes without a change of an assertion. A new test sets the state of each feature, calls the central reset and checks that each struct equals its default value. The firmware of both halves compiles with the CI FQBN.
+
 ## Priority 4
 
 ### Split the firmware test file by topic (`firmwareTestSplit`)
@@ -78,6 +96,24 @@ Rules for this file:
 - **Problem:** One test file holds the tests of all firmware features. Each feature branch adds tests at the end of the same file and to the same `main()`. This causes merge conflicts between parallel branches, and a compile of one test takes the full file.
 - **Goal:** Move the tests into topic files, for example `test_macros.cpp`, `test_combos.cpp`, `test_tap_hold.cpp` and `test_settings.cpp`, with one shared header for the mocks. Each file registers its tests in a list, so `main()` needs no change for a new test. Do not change an assertion.
 - **Acceptance test:** `bash firmware/tests/run_tests.sh` runs the same number of tests as before the change, and all tests pass. A test checks that each test name is unique.
+
+### ES modules for the web app (`esModules`)
+
+- **Rank:** Maintenance model. Total 18/40 (reach 6, safety 5, speed 5, unblocks 2). Effort M. Estimate.
+- **Area:** tech-debt, app.
+- **Code:** `index.html` (`<script>` order), `app.js` (31 top-level `let`/`var`), `js/*.js`, `server.py` (`APP_MODULES`, static allowlist), `tests/test_app_logic.js` (`vm.runInContext`), `tests/test_ui_smoke.py`.
+- **Problem:** All modules are classic scripts in one global scope. The order of the `<script>` tags in `index.html` is a hidden dependency. A module can read or overwrite a global of another module without a visible import. A name collision between two modules gives no error.
+- **Goal:** Change each file in `js/` to an ES module with explicit `import` and `export`. Load only `app.js` with `<script type="module">`. Keep the shared state in one module with explicit accessors. Keep zero external runtime dependencies and no build step. Adapt the test loader to the modules.
+- **Acceptance test:** `tests/test_ui_smoke.py` starts the page without a console error. A test fails when a file in `js/` writes a property of `window` or `globalThis`. `tests/test_app_logic.js` and `tests/test_side_profiles.js` pass without a change of an assertion.
+
+### Split `config-model.js` by domain (`configModelSplit`)
+
+- **Rank:** Maintenance model. Total 17/40 (reach 5, safety 3, speed 6, unblocks 3). Effort M. Estimate.
+- **Area:** tech-debt, app.
+- **Code:** `js/config-model.js` (4032 lines, 238 functions), `index.html`, `server.py` (`APP_MODULES`), `tests/test_app_logic.js`.
+- **Problem:** One file holds the validation, the normalization, the layout diff, the layout profiles, the layout check, the layer overview, the cheat sheet, the practice mode and the typing statistics. A change in one domain touches a file that each feature branch also changes. This causes merge conflicts and makes a review slow.
+- **Goal:** Move each section of `config-model.js` into its own DOM-free module, for example `js/config-validate.js`, `js/layout-diff.js`, `js/layout-lint.js`, `js/cheat-sheet.js` and `js/practice.js`. Keep `config-model.js` for limits, validation and normalization. Do this after `esModules`, so that each new module has explicit imports.
+- **Acceptance test:** `node tests/test_app_logic.js` passes with the same number of tests and without a change of an assertion. `tests/test_ui_smoke.py` starts the page without a console error. A test checks that no module in `js/` has more than 1500 lines.
 
 ### Dark mode for the app (`prefers-color-scheme`)
 

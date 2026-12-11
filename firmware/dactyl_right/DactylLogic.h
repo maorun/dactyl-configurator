@@ -7,7 +7,7 @@
  * =============================================================================
  * Dactyl Firmware — Gemeinsame Logik (Layer, Tap-Hold, Combos, Konfig-Befehle, NVS)
  * =============================================================================
- * Wird sowohl von dactyl_right.ino als auch von firmware/tests/test_firmware_logic.cpp
+ * Wird sowohl von dactyl_right.ino als auch von firmware/tests/test_logic_common.h
  * eingebunden, damit die Unit-Tests exakt den Produktionscode prüfen.
  *
  * Die einbindende Übersetzungseinheit muss VOR dem #include deklarieren:

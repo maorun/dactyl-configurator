@@ -30,7 +30,7 @@ Rules for this file:
 - **Code:** `firmware/dactyl_right/DactylOneShot.h` (`capsWordContinues`, `oneShotModsForInput`), `firmware/dactyl_right/DactylLogic.h` (settings, NVS), `js/config-model.js`, `server.py`.
 - **Problem:** Caps Word continues for letters, digits, `_`, `Backspace` and `Delete`. A `-` ends Caps Word. For a constant like `MAX_MACRO_STEPS`, the user must hold `Shift` for each underscore.
 - **Goal:** Add the setting `capsWordMinus` (0 = off, default; 1 = on) on the master. When on, a `-` in Caps Word gets `Shift`, so the host receives `_`, and Caps Word continues. Add the command `SET_CAPS_WORD_MINUS 0|1` and the NVS key `cw_minus`. The left half sends no new op, because the master keeps the Caps Word state.
-- **Acceptance test:** `firmware/tests/test_firmware_logic.cpp` checks `MAX-STEP` with the setting on (shifted `-`, Caps Word stays on) and off (Caps Word ends). `firmware/tests/test_split_hid.cpp` checks a left `-`.
+- **Acceptance test:** `firmware/tests/test_repeat.cpp` checks `MAX-STEP` with the setting on (shifted `-`, Caps Word stays on) and off (Caps Word ends). `firmware/tests/test_split_hid.cpp` checks a left `-`.
 
 ### Shared range test for settings (`settingsRangeParity`)
 
@@ -57,7 +57,7 @@ Rules for this file:
 - **Code:** `firmware/dactyl_right/DactylHostLeds.h`, `firmware/dactyl_right/DactylLogic.h` (`capsLed`, NVS key `caps_led`), `firmware/dactyl_left/dactyl_left.ino`, `js/config-model.js`, `index.html` (`#capsLedCheckbox`).
 - **Problem:** The onboard LED on GPIO 22 can only show Caps Lock on the master. The left half does not use its LED. Without a look at the app, the user cannot see the config mode, a toggled layer or a lost split link.
 - **Goal:** Replace the setting `capsLed` with `ledMode` per half: 0 off, 1 Caps Lock (master only), 2 layer other than 0, 3 config mode blinks, 4 split link down blinks (master only). Read the old NVS key `caps_led` as mode 1. The app replaces the checkbox with a select. Turn the LED off before deep sleep.
-- **Acceptance test:** `firmware/tests/test_firmware_logic.cpp` checks each mode with a mock pin, the migration from `caps_led` and the LED state before deep sleep. `tests/test_app_logic.js` checks that the left half does not offer modes 1 and 4.
+- **Acceptance test:** `firmware/tests/test_host.cpp` checks each mode with a mock pin, the migration from `caps_led` and the LED state before deep sleep. `tests/test_app_logic.js` checks that the left half does not offer modes 1 and 4.
 
 ### Mouse buttons 4 and 5 (`MOUSE_BACK`, `MOUSE_FORWARD`)
 
@@ -66,27 +66,18 @@ Rules for this file:
 - **Code:** `firmware/dactyl_right/DactylHidDescriptor.h` (mouse report, `USAGE_MAXIMUM (3)`), `firmware/dactyl_right/DactylCommon.h`, `firmware/dactyl_right/DactylSplitHid.h` (mouse mask `1..7`), `js/keycodes.js`, `server.py`.
 - **Problem:** The mouse report declares only the buttons left, right and middle. The browser and Finder use button 4 and 5 for back and forward. The user must type `Cmd` + `[` instead, which differs between programs.
 - **Goal:** Extend the mouse report to 5 buttons (`USAGE_MAXIMUM (5)`, 3 padding bits). Add the actions `MOUSE_BACK` and `MOUSE_FORWARD` with free codes after `0x13C`. Extend the split mouse mask to `1..31`. Increase `DACTYL_FW_VERSION`. Document in `FEATURES.md` that macOS needs a new pairing, because it caches the report map.
-- **Acceptance test:** `firmware/tests/test_firmware_logic.cpp` checks the descriptor bytes and the button bits in the report. `firmware/tests/test_split_hid.cpp` accepts mask 16 and rejects mask 32. `tests/test_app_logic.js` and `tests/test_server.py` check the codes.
+- **Acceptance test:** `firmware/tests/test_mouse.cpp` checks the descriptor bytes and the button bits in the report. `firmware/tests/test_split_hid.cpp` accepts mask 16 and rejects mask 32. `tests/test_app_logic.js` and `tests/test_server.py` check the codes.
 
 ### Split `DactylLogic.h` into feature headers (`logicHeaderSplit`)
 
 - **Rank:** Maintenance model. Total 21/40 (reach 7, safety 4, speed 6, unblocks 4). Effort L. Estimate.
 - **Area:** tech-debt, firmware.
-- **Code:** `firmware/dactyl_right/DactylLogic.h` (5270 lines, about 87 global state variables), `firmware/dactyl_left/DactylLeftLogic.h`, `firmware/tests/test_firmware_logic.cpp`.
+- **Code:** `firmware/dactyl_right/DactylLogic.h` (5270 lines, about 87 global state variables), `firmware/dactyl_left/DactylLeftLogic.h`, `firmware/tests/test_*.cpp`, `firmware/tests/test_logic_common.h`.
 - **Problem:** Tap-hold, combos, Num Word, Keep Awake, the tapping term tune keys, the deep-sleep key and the NVS persistence live in one header. The state of each feature is a set of free global variables, for example `ttUpHeld` and `leaderConsumed[r][c]`. A reset path must know each variable by name. A missed variable keeps old state after `CLEAR_STATE` or standby.
 - **Goal:** Move each feature into its own header, as `DactylLeader.h`, `DactylKeyLock.h` and `DactylBleHost.h` already do. Group the state of each feature into one struct with a `reset()` method. Call all `reset()` methods from one central function, which `CLEAR_STATE`, `RELEASE_ALL` and standby use. Do the work in several pull requests, one feature for each pull request. Do not change the behavior.
 - **Acceptance test:** `bash firmware/tests/run_tests.sh` passes without a change of an assertion. A new test sets the state of each feature, calls the central reset and checks that each struct equals its default value. The firmware of both halves compiles with the CI FQBN.
 
 ## Priority 4
-
-### Split the firmware test file by topic (`firmwareTestSplit`)
-
-- **Rank:** Maintenance model. Total 19/40 (reach 6, safety 3, speed 6, unblocks 4). Effort M. Estimate.
-- **Area:** tech-debt, tests.
-- **Code:** `firmware/tests/test_firmware_logic.cpp` (13606 lines), `firmware/tests/run_tests.sh`.
-- **Problem:** One test file holds the tests of all firmware features. Each feature branch adds tests at the end of the same file and to the same `main()`. This causes merge conflicts between parallel branches, and a compile of one test takes the full file.
-- **Goal:** Move the tests into topic files, for example `test_macros.cpp`, `test_combos.cpp`, `test_tap_hold.cpp` and `test_settings.cpp`, with one shared header for the mocks. Each file registers its tests in a list, so `main()` needs no change for a new test. Do not change an assertion.
-- **Acceptance test:** `bash firmware/tests/run_tests.sh` runs the same number of tests as before the change, and all tests pass. A test checks that each test name is unique.
 
 ### ES modules for the web app (`esModules`)
 

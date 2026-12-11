@@ -338,7 +338,7 @@ Keys in the matrix use `uint16_t` action codes:
 ## Development & Build Commands
 
 ### 0. Firmware Code Layout
-- `firmware/dactyl_right/DactylLogic.h` contains all hardware-independent logic (layer resolution, tap-hold, combos, action dispatch, NVS persistence). The config command parser lives in `firmware/dactyl_right/DactylConfigCommands.h`, which `DactylLogic.h` includes (see "Config command table"). It is included by `dactyl_right.ino` **and** by `firmware/tests/test_firmware_logic.cpp`, so unit tests execute production code. Never copy logic into the test file.
+- `firmware/dactyl_right/DactylLogic.h` contains all hardware-independent logic (layer resolution, tap-hold, combos, action dispatch, NVS persistence). The config command parser lives in `firmware/dactyl_right/DactylConfigCommands.h`, which `DactylLogic.h` includes (see "Config command table"). It is included by `dactyl_right.ino` **and** by the firmware logic tests (`firmware/tests/test_*.cpp`, one file per topic; see `FEATURES.md`, section "Firmware logic tests by topic"), so unit tests execute production code. Never copy logic into the test file.
 - `dactyl_right.ino` keeps hardware setup, BLE stack transitions, matrix scanning, and power management.
 - `firmware/dactyl_right/DactylHidDescriptor.h` holds the report IDs and the composite HID report descriptor. It has no BLE stack dependency, so the unit tests check it (`firmware/tests/HIDTypes.h` is the host-build replacement for the core header).
 - `firmware/dactyl_right/DactylKeycodes.h` defines the keycodes, `KeyReport`, `MediaKeyReport` (incl. Mac Globe `{0, 4}`), and the ASCII-to-HID mapping. The firmware builds with only the ESP32 core libraries (`BLE`, `Preferences`); CI pins `esp32:esp32@3.3.12`.
@@ -367,10 +367,10 @@ node tests/test_app_logic.js          # web app action codes, sanitizing, config
 node tests/test_side_profiles.js      # side profiles vs. firmware sources, per-half state, side routing and acks
 node tests/test_main_single_instance.js  # main.js single instance lock with a mock electron module
 python3 tests/test_ui_smoke.py        # real page start in headless Chrome (server.py on a free port)
-bash firmware/tests/run_tests.sh      # DactylLogic.h, DactylLeftLogic.h, DactylSplitHid.h, left proxy; ASan + UBSan, incl. fuzz tests
+bash firmware/tests/run_tests.sh      # DactylLogic.h (topic files test_<topic>.cpp), DactylLeftLogic.h, DactylSplitHid.h, left proxy; ASan + UBSan, incl. fuzz tests
 python3 -m py_compile server.py dactyl_actions.py
 pip install shellcheck-py==0.10.0.1 ruff==0.8.6   # pinned like CI; use a venv
-shellcheck scripts/*.sh firmware/tests/run_tests.sh
+shellcheck scripts/*.sh firmware/tests/*.sh
 ruff check server.py dactyl_actions.py scripts tests                # config: ruff.toml
 node --check app.js && node --check main.js && for f in js/*.js; do node --check "$f"; done
 xmllint --noout docs/lolin32_lite_wiring.svg

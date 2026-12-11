@@ -276,7 +276,7 @@ void resetState() {
   retroTap = 0;
   numWordLayer = 1;
   bootLayer = 0;
-  numWordActive = false;
+  numWord.reset();
   ttReset();
   autoShift = 0;
   autoShiftMs = 175;

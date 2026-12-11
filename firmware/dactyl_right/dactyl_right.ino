@@ -209,6 +209,7 @@ void checkUserCombos();
 void stopMacro(bool releaseKeys);
 void resetMouseMove();
 void oslClearAll();
+void numWordReset();
 void keepAwakeStop();
 void clearStatePress();
 void deepSleepClear();
@@ -363,6 +364,7 @@ void enterStandby() {
     keyLockReleaseAll();
     swapClearAll();
     keepAwakeStop();   // Standby beendet Keep-awake
+    numWordReset();
     autoMouseStop();
     setCpuFrequencyMhz(80);
     bleKeyboard.setStandbyMode(true);

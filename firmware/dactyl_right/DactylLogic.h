@@ -535,77 +535,7 @@ bool applyRemoteLayerState(uint8_t momentary, bool setToggles, uint8_t toggles) 
   return true;
 }
 
-// -----------------------------------------------------------------------------
-// Num Word (ACT_NUM_WORD)
-// -----------------------------------------------------------------------------
-// Tippen rastet die Ebene numWordLayer (1..7; 0 = Num Word ohne Wirkung) als TG-Ebene ein. Sie bleibt, solange die gedrückten
-// Tasten dieser Hälfte Ziffern, Zahlzeichen (. , - + * / =), Modifier, Ziffernblock- oder Ebenen-Tasten sind; jeder solche
-// Druck startet die Frist von NUM_WORD_IDLE_MS neu. Die erste andere Taste oder die Frist beendet Num Word. Die Ebene
-// gleicht der Layer-Abgleich wie jede TG-Ebene mit der anderen Hälfte ab.
-bool numWordActive = false;
-uint8_t numWordOn = 0;            // die von Num Word eingerastete Ebene (gilt nur bei numWordActive)
-unsigned long numWordLastMs = 0;
-
-// true für Aktionen, die Num Word offen lassen
-bool isNumWordKeepAction(uint16_t a) {
-  if (a == 0) return true;   // transparent und leer
-  if (a <= 0xFF) {
-    if (a >= '0' && a <= '9') return true;
-    if (a == '.' || a == ',' || a == '-' || a == '+' || a == '*' || a == '/' || a == '=') return true;
-    if (a >= KEY_LEFT_CTRL && a <= KEY_RIGHT_GUI) return true;
-    return a >= KEY_NUM_SLASH && a <= KEY_NUM_PERIOD;
-  }
-  if (a >= ACT_MO_BASE && a <= ACT_LAYER_DOWN) return true;   // MO_n, TG_n, LAYER_UP, LAYER_DOWN (auch die Lücke 0x108..0x10F)
-  return actionNumWordKeeps(a);   // Ebenen-Tasten, Num Word und die Tasten ohne Eingabe: Flag numWordKeeps in actions.json
-}
-
-void numWordStop() {
-  if (!numWordActive) return;
-  uint8_t before = getActiveLayer();
-  numWordActive = false;
-  if (numWordOn > 0 && numWordOn < NUM_LAYERS) toggleLayers[numWordOn] = false;
-  uint8_t after = getActiveLayer();
-  if (after != before) Serial.printf("LAYER: NUM_WORD aus -> Layer %d\n", after);
-}
-
-// Druck von ACT_NUM_WORD: ein ruhender Zustand schaltet ein, ein aktiver aus
-void numWordPress(unsigned long now) {
-  if (numWordActive) {
-    numWordStop();
-    return;
-  }
-  if (numWordLayer == 0 || numWordLayer >= NUM_LAYERS) return;
-  uint8_t before = getActiveLayer();
-  numWordOn = numWordLayer;
-  toggleLayers[numWordOn] = true;
-  numWordActive = true;
-  numWordLastMs = now;
-  uint8_t after = getActiveLayer();
-  if (after != before) Serial.printf("LAYER: NUM_WORD an -> Layer %d\n", after);
-}
-
-// Ein Tastendruck dieser Hälfte (a, b, c = aufgelöste Tipp-, Halte- und Doppel-Tipp-Aktion). Der Aufrufer hat die Ebene der
-// Taste schon aufgelöst; die Taste selbst läuft noch auf der Num-Word-Ebene.
-// Liefert true, wenn dieser Druck Num Word beendet hat: der Aufrufer löst die Taste dann auf der neuen Ebene neu auf
-bool numWordNoteKeyPress(uint16_t a, uint16_t b, uint16_t c, unsigned long now) {
-  if (!numWordActive) return false;
-  // Eine von Hand gelöste Ebene (TG, Layer Lock, layerTimeoutMs) beendet Num Word ohne weitere Wirkung
-  if (!toggleLayers[numWordOn]) { numWordActive = false; return false; }
-  if (a == ACT_NUM_WORD || b == ACT_NUM_WORD || c == ACT_NUM_WORD) return false;   // numWordPress entscheidet
-  if (isNumWordKeepAction(a) && isNumWordKeepAction(b) && isNumWordKeepAction(c)) {
-    numWordLastMs = now;
-    return false;
-  }
-  numWordStop();
-  return true;
-}
-
-// Aufruf in loop(): ohne Tastendruck für NUM_WORD_IDLE_MS endet Num Word
-void numWordExpire(unsigned long now) {
-  if (!numWordActive) return;
-  if (!toggleLayers[numWordOn]) { numWordActive = false; return; }
-  if ((unsigned long)(now - numWordLastMs) >= NUM_WORD_IDLE_MS) numWordStop();
-}
+#include "DactylNumWord.h"
 
 // -----------------------------------------------------------------------------
 // Tap-Toggle-Ebenen (ACT_TT_BASE + n)
@@ -986,7 +916,7 @@ void swapClearAll() {
 // Alle Vormerkungen löschen (RELEASE_ALL, Link-Ausfall, Verlust des Hosts, Config Mode)
 void oslClearAll() {
   swapClearAll();
-  numWordStop();
+  numWordReset();
   autoMouseStop();
   ttReset();
   tapToggleReset();
@@ -4520,7 +4450,7 @@ int16_t modeStateReported = 0;
 inline uint8_t modeStateBits() {
   uint8_t b = 0;
   if (bleKeyboard.oneShot.capsWord) b |= MODE_STATE_CW;
-  if (numWordActive) b |= MODE_STATE_NW;
+  if (numWord.active) b |= MODE_STATE_NW;
   if (bleKeyboard.oneShot.sentenceCase) b |= MODE_STATE_SC;
   if (swapActive()) b |= MODE_STATE_SH;
   if (keepAwakeActive) b |= MODE_STATE_KA;

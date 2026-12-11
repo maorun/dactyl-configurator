@@ -1288,6 +1288,14 @@ test("dactyl_right.ino meldet nur einen Tastendruck an die linke Hälfte (MASTER
   assert.equal((ino.match(/sendSplitMasterPress\(\)/g) || []).length, 2, "Definition und genau ein Aufruf");
 });
 
+test("enterStandby() beider Hälften ruft numWordReset() (zentraler Rücksetzpfad von Num Word)", () => {
+  for (const name of ["firmware/dactyl_right/dactyl_right.ino", "firmware/dactyl_left/dactyl_left.ino"]) {
+    const ino = read(name);
+    const body = ino.slice(ino.indexOf("void enterStandby() {"), ino.indexOf("void enterDeepSleep() {"));
+    assert.match(body, /numWordReset\(\);/, `${name}: enterStandby() muss numWordReset() rufen`);
+  }
+});
+
 runAll().catch((err) => {
   console.error(err);
   process.exit(1);

@@ -633,18 +633,18 @@ TEST(test_keep_awake_stops_on_release_all_standby_host_loss_and_config_mode) {
   keepAwakeSetup();
   keepAwakeToggleOn(1000);
   oslClearAll();                                     // RELEASE_ALL, Link-Ausfall, Verlust des Hosts
-  assert(!keepAwakeActive);
+  assert(!keepAwake.active);
   keepAwakeTick(100000);
   assert(bleKeyboard.mouseMoves.empty());
   keepAwakeToggleOn(2000);
   bleKeyboard.setDisconnected();                     // ohne Mac: nichts senden, Zustand endet
   keepAwakeTick(100000);
-  assert(!keepAwakeActive && bleKeyboard.mouseMoves.empty());
+  assert(!keepAwake.active && bleKeyboard.mouseMoves.empty());
   keepAwakeSetup();
   keepAwakeToggleOn(3000);
   isConfigMode = true;
   keepAwakeTick(100000);
-  assert(!keepAwakeActive && bleKeyboard.mouseMoves.empty());
+  assert(!keepAwake.active && bleKeyboard.mouseMoves.empty());
   isConfigMode = false;
   keepAwakeSetup();
   keepAwakeToggleOn(4000);

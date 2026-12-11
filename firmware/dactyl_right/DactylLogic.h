@@ -636,35 +636,7 @@ void ttExpire(unsigned long now) {
   saveTappingTermToNVS(tappingTermMs);
 }
 
-// -----------------------------------------------------------------------------
-// Keep-awake (ACT_KEEP_AWAKE)
-// -----------------------------------------------------------------------------
-// Nur der Master. Tippen schaltet keepAwakeActive um. Aktiv, schickt keepAwakeTick alle KEEP_AWAKE_INTERVAL_MS einen Mausschritt
-// +1 und danach -1 (Nettobewegung 0), wenn der Mac verbunden und der Config Mode aus ist. Jeder Tastendruck beider Hälften
-// (notePriorKeyPress) startet die Frist neu. Der Zustand liegt nur im RAM und endet bei RELEASE_ALL, Verlust des Hosts,
-// Config Mode (oslClearAll) und Standby.
-bool keepAwakeActive = false;
-unsigned long keepAwakeLastMs = 0;
-
-void keepAwakeStop() { keepAwakeActive = false; }
-
-void keepAwakeToggle(unsigned long now) {
-  // Einschalten nur mit Mac-Verbindung: keepAwakeTick beendet den Zustand sonst beim nächsten Aufruf ohne Hinweis
-  if (!keepAwakeActive && (isConfigMode || !bleKeyboard.isConnected())) return;
-  keepAwakeActive = !keepAwakeActive;
-  keepAwakeLastMs = now;
-  Serial.printf("KEEP_AWAKE: %s\n", keepAwakeActive ? "an" : "aus");
-}
-
-// Aufruf in loop(): nach KEEP_AWAKE_INTERVAL_MS ohne Tastendruck zwei Mausberichte mit entgegengesetztem Schritt
-void keepAwakeTick(unsigned long now) {
-  if (!keepAwakeActive) return;
-  if (isConfigMode || !bleKeyboard.isConnected()) { keepAwakeStop(); return; }
-  if ((unsigned long)(now - keepAwakeLastMs) < KEEP_AWAKE_INTERVAL_MS) return;
-  keepAwakeLastMs = now;
-  bleKeyboard.mouseMove(1, 0);
-  bleKeyboard.mouseMove(-1, 0);
-}
+#include "DactylKeepAwake.h"
 
 // -----------------------------------------------------------------------------
 // Deep-sleep key (ACT_DEEP_SLEEP)
@@ -2634,7 +2606,7 @@ uint32_t retroPressSeq = 0;
 // Einen Tastendruck vormerken (eigene Matrix oder Meldung der anderen Hälfte). Ein späterer Zeitpunkt gewinnt.
 void notePriorKeyPress(unsigned long at) {
   retroPressSeq++;
-  if (keepAwakeActive) keepAwakeLastMs = at;
+  if (keepAwake.active) keepAwake.lastMs = at;
   if (!priorKeyValid || (int32_t)(uint32_t)(at - priorKeyAt) > 0) priorKeyAt = at;
   priorKeyValid = true;
 }
@@ -4453,7 +4425,7 @@ inline uint8_t modeStateBits() {
   if (numWord.active) b |= MODE_STATE_NW;
   if (bleKeyboard.oneShot.sentenceCase) b |= MODE_STATE_SC;
   if (swapActive()) b |= MODE_STATE_SH;
-  if (keepAwakeActive) b |= MODE_STATE_KA;
+  if (keepAwake.active) b |= MODE_STATE_KA;
   if (layerLockedMask != 0) b |= MODE_STATE_LL;
   return b;
 }

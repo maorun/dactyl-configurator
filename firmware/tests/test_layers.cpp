@@ -1107,7 +1107,7 @@ TEST(test_clear_state_key_resets_layers_and_all_modes) {
   numWordPress(1000);                               // Num Word rastet Ebene 1 ein
   swapLocked = true;
   oslArmed = 0x04;
-  keepAwakeActive = true;
+  keepAwake.active = true;
   leaderState.start(1000);
   bleKeyboard.oneShotEvents.clear();
   macroRun.active = true;
@@ -1117,7 +1117,7 @@ TEST(test_clear_state_key_resets_layers_and_all_modes) {
   assert(getActiveLayer() == 0);
   for (int l = 1; l < NUM_LAYERS; l++) assert(!toggleLayers[l]);
   assert(layerLockedMask == 0 && !numWord.active && !swapLocked && !swapActive());
-  assert(oslArmed == 0 && !keepAwakeActive && !leaderState.active);
+  assert(oslArmed == 0 && !keepAwake.active && !leaderState.active);
   assert(!macroRun.active && !mouseMoveActive[2][2]);
   assert((bleKeyboard.oneShotEvents == std::vector<int>{BleKeyboard::CLEAR_STATE_EVENT}));
   assert(bleKeyboard.pressedKeys.empty() && bleKeyboard.writtenKeys.empty());
@@ -1139,6 +1139,25 @@ TEST(test_num_word_state_resets_through_central_reset) {
   numWord.lastMs = 4242;
   oslClearAll();
   assert(numWord == NumWordState());
+}
+
+// logicHeaderSplit: der Zustand von Keep-awake (KeepAwakeState) fällt über den zentralen Pfad oslClearAll()
+// (RELEASE_ALL, CLEAR_STATE, Link-Ausfall, Host-Verlust, Config Mode) auf den Ausgangswert
+TEST(test_keep_awake_state_resets_through_central_reset) {
+  keepAwakeSetup();
+  assert(keepAwake == KeepAwakeState());            // Ausgangswert
+  keepAwakeToggleOn(1000);
+  assert(keepAwake.active && keepAwake.lastMs == 1000);
+  oslClearAll();
+  assert(keepAwake == KeepAwakeState());
+  // lastMs bleibt ohne reset() stehen, wenn nur active gelöscht wird
+  keepAwake.active = true;
+  keepAwake.lastMs = 4242;
+  oslClearAll();
+  assert(keepAwake == KeepAwakeState());
+  keepAwake.lastMs = 99;
+  keepAwakeStop();                                   // enterStandby() in dactyl_right.ino
+  assert(keepAwake == KeepAwakeState());
 }
 
 // Eine von Hand gelöste Num-Word-Ebene (TG, Layer Lock, Timeout) beendet Num Word; der Zustand fällt dabei ganz auf den Ausgangswert

@@ -21,7 +21,7 @@ function section(file, startMarker, endMarker) {
 
 // Reihenfolge wie im Browser (index.html); keycodes.js und config-model.js sind ganz DOM-frei
 const code = [
-  ...["js/matrix-constants.js", "js/side-profiles.js", "js/side-right.js", "js/side-left.js", "js/side-state.js", "js/keycodes.js",
+  ...["js/matrix-constants.js", "js/side-profiles.js", "js/side-right.js", "js/side-left.js", "js/side-state.js", "js/actions.js", "js/keycodes.js",
       "js/config-model.js", "js/flash-log.js"].map(read),
   section("js/editor.js", "// Alte Configs speichern Modifier-Halte-Aktionen", "function appendOptionGroup"),
   section("js/editor.js", "// Sichtbarkeit der Optionen bei einer Suche", "// Auswahl-IDs, deren Suche"),
@@ -34,7 +34,7 @@ const code = [
 const ctx = { TextDecoder };
 vm.createContext(ctx);
 vm.runInContext(`${code}
-this.api = { keyToNumericActions, sanitizeCommandText, clampSetting, normalizeTriLayers, validateConfigShape,
+this.api = { ONE_SHOT_LABELS, actionComboNoModifierHold, actionComboAllowed, actionComboDenyText, actionIsMasterOnly, actionMasterOnlyText, actionComboKeyPressOnly, actionComboKeyPressOnlyText, isMediaCode, isMouseKeyCode, isWheelPanCode, isMouseSpeedCode, keyToNumericActions, sanitizeCommandText, clampSetting, normalizeTriLayers, validateConfigShape,
              normalizeConfig, isPhysicalKey, findDefinitionByCode, actionCodeToNumeric, SETTINGS_RANGES,
              LEGACY_HOLD_CODES, normalizeHoldCode, holdSublabel,
              createTypingStats, recordKeyPress, correctionShares, topCorrectedKeys, keyPressRole, CORRECTION_WINDOW_MS, CORRECTION_MIN_PRESSES, fingerOfKey, fingerLoad, halfLoad, topSameFingerPairs, sameFingerPairKey, FINGER_IDS, SAME_FINGER_MAX_GAP_MS, computeWpm, computeLiveWpm, LIVE_WPM_WINDOW_MS, LIVE_WPM_MIN_SPAN_MS, suggestErgonomicSwaps, suggestCombos, heatLevel, maxKeyCount, serializeTypingStats, heatmapCounts, buildHeatmapCsv, exportKeyPressStatsJson, resetKeyPressStats, typingHistoryDays, historyDayKey, flushHistoryWindow, HISTORY_MAX_DAYS, WPM_WINDOW_MS, HEAT_LEVELS,
@@ -11316,6 +11316,82 @@ updateDiagUI();`, w);
   const sync = read("js/config-sync.js");
   const errToast = sync.slice(sync.indexOf('showToast("Fehler beim Übertragen der Konfiguration: "'), sync.indexOf("} finally {", sync.indexOf('showToast("Fehler beim Übertragen der Konfiguration: "')));
   assert.ok(errToast.includes("nvsWarning"));
+});
+
+// ---- Aktionstabelle (firmware/dactyl_right/actions.json) ----
+test("Aktionstabelle: js/actions.js entspricht einem neuen Lauf des Generators", () => {
+  const { execFileSync } = require("child_process");
+  execFileSync("python3", [path.join(__dirname, "..", "scripts", "generate-actions.py"), "--check"], { stdio: "pipe" });
+  // Der Generator meldet eine veraltete Datei mit Code 1 (Gegenprobe über die Ausgabe der Funktion)
+  const generated = execFileSync("python3", ["-c", "import importlib.util,sys;s=importlib.util.spec_from_file_location('g','scripts/generate-actions.py');m=importlib.util.module_from_spec(s);s.loader.exec_module(m);sys.stdout.write(m.render_all()[m.OUT_JS])"],
+    { cwd: path.join(__dirname, ".."), encoding: "utf-8" });
+  assert.strictEqual(read("js/actions.js"), generated);
+});
+
+test("Aktionstabelle: jeder Code ist eindeutig und ACTION_TO_NUMERIC trägt alle Namen der Tabelle", () => {
+  const table = JSON.parse(read("firmware/dactyl_right/actions.json"));
+  const codes = new Set();
+  let names = 0;
+  for (const row of table.actions) {
+    const base = parseInt(row.code, 16);
+    const members = row.count ? Array.from({ length: row.count }, (_, i) => [`${row.prefix}${(row.first || 0) + i}`, base + i]) : [[row.name, base]];
+    for (const [name, code] of members) {
+      assert.ok(!codes.has(code), `Code doppelt: 0x${code.toString(16)} (${name})`);
+      codes.add(code);
+      names++;
+      if (row.inKeyTable !== false) assert.strictEqual(api.ACTION_TO_NUMERIC[name], code, name);
+    }
+  }
+  assert.strictEqual(codes.size, names);
+});
+
+test("Aktionstabelle: jede Combo-Aktion mit comboNoModifierHold liegt in ONE_SHOT_LABELS (isOneShotOrCapsWordCode)", () => {
+  const table = JSON.parse(read("firmware/dactyl_right/actions.json"));
+  let checked = 0;
+  for (const row of table.actions) {
+    const f = row.flags || {};
+    if (!f.comboNoModifierHold || f.comboAllowed === false) continue;
+    const base = parseInt(row.code, 16);
+    const names = row.count ? Array.from({ length: row.count }, (_, i) => `${row.prefix}${(row.first || 0) + i}`) : [row.name];
+    for (const name of names) {
+      assert.ok(api.isOneShotOrCapsWordCode(name) && api.isOneShotOrCapsWordCode(`ACT_${name}`), name);
+      checked++;
+    }
+    assert.ok(base >= 0x100);
+  }
+  assert.ok(checked >= 12);   // OSM_*, CAPS_WORD, SENTENCE_CASE, REPEAT, ALT_REPEAT, LAYER_LOCK
+  // Gegenrichtung: jede Combo-fähige Aktion in ONE_SHOT_LABELS trägt das Flag (Flag und Liste laufen nicht auseinander)
+  for (const name of Object.keys(api.ONE_SHOT_LABELS)) {
+    if (!api.actionComboAllowed(name)) continue;
+    assert.strictEqual(api.actionComboNoModifierHold(name), true, name);
+    assert.strictEqual(api.actionComboNoModifierHold(`ACT_${name}`), true, `ACT_${name}`);
+  }
+  assert.strictEqual(api.actionComboNoModifierHold("MEDIA_MUTE"), false);
+  assert.strictEqual(api.actionComboNoModifierHold("constructor"), false);
+});
+
+test("Aktionstabelle: Combo-, Master- und Gruppenregeln aus den Flags", () => {
+  const deny = { MOUSE_UP: "Mausbewegung", MOUSE_FAST: "Mausbewegung", DM_PLAY: "dynamischen Makros", LEADER: "Leader", KEY_LOCK: "Key Lock",
+    SWAP_HANDS: "Swap Hands", NUM_WORD: "Num Word", TT_DOWN: "Tapping-Term", KEEP_AWAKE: "Keep-awake", DEEP_SLEEP: "Deep Sleep",
+    CLEAR_STATE: "Clear State", HOST_2: "BLE-Host", TT_5: "Tap-Toggle", OSL_1: "One-Shot-Ebene" };
+  for (const [code, word] of Object.entries(deny)) {
+    assert.ok(api.actionComboDenyText(code).includes(word), code);
+    assert.ok(api.actionComboDenyText(`ACT_${code}`).includes(word), `ACT_${code}`);
+    assert.strictEqual(api.actionComboAllowed(code), false, code);
+  }
+  for (const code of ["REPEAT", "ALT_REPEAT", "LAYER_LOCK", "CAPS_WORD", "OSM_LSHIFT", "MEDIA_MUTE", "MOUSE_LEFT", "UMLAUT_AE", "MO_1", "KEY_A", "", "constructor", "toString"]) {
+    assert.strictEqual(api.actionComboAllowed(code), true, code);
+    assert.strictEqual(api.actionComboDenyText(code), "", code);
+  }
+  for (const code of ["DM_REC", "DM_PLAY", "DM_SAVE", "KEEP_AWAKE", "HOST_1", "HOST_3"]) assert.strictEqual(api.actionIsMasterOnly(code), true, code);
+  for (const code of ["DEEP_SLEEP", "LEADER", "TT_UP", "KEY_A", "constructor"]) assert.strictEqual(api.actionIsMasterOnly(code), false, code);
+  assert.ok(api.actionMasterOnlyText("HOST_1").includes("BLE-Host-Slots"));
+  for (const code of ["REPEAT", "ALT_REPEAT", "LAYER_LOCK"]) assert.strictEqual(api.actionComboKeyPressOnly(code), true, code);
+  assert.strictEqual(api.actionComboKeyPressOnly("CAPS_WORD"), false);
+  assert.ok(api.actionComboKeyPressOnlyText("LAYER_LOCK").includes("Layer Lock"));
+  assert.strictEqual(api.actionComboKeyPressOnlyText("MEDIA_MUTE"), "");
+  assert.ok(api.isMediaCode("MEDIA_MUTE") && api.isMouseKeyCode("MOUSE_WHEEL_LEFT") && api.isWheelPanCode("MOUSE_WHEEL_RIGHT"));
+  assert.ok(!api.isMouseMoveCode("MOUSE_WHEEL_LEFT") && api.isMouseSpeedCode("MOUSE_SLOW"));
 });
 
 asyncTests.push(["NVS-Füllstand: bei einem Fehler im Sync bleibt die Warnung in der Fehlermeldung", async () => {

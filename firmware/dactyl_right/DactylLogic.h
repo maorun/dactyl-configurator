@@ -214,10 +214,6 @@ unsigned long remoteOslRxMs = 0;
 uint8_t oslSeenArmed = 0;     // oslArmed beim letzten oslExpireLocal(): ein anderer Wert startet die Frist neu
 unsigned long oslArmedMs = 0;
 
-bool isOslAction(uint16_t a) {
-  return a >= ACT_OSL_BASE && a < ACT_OSL_BASE + NUM_OSL_ACTIONS;
-}
-
 // Tri-Layer: bis zu TRI_LAYER_MAX_RULES Regeln {a, b, target} (je drei Bytes in triLayerRules[]).
 // Sind die Ebenen a und b aktiv (MO lokal, MO der anderen Hälfte oder TG), gilt auch die Ebene target.
 #define TRI_LAYER_MAX_RULES 2
@@ -559,9 +555,8 @@ bool isNumWordKeepAction(uint16_t a) {
     if (a >= KEY_LEFT_CTRL && a <= KEY_RIGHT_GUI) return true;
     return a >= KEY_NUM_SLASH && a <= KEY_NUM_PERIOD;
   }
-  if (a >= 0x100 && a <= 0x119) return true;                       // MO_n, TG_n, LAYER_UP, LAYER_DOWN
-  if (isTapToggleAction(a)) return true;
-  return a == ACT_LAYER_LOCK || isOslAction(a) || a == ACT_NUM_WORD || a == ACT_TT_UP || a == ACT_TT_DOWN || a == ACT_KEEP_AWAKE || a == ACT_DEEP_SLEEP || a == ACT_CLEAR_STATE;
+  if (a >= ACT_MO_BASE && a <= ACT_LAYER_DOWN) return true;   // MO_n, TG_n, LAYER_UP, LAYER_DOWN (auch die Lücke 0x108..0x10F)
+  return actionNumWordKeeps(a);   // Ebenen-Tasten, Num Word und die Tasten ohne Eingabe: Flag numWordKeeps in actions.json
 }
 
 void numWordStop() {
@@ -676,8 +671,6 @@ bool ttChord = false;             // beide Tasten waren zugleich gehalten (kein 
 bool ttSaved = false;
 unsigned long ttChordMs = 0;
 
-bool isTtAction(uint16_t a) { return a == ACT_TT_UP || a == ACT_TT_DOWN; }
-
 void ttReset() {
   ttUpHeld = ttDownHeld = ttChord = ttSaved = false;
 }
@@ -722,8 +715,6 @@ void ttExpire(unsigned long now) {
 // Config Mode (oslClearAll) und Standby.
 bool keepAwakeActive = false;
 unsigned long keepAwakeLastMs = 0;
-
-bool isKeepAwakeAction(uint16_t a) { return a == ACT_KEEP_AWAKE; }
 
 void keepAwakeStop() { keepAwakeActive = false; }
 
@@ -783,7 +774,6 @@ void matrixTestEmit(char side, uint8_t row, uint8_t col, bool down) {
   Serial.println(line);
 }
 
-bool isDeepSleepAction(uint16_t a) { return a == ACT_DEEP_SLEEP; }
 
 void deepSleepClear() { deepSleepRequested = false; }
 
@@ -800,7 +790,6 @@ bool deepSleepKeyDue(bool configMode, bool anyKeyHeld) {
 // -----------------------------------------------------------------------------
 // Clear-state key (ACT_CLEAR_STATE)
 // -----------------------------------------------------------------------------
-bool isClearStateAction(uint16_t a) { return a == ACT_CLEAR_STATE; }
 
 // -----------------------------------------------------------------------------
 // One-Shot-Ebene (OSL_0 .. OSL_7)
@@ -1105,15 +1094,7 @@ bool isComboCandidateKey(uint8_t r, uint8_t c);
 bool wasComboRecentlyActive(uint8_t r, uint8_t c);
 
 // Consumer-Aktion (Media, Globe, Helligkeit, Mission Control, Launchpad) und Maus-Rad-Aktion
-inline bool isMediaAction(uint16_t a) { return a >= ACT_MEDIA_FIRST && a <= ACT_MEDIA_LAST; }
-inline bool isWheelPanAction(uint16_t a) { return a == ACT_MOUSE_WHEEL_LEFT || a == ACT_MOUSE_WHEEL_RIGHT; }
-// Klick-, Rad- und Pan-Aktionen der Maus (ohne Bewegung)
-inline bool isMouseKeyAction(uint16_t a) {
-  return (a >= ACT_MOUSE_LEFT && a <= ACT_MOUSE_WHEEL_DOWN) || isWheelPanAction(a);
-}
-inline bool isWheelAction(uint16_t a) {
-  return a == ACT_MOUSE_WHEEL_UP || a == ACT_MOUSE_WHEEL_DOWN || isWheelPanAction(a);
-}
+// isMediaAction, isMouseKeyAction, isWheelAction, isWheelPanAction: DactylActions.h
 
 // Der Consumer-Report zur Aktion oder nullptr
 const uint8_t *mediaKeyForAction(uint16_t a) {
@@ -1146,10 +1127,6 @@ void wheelSend(uint16_t a, int8_t step) {
 // -----------------------------------------------------------------------------
 // Tastenpaare (ACT_KEY_PAIR_BASE + Index): eine Taste drückt zwei Tasten gleichzeitig
 // -----------------------------------------------------------------------------
-bool isKeyPairAction(uint16_t action) {
-  return action >= ACT_KEY_PAIR_BASE && action < ACT_KEY_PAIR_BASE + MAX_KEY_PAIRS;
-}
-
 bool isValidKeyPairMemberCode(uint16_t code) {
   return (code >= 1 && code <= 0xFF) ||
          isMediaAction(code) || isMouseKeyAction(code);
@@ -1216,10 +1193,6 @@ void releaseHeldKeyPairs();
 // -----------------------------------------------------------------------------
 // Umlaute (ACT_UMLAUT_BASE + Index): Zeichenfolge für das macOS-Layout "U.S."
 // -----------------------------------------------------------------------------
-bool isUmlautAction(uint16_t action) {
-  return action >= ACT_UMLAUT_BASE && action < ACT_UMLAUT_BASE + NUM_UMLAUT_ACTIONS;
-}
-
 // true, wenn (r, c) zu einer aktiven Combo gehört: deren Tasten sind verbraucht (releaseAll), ihre
 // pressedAction ist nicht am Host gedrückt
 bool isActiveComboMember(uint8_t r, uint8_t c) {
@@ -1291,10 +1264,6 @@ void sendUmlaut(uint16_t action) {
 // Caps Word als Combo-Kandidat: Druck mit Host gepuffert, Umschalten steht aus (Loslassen oder Combo-Fenster)
 bool capsWordBuffered[NUM_ROWS][NUM_COLS] = {};
 
-bool isOneShotAction(uint16_t action) {
-  return action >= ACT_ONE_SHOT_BASE && action < ACT_ONE_SHOT_BASE + NUM_ONE_SHOT_ACTIONS;
-}
-
 uint8_t oneShotMaskForAction(uint16_t action) {
   return isOneShotAction(action) ? (uint8_t)(1u << (action - ACT_ONE_SHOT_BASE)) : 0;
 }
@@ -1350,10 +1319,6 @@ struct MacroRun {
 };
 MacroRun macroRun = {};
 #define MACRO_NO_KEY 0xFF
-
-bool isMacroAction(uint16_t action) {
-  return action >= ACT_MACRO_BASE && action < ACT_MACRO_BASE + MAX_MACROS;
-}
 
 // true, wenn der Schritt gültig ist: TAP/DOWN/UP mit Code 1..255 und ms 0 oder mit Code 0 und einer Consumer-Aktion
 // (Media, Globe, Helligkeit, Mission Control, Launchpad) in ms; PAUSE mit Code 0 und ms 1..MACRO_MAX_PAUSE_MS;
@@ -1707,9 +1672,7 @@ void debugMacroTick(unsigned long now) {
 // Bewegung ist keine Repeat-Aktion und kein Combo-Ziel.
 #define MOUSE_MOVE_INTERVAL_MS 10
 
-bool isMouseSpeedAction(uint16_t a) { return a == ACT_MOUSE_SLOW || a == ACT_MOUSE_FAST; }
 // MOUSE_SLOW und MOUSE_FAST laufen wie die Bewegungstasten (gehalten, kein Combo-Ziel, nicht wiederholbar), bewegen aber nichts
-bool isMouseMoveAction(uint16_t a) { return (a >= ACT_MOUSE_UP && a <= ACT_MOUSE_RIGHT_MOVE) || isMouseSpeedAction(a); }
 
 bool mouseMoveActive[NUM_ROWS][NUM_COLS] = {};
 uint16_t mouseMoveAction[NUM_ROWS][NUM_COLS] = {};
@@ -1884,7 +1847,6 @@ uint16_t repeatResolved[NUM_ROWS][NUM_COLS] = {};
 bool repeatRemote[NUM_ROWS][NUM_COLS] = {};
 
 // Umschalter für Texthilfen im Master-Zustand: Caps Word und Satzanfang groß
-bool isTextToggleAction(uint16_t a) { return a == ACT_CAPS_WORD || a == ACT_SENTENCE_CASE; }
 void sendTextToggle(uint16_t a) {
   if (a == ACT_SENTENCE_CASE) bleKeyboard.sentenceCaseToggle();
   else bleKeyboard.capsWordToggle();
@@ -1893,8 +1855,7 @@ void sendTextToggle(uint16_t a) {
 bool isRepeatableAction(uint16_t a) {
   if (a == 0 || isRepeatKeyAction(a)) return false;
   if (a <= 0xFF) return a < KEY_LEFT_CTRL || a > KEY_RIGHT_GUI;
-  if (isMediaAction(a) || isMouseKeyAction(a)) return true;
-  return isKeyPairAction(a) || isMacroAction(a) || isUmlautAction(a) || isOneShotAction(a) || isTextToggleAction(a);
+  return actionRepeatable(a);
 }
 
 void recordRepeatAction(uint16_t a) {
@@ -2065,11 +2026,9 @@ bool leaderConsumeKey(uint8_t r, uint8_t c, uint16_t action) {
   leaderExpire(now);
   if (!leaderState.active) return false;
   if (!leaderKeyCodeValid(action)) {
-    // Aktionen mit eigener Ausgabe an den Host (Tastenpaar, Makro, Umlaut, Repeat, dynamisches Makro, One-Shot, Caps Word,
-    // eine weitere Leader-Taste) brechen die Erfassung ab; Ebenen-, Modifier-, Medien- und Maustasten laufen durch
-    if (isKeyPairAction(action) || isMacroAction(action) || isUmlautAction(action) || isRepeatKeyAction(action) ||
-        isDynamicMacroAction(action) || isOneShotAction(action) || isTextToggleAction(action) || action == ACT_LEADER ||
-        action == ACT_KEY_LOCK || action == ACT_SWAP_HANDS || action == ACT_NUM_WORD || isTtAction(action) || isKeepAwakeAction(action) || isDeepSleepAction(action) || isClearStateAction(action) || isBleHostAction(action)) {
+    // Aktionen mit eigener Ausgabe an den Host, eine weitere Leader-Taste und die Zustandstasten brechen die Erfassung ab
+    // (Flag leaderAborts in actions.json); Ebenen-, Modifier-, Medien- und Maustasten laufen durch
+    if (actionLeaderAborts(action)) {
       leaderState.reset();
     }
     return false;

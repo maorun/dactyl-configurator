@@ -1967,7 +1967,8 @@ class TestServerAndCodegen(unittest.TestCase):
             os.makedirs(os.path.join(repo, "scripts"))
             shutil.copy(os.path.join(root, "scripts", "build-app.sh"), os.path.join(repo, "scripts"))
             shutil.copy(os.path.join(root, "scripts", "generate-git-hash.sh"), os.path.join(repo, "scripts"))
-            for name in ("main.js", "package.json", "server.py", "index.html", "app.js", "style.css",
+            shutil.copy(os.path.join(root, "scripts", "generate-actions.py"), os.path.join(repo, "scripts"))
+            for name in ("main.js", "package.json", "server.py", "dactyl_actions.py", "index.html", "app.js", "style.css",
                          "default_config.json", "default_config_left.json"):
                 shutil.copy(os.path.join(root, name), repo)
             shutil.copytree(os.path.join(root, "js"), os.path.join(repo, "js"))
@@ -2010,8 +2011,8 @@ class TestServerAndCodegen(unittest.TestCase):
 
             proc = build()
             self.assertEqual(proc.returncode, 0, proc.stderr)
-            for rel in ("main.js", "package.json", "server.py", "index.html", "app.js", "style.css",
-                        "default_config.json", "default_config_left.json", "js/matrix-constants.js", "js/side-profiles.js",
+            for rel in ("main.js", "package.json", "server.py", "dactyl_actions.py", "index.html", "app.js", "style.css",
+                        "default_config.json", "default_config_left.json", "js/matrix-constants.js", "js/actions.js", "js/side-profiles.js",
                         "js/config-sync.js", "firmware/dactyl_right/DactylMatrixConstants.h", "firmware/dactyl_right/dactyl_right.ino",
                         "firmware/dactyl_right/DactylLogic.h", "firmware/dactyl_left/dactyl_left.ino"):
                 self.assertTrue(os.path.isfile(os.path.join(app_dir, rel)), rel)
@@ -2276,7 +2277,7 @@ class TestServerAndCodegen(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             bundle = os.path.join(tmp, "bundle")
             os.makedirs(bundle)
-            for name in ("server.py", "default_config.json", "default_config_left.json"):
+            for name in ("server.py", "dactyl_actions.py", "default_config.json", "default_config_left.json"):
                 shutil.copy(os.path.join(root, name), bundle)
             for name in ("dactyl_right", "dactyl_left"):
                 shutil.copytree(os.path.join(root, "firmware", name), os.path.join(bundle, "firmware", name))
@@ -4064,8 +4065,123 @@ class GitHashTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             server.validate_config({"layers": [[]], "combos": [wrong]}, "R")
 
+    def _load_generator(self):
+        import importlib.util
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts", "generate-actions.py")
+        spec = importlib.util.spec_from_file_location("generate_actions", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    def test_generated_action_files_match_a_new_generator_run(self):
+        gen = self._load_generator()
+        for path, text in gen.render_all().items():
+            with open(path, encoding="utf-8") as f:
+                self.assertEqual(f.read(), text, f"{os.path.basename(path)} ist veraltet: npm run generate:actions")
+
+    def test_action_table_codes_and_names_are_unique(self):
+        gen = self._load_generator()
+        entries = gen.load_table()
+        codes = [e["code"] for e in entries]
+        names = [e["name"] for e in entries]
+        self.assertEqual(len(codes), len(set(codes)))
+        self.assertEqual(len(names), len(set(names)))
+        self.assertTrue(all(c >= 0x100 for c in codes))
+
+    def test_action_table_rejects_a_duplicate_code(self):
+        gen = self._load_generator()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "actions.json")
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({"version": 1, "actions": [{"name": "A_ONE", "code": "0x100"}, {"name": "A_TWO", "code": "0x100"}]}, f)
+            with self.assertRaises(ValueError):
+                gen.load_table(path)
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({"version": 1, "actions": [{"prefix": "X_", "count": 4, "code": "0x100"}, {"name": "A_TWO", "code": "0x102"}]}, f)
+            with self.assertRaises(ValueError):
+                gen.load_table(path)
+
+    def test_action_table_requires_a_text_for_master_only_and_combo_deny(self):
+        gen = self._load_generator()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "actions.json")
+            for row in ({"name": "A_ONE", "code": "0x100", "flags": {"masterOnly": True}},
+                        {"name": "A_ONE", "code": "0x100", "flags": {"comboAllowed": False}},
+                        {"name": "A_ONE", "code": "0x100", "masterOnlyText": "x"}):
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump({"version": 1, "actions": [row]}, f)
+                with self.assertRaises(ValueError):
+                    gen.load_table(path)
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({"version": 1, "actions": [{"name": "A_ONE", "code": "0x100", "masterOnlyText": "x gelten", "flags": {"masterOnly": True}}]}, f)
+            self.assertEqual(len(gen.load_table(path)), 1)
+
+    def test_action_table_matches_the_firmware_defines(self):
+        gen = self._load_generator()
+        with open(os.path.join(os.path.dirname(server.INO_FILE), "DactylCommon.h"), encoding="utf-8") as f:
+            common = f.read()
+        for e in gen.load_table():
+            row = e["row"]
+            if "name" in row:
+                self.assertRegex(common, rf"#define ACT_{e['name']}\s+0x{e['code']:03X}\b", e["name"])
+        # Jeder Name der Tabelle erzeugt dieselbe Keymap-Zeile wie vorher
+        self.assertEqual(server.code_to_cpp("HOST_2"), "(ACT_HOST_BASE + 1)")
+        self.assertEqual(server.code_to_cpp("TT_UP"), "ACT_TT_UP")
+        self.assertEqual(server.code_to_cpp("TT_3"), "(ACT_TT_BASE + 3)")
+
+    def test_combo_rules_come_from_the_action_flags(self):
+        denied = {"MOUSE_UP": "Mausbewegung", "MOUSE_SLOW": "Mausbewegung", "DM_SAVE": "dynamischen Makros", "LEADER": "Leader",
+                  "KEY_LOCK": "Key Lock", "SWAP_HANDS": "Swap Hands", "NUM_WORD": "Num Word", "TT_UP": "Tapping-Term",
+                  "KEEP_AWAKE": "Keep-awake", "DEEP_SLEEP": "Deep Sleep", "CLEAR_STATE": "Clear State", "HOST_3": "BLE-Host",
+                  "TT_2": "Tap-Toggle", "OSL_4": "One-Shot-Ebene", "MACRO_1": "Makros"}
+        for code, word in denied.items():
+            with self.subTest(code=code):
+                with self.assertRaises(ValueError) as cm:
+                    server.generate_combos_cpp([{"key1": {"r": 2, "c": 1}, "key2": {"r": 2, "c": 2}, "behavior": "KEY_PRESS", "action": code}])
+                self.assertIn(word, str(cm.exception))
+        ok = {"key1": {"r": 2, "c": 1}, "key2": {"r": 2, "c": 2}}
+        for code in ("REPEAT", "ALT_REPEAT", "LAYER_LOCK", "CAPS_WORD", "OSM_LSHIFT", "SENTENCE_CASE", "MEDIA_MUTE", "MOUSE_LEFT", "PAIR_0", "UMLAUT_AE", "MO_1"):
+            with self.subTest(code=code):
+                server.generate_combos_cpp([dict(ok, behavior="KEY_PRESS", action=code)])
+        for code in ("REPEAT", "ALT_REPEAT", "LAYER_LOCK", "CAPS_WORD", "OSM_LSHIFT", "SENTENCE_CASE"):
+            with self.subTest(code=code, behavior="MODIFIER_HOLD"):
+                with self.assertRaises(ValueError):
+                    server.generate_combos_cpp([dict(ok, behavior="MODIFIER_HOLD", action=code)])
+        # Wie vor der Tabelle: nur Layer Lock lehnt LAYER_TOGGLE im Server ab; Repeat prüft nur die Firmware
+        with self.assertRaises(ValueError):
+            server.generate_combos_cpp([dict(ok, behavior="LAYER_TOGGLE", action="LAYER_LOCK")])
+        for code in ("REPEAT", "ALT_REPEAT"):
+            with self.subTest(code=code, behavior="LAYER_TOGGLE"):
+                server.generate_combos_cpp([dict(ok, behavior="LAYER_TOGGLE", action=code)])
+        with self.assertRaises(ValueError) as cm:
+            server.generate_combos_cpp([dict(ok, behavior="LAYER_TOGGLE", action="LAYER_LOCK")])
+        self.assertIn("Layer Lock", str(cm.exception))
+        server.generate_combos_cpp([dict(ok, behavior="MODIFIER_HOLD", action="MEDIA_MUTE")])
+
+    def test_migrate_config_converts_modifier_hold_for_every_no_modifier_hold_action(self):
+        # Wie vor der Tabelle: auch die One-Shot-Ebenen werden von MODIFIER_HOLD zu KEY_PRESS
+        for code in ("OSL_0", "OSL_7", "OSM_LSHIFT", "CAPS_WORD", "SENTENCE_CASE", "REPEAT", "ALT_REPEAT", "LAYER_LOCK"):
+            with self.subTest(code=code):
+                cfg = {"combos": [{"behavior": "MODIFIER_HOLD", "action": code}]}
+                self.assertEqual(server.migrate_config(cfg)["combos"][0]["behavior"], "KEY_PRESS")
+        keep = {"combos": [{"behavior": "MODIFIER_HOLD", "action": "KEY_LEFT_SHIFT"}]}
+        self.assertEqual(server.migrate_config(keep)["combos"][0]["behavior"], "MODIFIER_HOLD")
+
+    def test_master_only_actions_are_rejected_on_the_left_half(self):
+        for code, word in (("DM_REC", "Dynamische Makros"), ("DM_PLAY", "Dynamische Makros"), ("DM_SAVE", "Dynamische Makros"),
+                           ("KEEP_AWAKE", "Keep-awake"), ("HOST_1", "BLE-Host-Slots"), ("HOST_3", "BLE-Host-Slots")):
+            with self.subTest(code=code):
+                cfg = {"layers": [[[{"tap": code}]]]}
+                server.validate_config(cfg, "R")
+                with self.assertRaises(ValueError) as cm:
+                    server.validate_config(cfg, "L")
+                self.assertIn(word, str(cm.exception))
+        # DEEP_SLEEP gilt auf beiden Hälften
+        server.validate_config({"layers": [[[{"tap": "DEEP_SLEEP"}]]]}, "L")
+
     def test_combo_ui_module_is_served(self):
         self.assertIn("/js/combos-ui.js", server.STATIC_ALLOWLIST)
+        self.assertIn("/js/actions.js", server.STATIC_ALLOWLIST)
 
 
 if __name__ == "__main__":

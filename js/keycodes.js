@@ -222,7 +222,6 @@ const ACTION_TO_NUMERIC = {
   "MOD_RSHIFT": 0x85,
   "MOD_RALT": 0x86,
   "MOD_RGUI": 0x87,
-
   // System & Control
   "KEY_RETURN": 0xB0, // 176
   "KEY_ESC": 0xB1, // 177
@@ -235,15 +234,12 @@ const ACTION_TO_NUMERIC = {
   "KEY_PAGE_DOWN": 0xD6, // 214
   "KEY_HOME": 0xD2, // 210
   "KEY_END": 0xD5, // 213
-
   // Arrows
   "KEY_UP_ARROW": 0xDA, // 218
   "KEY_DOWN_ARROW": 0xD9, // 217
   "KEY_LEFT_ARROW": 0xD8, // 216
   "KEY_RIGHT_ARROW": 0xD7, // 215
-
   "KEY_PRTSC": 0xCE, // 206
-
   // Function Keys F1..F12 (0xC2..0xCD) & F13..F24 (0xF0..0xFB)
   "KEY_F1": 0xC2, "KEY_F2": 0xC3, "KEY_F3": 0xC4, "KEY_F4": 0xC5,
   "KEY_F5": 0xC6, "KEY_F6": 0xC7, "KEY_F7": 0xC8, "KEY_F8": 0xC9,
@@ -251,101 +247,16 @@ const ACTION_TO_NUMERIC = {
   "KEY_F13": 0xF0, "KEY_F14": 0xF1, "KEY_F15": 0xF2, "KEY_F16": 0xF3,
   "KEY_F17": 0xF4, "KEY_F18": 0xF5, "KEY_F19": 0xF6, "KEY_F20": 0xF7,
   "KEY_F21": 0xF8, "KEY_F22": 0xF9, "KEY_F23": 0xFA, "KEY_F24": 0xFB,
-
   // Numpad Keys
   "KEY_NUM_0": 0xEA, "KEY_NUM_1": 0xE1, "KEY_NUM_2": 0xE2, "KEY_NUM_3": 0xE3,
   "KEY_NUM_4": 0xE4, "KEY_NUM_5": 0xE5, "KEY_NUM_6": 0xE6, "KEY_NUM_7": 0xE7,
   "KEY_NUM_8": 0xE8, "KEY_NUM_9": 0xE9,
   "KEY_NUM_SLASH": 0xDC, "KEY_NUM_ASTERISK": 0xDD, "KEY_NUM_MINUS": 0xDE,
   "KEY_NUM_PLUS": 0xDF, "KEY_NUM_ENTER": 0xE0, "KEY_NUM_PERIOD": 0xEB,
-
   // ISO-Taste zwischen linkem Shift und Z (HID 0x64)
   "KEY_NON_US_BACKSLASH": 0xEC,
-
-  // Media Keys (0x120..0x12B)
-  "MEDIA_PLAY_PAUSE": 0x120,
-  "MEDIA_MUTE": 0x121,
-  "MEDIA_VOLUME_UP": 0x122,
-  "MEDIA_VOLUME_DOWN": 0x123,
-  "MEDIA_NEXT_TRACK": 0x124,
-  "MEDIA_PREVIOUS_TRACK": 0x125,
-  "MEDIA_STOP": 0x126,
-  "MAC_GLOBE": 0x127,
-  "MEDIA_BRIGHTNESS_UP": 0x128,
-  "MEDIA_BRIGHTNESS_DOWN": 0x129,
-  "MEDIA_MISSION_CONTROL": 0x12A,
-  "MEDIA_LAUNCHPAD": 0x12B,
-
-  // Layer switches (0x100..0x107, 0x110..0x117, 0x118..0x119)
-  "MO_0": 0x100, "MO_1": 0x101, "MO_2": 0x102, "MO_3": 0x103, "MO_4": 0x104,
-  "MO_5": 0x105, "MO_6": 0x106, "MO_7": 0x107,
-  "TG_0": 0x110, "TG_1": 0x111, "TG_2": 0x112, "TG_3": 0x113, "TG_4": 0x114,
-  "TG_5": 0x115, "TG_6": 0x116, "TG_7": 0x117,
-  "LAYER_UP": 0x118,
-  "LAYER_DOWN": 0x119,
-  "LAYER_LOCK": 0x16A,
-  // Tap-Toggle-Ebene (0x193..0x19A): halten = MO_n, zweimal schnell tippen = TG_n
-  "TT_0": 0x193, "TT_1": 0x194, "TT_2": 0x195, "TT_3": 0x196,
-  "TT_4": 0x197, "TT_5": 0x198, "TT_6": 0x199, "TT_7": 0x19A,
-  // One-Shot-Ebene (0x180..0x187): Tippen merkt die Ebene für den nächsten Tastendruck beider Hälften vor
-  "OSL_0": 0x180, "OSL_1": 0x181, "OSL_2": 0x182, "OSL_3": 0x183,
-  "OSL_4": 0x184, "OSL_5": 0x185, "OSL_6": 0x186, "OSL_7": 0x187,
-
-  // Umlaute für das macOS-Layout "U.S." (0x150..0x156): Tottaste Alt + u, dann Vokal; ß = Alt + s
-  "UMLAUT_AE": 0x150, "UMLAUT_OE": 0x151, "UMLAUT_UE": 0x152,
-  "UMLAUT_AE_UPPER": 0x153, "UMLAUT_OE_UPPER": 0x154, "UMLAUT_UE_UPPER": 0x155,
-  "UMLAUT_SZ": 0x156,
-
-  // One-Shot-Modifier (0x160..0x167) und Caps Word (0x168); den Zustand führt der Master für beide Hälften
-  "OSM_LCTRL": 0x160, "OSM_LSHIFT": 0x161, "OSM_LALT": 0x162, "OSM_LGUI": 0x163,
-  "OSM_RCTRL": 0x164, "OSM_RSHIFT": 0x165, "OSM_RALT": 0x166, "OSM_RGUI": 0x167,
-  "CAPS_WORD": 0x168,
-  "REPEAT": 0x169,
-  "ALT_REPEAT": 0x16B,
-  "DM_REC": 0x16C,
-  "DM_PLAY": 0x16D,
-  "DM_SAVE": 0x19B,
-  "LEADER": 0x16E,
-  "KEY_LOCK": 0x16F,
-  "HOST_1": 0x188,
-  "HOST_2": 0x189,
-  "HOST_3": 0x18A,
-  "SWAP_HANDS": 0x18B,
-  "SENTENCE_CASE": 0x18C,
-  "NUM_WORD": 0x18D,
-  "TT_UP": 0x18E,
-  "TT_DOWN": 0x18F,
-  "KEEP_AWAKE": 0x190,
-  "DEEP_SLEEP": 0x191,
-  "CLEAR_STATE": 0x192,
-
-  // Mouse Actions (0x130..0x13A)
-  "MOUSE_LEFT": 0x130,
-  "MOUSE_RIGHT": 0x131,
-  "MOUSE_MIDDLE": 0x132,
-  "MOUSE_WHEEL_UP": 0x133,
-  "MOUSE_WHEEL_DOWN": 0x134,
-  "ACT_MOUSE_LEFT": 0x130,
-  "ACT_MOUSE_RIGHT": 0x131,
-  "ACT_MOUSE_MIDDLE": 0x132,
-  "ACT_MOUSE_WHEEL_UP": 0x133,
-  "ACT_MOUSE_WHEEL_DOWN": 0x134,
-  "MOUSE_WHEEL_LEFT": 0x139,
-  "MOUSE_WHEEL_RIGHT": 0x13A,
-  "ACT_MOUSE_WHEEL_LEFT": 0x139,
-  "ACT_MOUSE_WHEEL_RIGHT": 0x13A,
-  "MOUSE_UP": 0x135,
-  "MOUSE_DOWN": 0x136,
-  "MOUSE_LEFT_MOVE": 0x137,
-  "MOUSE_RIGHT_MOVE": 0x138,
-  "ACT_MOUSE_UP": 0x135,
-  "ACT_MOUSE_DOWN": 0x136,
-  "ACT_MOUSE_LEFT_MOVE": 0x137,
-  "ACT_MOUSE_RIGHT_MOVE": 0x138,
-  "MOUSE_SLOW": 0x13B,
-  "MOUSE_FAST": 0x13C,
-  "ACT_MOUSE_SLOW": 0x13B,
-  "ACT_MOUSE_FAST": 0x13C
+  // Aktionscodes ab 0x100: erzeugt aus firmware/dactyl_right/actions.json (js/actions.js)
+  ...GENERATED_ACTION_CODES
 };
 
 // Erste Firmware-Version (DACTYL_FW_VERSION in DactylVersion.h), die die Aktion kennt. Eine ältere Firmware ignoriert
@@ -465,72 +376,9 @@ const ONE_SHOT_LABELS = {
   HOST_1: "Host 1", HOST_2: "Host 2", HOST_3: "Host 3", SWAP_HANDS: "Swap", NUM_WORD: "NumWd", TT_UP: "TT+", TT_DOWN: "TT-", KEEP_AWAKE: "Awake", DEEP_SLEEP: "Sleep", CLEAR_STATE: "Clear"
 };
 
-// true für die Leader-Taste (keine Combo-Aktion)
-function isLeaderCode(code) {
-  return /^(ACT_)?LEADER$/.test(String(code || ""));
-}
-
-// true für Key Lock (keine Combo-Aktion)
-function isKeyLockCode(code) {
-  return /^(ACT_)?KEY_LOCK$/.test(String(code || ""));
-}
-
-// true für Swap Hands (keine Combo-Aktion)
-function isSwapHandsCode(code) {
-  return /^(ACT_)?SWAP_HANDS$/.test(String(code || ""));
-}
-
-// true für Num Word (keine Combo-Aktion)
-function isNumWordCode(code) {
-  return /^(ACT_)?NUM_WORD$/.test(String(code || ""));
-}
-
-// true für die Tapping-Term-Tasten TT_UP und TT_DOWN (keine Combo-Aktion)
-function isTtCode(code) {
-  return /^(ACT_)?TT_(UP|DOWN)$/.test(String(code || ""));
-}
-
-// true für die Keep-awake-Taste (nur Master, keine Combo-Aktion)
-function isKeepAwakeCode(code) {
-  return /^(ACT_)?KEEP_AWAKE$/.test(String(code || ""));
-}
-
-// true für die Deep-sleep-Taste (beide Hälften, keine Combo-Aktion)
-function isDeepSleepCode(code) {
-  return /^(ACT_)?DEEP_SLEEP$/.test(String(code || ""));
-}
-
-// true für die Clear-state-Taste (beide Hälften, keine Combo-Aktion)
-function isClearStateCode(code) {
-  return /^(ACT_)?CLEAR_STATE$/.test(String(code || ""));
-}
-
-// true für BLE-Host-Slots HOST_1 .. HOST_3 (nur Master, keine Combo-Aktion)
-function isBleHostCode(code) {
-  return /^(ACT_)?HOST_[1-3]$/.test(String(code || ""));
-}
-
-// true für dynamische Makros DM_REC und DM_PLAY (nur Master, keine Combo-Aktion)
-function isDynamicMacroCode(code) {
-  return /^(ACT_)?DM_(REC|PLAY|SAVE)$/.test(String(code || ""));
-}
-
-// true für One-Shot-Ebenen OSL_0 .. OSL_7 (Combos führen sie nicht aus)
-function isOslCode(code) {
-  return /^(ACT_)?OSL_[0-7]$/.test(String(code || ""));
-}
-
-// true für Tap-Toggle-Ebenen TT_0 .. TT_7 (Combos führen sie nicht aus)
-function isTapToggleCode(code) {
-  return /^(ACT_)?TT_[0-7]$/.test(String(code || ""));
-}
-
-// true für Mausbewegung (Combos führen sie nicht aus)
-function isMouseMoveCode(code) {
-  return /^(ACT_)?MOUSE_(UP|DOWN|LEFT_MOVE|RIGHT_MOVE|SLOW|FAST)$/.test(String(code || ""));
-}
-
 // true für One-Shot-, Caps-Word- und Repeat-Codes (Combos nur mit KEY_PRESS, nicht mit MODIFIER_HOLD)
+// Die Liste enthält auch Aktionen, die gar kein Combo-Ziel sind; für die Combo-Regel gilt das Flag comboNoModifierHold
+// (js/actions.js). Ein Test hält beide gleich. Die is<Gruppe>Code-Helfer (isLeaderCode, isTtCode, ...) stehen ebenfalls dort.
 function isOneShotOrCapsWordCode(code) {
   // Der Server akzeptiert auch den Firmware-Namen (ACT_OSM_LSHIFT, ACT_CAPS_WORD)
   const name = String(code || "").replace(/^ACT_/, "");

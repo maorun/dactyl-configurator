@@ -23,6 +23,10 @@ import time
 import termios
 from urllib.parse import parse_qs, urlsplit
 
+# Aktionstabelle (erzeugt aus firmware/dactyl_right/actions.json); liegt neben server.py
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from dactyl_actions import ACTION_CPP, action_combo_deny_text, action_combo_key_press_only_text, action_has_own_combo_key_press_only_text, action_flag, action_master_only_text  # noqa: E402
+
 # Sicherstellen, dass Standard-Binärpfade (Homebrew unter macOS Apple Silicon / Intel) im PATH vorhanden sind
 EXTRA_PATHS = [
     "/opt/homebrew/bin",
@@ -295,67 +299,11 @@ KEY_TO_CPP = {
     "KEY_NUM_ENTER": "KEY_NUM_ENTER",
     "KEY_NUM_PERIOD": "KEY_NUM_PERIOD",
     "KEY_NON_US_BACKSLASH": "KEY_NON_US_BACKSLASH",
-    "UMLAUT_AE": "ACT_UMLAUT_AE", "UMLAUT_OE": "ACT_UMLAUT_OE", "UMLAUT_UE": "ACT_UMLAUT_UE",
-    "UMLAUT_AE_UPPER": "ACT_UMLAUT_AE_UPPER", "UMLAUT_OE_UPPER": "ACT_UMLAUT_OE_UPPER",
-    "UMLAUT_UE_UPPER": "ACT_UMLAUT_UE_UPPER", "UMLAUT_SZ": "ACT_UMLAUT_SZ",
-    "OSM_LCTRL": "ACT_OSM_LCTRL", "OSM_LSHIFT": "ACT_OSM_LSHIFT", "OSM_LALT": "ACT_OSM_LALT",
-    "OSM_LGUI": "ACT_OSM_LGUI", "OSM_RCTRL": "ACT_OSM_RCTRL", "OSM_RSHIFT": "ACT_OSM_RSHIFT",
-    "OSM_RALT": "ACT_OSM_RALT", "OSM_RGUI": "ACT_OSM_RGUI", "CAPS_WORD": "ACT_CAPS_WORD", "SENTENCE_CASE": "ACT_SENTENCE_CASE", "REPEAT": "ACT_REPEAT", "ALT_REPEAT": "ACT_ALT_REPEAT",
-    "DM_REC": "ACT_DM_REC", "DM_PLAY": "ACT_DM_PLAY", "DM_SAVE": "ACT_DM_SAVE", "LEADER": "ACT_LEADER", "KEY_LOCK": "ACT_KEY_LOCK",
-    "HOST_1": "(ACT_HOST_BASE + 0)", "HOST_2": "(ACT_HOST_BASE + 1)", "HOST_3": "(ACT_HOST_BASE + 2)", "SWAP_HANDS": "ACT_SWAP_HANDS", "NUM_WORD": "ACT_NUM_WORD", "TT_UP": "ACT_TT_UP", "TT_DOWN": "ACT_TT_DOWN", "KEEP_AWAKE": "ACT_KEEP_AWAKE", "DEEP_SLEEP": "ACT_DEEP_SLEEP", "CLEAR_STATE": "ACT_CLEAR_STATE",
-    "MEDIA_PLAY_PAUSE": "ACT_MEDIA_PLAY_PAUSE",
-    "MEDIA_MUTE": "ACT_MEDIA_MUTE",
-    "MEDIA_VOLUME_UP": "ACT_MEDIA_VOLUME_UP",
-    "MEDIA_VOLUME_DOWN": "ACT_MEDIA_VOLUME_DOWN",
-    "MEDIA_NEXT_TRACK": "ACT_MEDIA_NEXT_TRACK",
-    "MEDIA_PREVIOUS_TRACK": "ACT_MEDIA_PREVIOUS_TRACK",
-    "MEDIA_STOP": "ACT_MEDIA_STOP",
-    "MAC_GLOBE": "ACT_MAC_GLOBE",
-    "MEDIA_BRIGHTNESS_UP": "ACT_MEDIA_BRIGHTNESS_UP",
-    "MEDIA_BRIGHTNESS_DOWN": "ACT_MEDIA_BRIGHTNESS_DOWN",
-    "MEDIA_MISSION_CONTROL": "ACT_MEDIA_MISSION_CONTROL",
-    "MEDIA_LAUNCHPAD": "ACT_MEDIA_LAUNCHPAD",
-    "MO_0": "ACT_MO_0", "MO_1": "ACT_MO_1", "MO_2": "ACT_MO_2", "MO_3": "ACT_MO_3", "MO_4": "ACT_MO_4",
-    "MO_5": "ACT_MO_5", "MO_6": "ACT_MO_6", "MO_7": "ACT_MO_7",
-    "TG_0": "ACT_TG_0", "TG_1": "ACT_TG_1", "TG_2": "ACT_TG_2", "TG_3": "ACT_TG_3", "TG_4": "ACT_TG_4",
-    "TG_5": "ACT_TG_5", "TG_6": "ACT_TG_6", "TG_7": "ACT_TG_7",
-    "TT_0": "(ACT_TT_BASE + 0)", "TT_1": "(ACT_TT_BASE + 1)", "TT_2": "(ACT_TT_BASE + 2)", "TT_3": "(ACT_TT_BASE + 3)",
-    "TT_4": "(ACT_TT_BASE + 4)", "TT_5": "(ACT_TT_BASE + 5)", "TT_6": "(ACT_TT_BASE + 6)", "TT_7": "(ACT_TT_BASE + 7)",
-    "LAYER_UP": "ACT_LAYER_UP",
-    "LAYER_DOWN": "ACT_LAYER_DOWN",
-    "LAYER_LOCK": "ACT_LAYER_LOCK",
-    "OSL_0": "(ACT_OSL_BASE + 0)", "OSL_1": "(ACT_OSL_BASE + 1)", "OSL_2": "(ACT_OSL_BASE + 2)",
-    "OSL_3": "(ACT_OSL_BASE + 3)", "OSL_4": "(ACT_OSL_BASE + 4)", "OSL_5": "(ACT_OSL_BASE + 5)",
-    "OSL_6": "(ACT_OSL_BASE + 6)", "OSL_7": "(ACT_OSL_BASE + 7)",
-    "MOUSE_LEFT": "ACT_MOUSE_LEFT",
-    "MOUSE_RIGHT": "ACT_MOUSE_RIGHT",
-    "MOUSE_MIDDLE": "ACT_MOUSE_MIDDLE",
-    "MOUSE_WHEEL_UP": "ACT_MOUSE_WHEEL_UP",
-    "MOUSE_WHEEL_DOWN": "ACT_MOUSE_WHEEL_DOWN",
-    "ACT_MOUSE_LEFT": "ACT_MOUSE_LEFT",
-    "ACT_MOUSE_RIGHT": "ACT_MOUSE_RIGHT",
-    "ACT_MOUSE_MIDDLE": "ACT_MOUSE_MIDDLE",
-    "ACT_MOUSE_WHEEL_UP": "ACT_MOUSE_WHEEL_UP",
-    "ACT_MOUSE_WHEEL_DOWN": "ACT_MOUSE_WHEEL_DOWN",
-    "MOUSE_WHEEL_LEFT": "ACT_MOUSE_WHEEL_LEFT",
-    "MOUSE_WHEEL_RIGHT": "ACT_MOUSE_WHEEL_RIGHT",
-    "ACT_MOUSE_WHEEL_LEFT": "ACT_MOUSE_WHEEL_LEFT",
-    "ACT_MOUSE_WHEEL_RIGHT": "ACT_MOUSE_WHEEL_RIGHT",
-    "MOUSE_UP": "ACT_MOUSE_UP",
-    "MOUSE_DOWN": "ACT_MOUSE_DOWN",
-    "MOUSE_LEFT_MOVE": "ACT_MOUSE_LEFT_MOVE",
-    "MOUSE_RIGHT_MOVE": "ACT_MOUSE_RIGHT_MOVE",
-    "ACT_MOUSE_UP": "ACT_MOUSE_UP",
-    "ACT_MOUSE_DOWN": "ACT_MOUSE_DOWN",
-    "ACT_MOUSE_LEFT_MOVE": "ACT_MOUSE_LEFT_MOVE",
-    "ACT_MOUSE_RIGHT_MOVE": "ACT_MOUSE_RIGHT_MOVE",
-    "MOUSE_SLOW": "ACT_MOUSE_SLOW",
-    "MOUSE_FAST": "ACT_MOUSE_FAST",
-    "ACT_MOUSE_SLOW": "ACT_MOUSE_SLOW",
-    "ACT_MOUSE_FAST": "ACT_MOUSE_FAST",
     "NONE": "0",
     "": "0",
-    "0": "0"
+    "0": "0",
+    # Aktionscodes ab 0x100: erzeugt aus firmware/dactyl_right/actions.json (dactyl_actions.py)
+    **ACTION_CPP
 }
 
 def code_to_cpp(code):
@@ -419,7 +367,7 @@ STATIC_ALLOWLIST = {
     "/js/side-right.js": "js/side-right.js", "/js/side-left.js": "js/side-left.js",
 }
 # Module der Web-App (Reihenfolge in index.html)
-APP_MODULES = ("matrix-constants", "keycodes", "config-model", "editor", "key-pairs-ui", "key-overrides-ui", "leader-ui", "combos-ui", "alt-repeats-ui", "macros-ui", "layout-profiles-ui", "flash-log", "editor-events", "ble", "serial",
+APP_MODULES = ("matrix-constants", "actions", "keycodes", "config-model", "editor", "key-pairs-ui", "key-overrides-ui", "leader-ui", "combos-ui", "alt-repeats-ui", "macros-ui", "layout-profiles-ui", "flash-log", "editor-events", "ble", "serial",
                "live-monitor", "heatmap", "matrix-test", "diagnostics-ui", "layout-lint-ui", "layer-sheet-ui", "practice-ui", "keyboard-hooks", "config-sync")
 STATIC_ALLOWLIST.update({f"/js/{name}.js": f"js/{name}.js" for name in APP_MODULES})
 
@@ -667,41 +615,7 @@ def validate_combo_window(value):
         return 0
     return validate_int(value, COMBO_WINDOW_MIN, COMBO_WINDOW_MAX, "windowMs")
 
-# One-Shot-, Caps-Word- und Repeat-Aktionen (Codes > 0xFF): als Combo nur mit KEY_PRESS
-ONE_SHOT_CPP = {f"ACT_OSM_{m}" for m in ("LCTRL", "LSHIFT", "LALT", "LGUI", "RCTRL", "RSHIFT", "RALT", "RGUI")} | {"ACT_CAPS_WORD", "ACT_SENTENCE_CASE", "ACT_REPEAT", "ACT_ALT_REPEAT", "ACT_LAYER_LOCK"} | {f"(ACT_OSL_BASE + {n})" for n in range(8)}
-
-# Mausbewegung braucht eine gehaltene Taste mit Beschleunigung; eine Combo führt sie nicht aus
-MOUSE_MOVE_CPP = {"ACT_MOUSE_UP", "ACT_MOUSE_DOWN", "ACT_MOUSE_LEFT_MOVE", "ACT_MOUSE_RIGHT_MOVE", "ACT_MOUSE_SLOW", "ACT_MOUSE_FAST"}
-
-# Dynamisches Makro (Aufnahme im RAM des Masters): braucht eine Taste, keine Combo; links ohne Wirkung
-DYNAMIC_MACRO_CPP = {"ACT_DM_REC", "ACT_DM_PLAY", "ACT_DM_SAVE"}
-
-# Die Leader-Taste startet eine Sequenz auf einer Taste; als Combo-Aktion ergibt sie nichts
-LEADER_CPP = {"ACT_LEADER"}
-
-# Key Lock merkt die nächste Eingabe vor; als Combo-Aktion ergibt es nichts
-KEY_LOCK_CPP = {"ACT_KEY_LOCK"}
-
-# Swap hands wirkt nur auf einer Taste (Halten/Tippen); als Combo-Aktion ergibt es nichts
-SWAP_HANDS_CPP = {"ACT_SWAP_HANDS"}
-
-# Num Word schaltet eine Ebene um; als Combo-Aktion ergibt es nichts
-NUM_WORD_CPP = {"ACT_NUM_WORD"}
-
-# Die Tapping-Term-Tasten ändern tappingTermMs; als Combo-Aktion ergeben sie nichts
-TT_CPP = {"ACT_TT_UP", "ACT_TT_DOWN"}
-
-# Keep-awake schickt Mausschritte des Masters; als Combo-Aktion und auf der linken Hälfte ergibt es nichts
-KEEP_AWAKE_CPP = {"ACT_KEEP_AWAKE"}
-
-# Deep Sleep legt die eigene Hälfte schlafen; als Combo-Aktion ergibt es nichts
-DEEP_SLEEP_CPP = {"ACT_DEEP_SLEEP"}
-
-# Clear State setzt Ebenen und Modi zurück; als Combo-Aktion ergibt es nichts
-CLEAR_STATE_CPP = {"ACT_CLEAR_STATE"}
-
-# BLE-Host-Slots wechseln die Verbindung des Masters; als Combo-Aktion und auf der linken Hälfte ergeben sie nichts
-BLE_HOST_CPP = {f"(ACT_HOST_BASE + {n})" for n in range(3)}
+# Welche Aktion kein Combo-Ziel ist, nur der Master hat oder nur mit KEY_PRESS geht, steht als Flag in firmware/dactyl_right/actions.json
 
 def combo_sides(cb):
     """Hälften einer Hälften-Combo (side1, side2) oder None bei einer normalen Combo. Beide Felder oder keines, "L"/"R", verschieden."""
@@ -744,36 +658,14 @@ def generate_combos_cpp(combos):
         act = code_to_cpp(action if isinstance(action, str) else "0")
         if act.startswith("(ACT_MACRO_BASE"):
             raise ValueError("Combos unterstützen keine Makros.")
-        if act in MOUSE_MOVE_CPP:
-            raise ValueError("Combos unterstützen keine Mausbewegung.")
-        if act in DYNAMIC_MACRO_CPP:
-            raise ValueError("Combos unterstützen keine dynamischen Makros.")
-        if act in LEADER_CPP:
-            raise ValueError("Combos unterstützen kein Leader.")
-        if act in KEY_LOCK_CPP:
-            raise ValueError("Combos unterstützen kein Key Lock.")
-        if act in SWAP_HANDS_CPP:
-            raise ValueError("Combos unterstützen kein Swap Hands.")
-        if act in NUM_WORD_CPP:
-            raise ValueError("Combos unterstützen kein Num Word.")
-        if act in TT_CPP:
-            raise ValueError("Combos unterstützen keine Tapping-Term-Tasten.")
-        if act in KEEP_AWAKE_CPP:
-            raise ValueError("Combos unterstützen kein Keep-awake.")
-        if act in DEEP_SLEEP_CPP:
-            raise ValueError("Combos unterstützen kein Deep Sleep.")
-        if act in CLEAR_STATE_CPP:
-            raise ValueError("Combos unterstützen kein Clear State.")
-        if act in BLE_HOST_CPP:
-            raise ValueError("Combos unterstützen keine BLE-Host-Slots.")
+        deny = action_combo_deny_text(act)
+        if deny:
+            raise ValueError(f"Combos unterstützen {deny}.")
+        # Layer Lock geht nur mit KEY_PRESS (eigener Text comboKeyPressOnlyText in actions.json); Repeat und Alternate Repeat prüft nur die Firmware
+        if beh != 0 and action_has_own_combo_key_press_only_text(act):
+            raise ValueError(action_combo_key_press_only_text(act))
         # MODIFIER_HOLD hält einen Code 1..255; One-Shot, Caps Word und Repeat (> 0xFF) senden dort nichts
-        if beh != 0 and act == "ACT_LAYER_LOCK":
-            raise ValueError("Layer Lock funktioniert nur mit dem Verhalten \"Einzeltaste senden\".")
-        if act.startswith("(ACT_TT_BASE"):
-            raise ValueError("Combos unterstützen keine Tap-Toggle-Ebene.")
-        if act.startswith("(ACT_OSL_BASE"):
-            raise ValueError("Combos unterstützen keine One-Shot-Ebene.")
-        if beh == 1 and act in ONE_SHOT_CPP:
+        if beh == 1 and action_flag(act, "comboNoModifierHold"):
             raise ValueError("Modifier Hold unterstützt keine One-Shot-, Caps-Word-, Repeat- oder Layer-Lock-Aktion.")
         # layerMask: Bit i = die Combo gilt auf Ebene i; fehlend = alle Ebenen
         mask = validate_combo_layer_mask(cb.get("layerMask"))
@@ -1348,12 +1240,11 @@ def validate_config(config, side="R"):
                 cell_quick_tap(cell, f"R{r_idx}C{c_idx} in Ebene {l_idx}")
                 if side == "L" and (r_idx, c_idx) in ABSENT_KEYS["L"] and any(a not in ("", "NONE", "0") for a in cell_all_actions(cell)):
                     raise ValueError(f"Taste R{r_idx}C{c_idx} existiert auf der linken Hälfte nicht (Ebene {l_idx}).")
-                if side == "L" and any(code_to_cpp(a) in DYNAMIC_MACRO_CPP for a in cell_all_actions(cell)):
-                    raise ValueError(f"Dynamische Makros (DM_REC, DM_PLAY, DM_SAVE) gelten nur für die rechte Hälfte (Master), Taste R{r_idx}C{c_idx} in Ebene {l_idx}.")
-                if side == "L" and any(code_to_cpp(a) in KEEP_AWAKE_CPP for a in cell_all_actions(cell)):
-                    raise ValueError(f"Keep-awake (KEEP_AWAKE) gilt nur für die rechte Hälfte (Master), Taste R{r_idx}C{c_idx} in Ebene {l_idx}.")
-                if side == "L" and any(code_to_cpp(a) in BLE_HOST_CPP for a in cell_all_actions(cell)):
-                    raise ValueError(f"BLE-Host-Slots (HOST_1 .. HOST_3) gelten nur für die rechte Hälfte (Master), Taste R{r_idx}C{c_idx} in Ebene {l_idx}.")
+                if side == "L":
+                    for a in cell_all_actions(cell):
+                        text = action_master_only_text(code_to_cpp(a))
+                        if text:
+                            raise ValueError(f"{text} nur für die rechte Hälfte (Master), Taste R{r_idx}C{c_idx} in Ebene {l_idx}.")
     # Codegen prüft Combos und Einstellungen vollständig (Bereiche identisch zur Firmware)
     generate_combos_cpp(config.get("combos"))
     generate_key_pairs_cpp(config.get("keyPairs"))
@@ -1430,7 +1321,7 @@ def migrate_config(config):
     combos = []
     for cb in config["combos"]:
         if (isinstance(cb, dict) and cb.get("behavior") == "MODIFIER_HOLD" and isinstance(cb.get("action"), str)
-                and code_to_cpp(cb["action"]) in ONE_SHOT_CPP):
+                and action_flag(code_to_cpp(cb["action"]), "comboNoModifierHold")):
             cb = {**cb, "behavior": "KEY_PRESS"}
         combos.append(cb)
     return {**config, "combos": combos}

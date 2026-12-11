@@ -22,13 +22,14 @@ if pgrep -f "$APP/Contents/MacOS/" > /dev/null; then
 fi
 
 node --check "$REPO_DIR/main.js"
-python3 -m py_compile "$REPO_DIR/server.py"
+python3 -m py_compile "$REPO_DIR/server.py" "$REPO_DIR/dactyl_actions.py"
+python3 "$REPO_DIR/scripts/generate-actions.py" --check
 
 # Erst vollständig neben dem Ziel aufbauen, dann ersetzen: alte Dateien früherer Versionen bleiben nicht liegen
 STAGE="$APP_DIR.new"
 rm -rf "$STAGE"
 mkdir -p "$STAGE/js" "$STAGE/firmware"
-cp "$REPO_DIR/main.js" "$REPO_DIR/package.json" "$REPO_DIR/server.py" \
+cp "$REPO_DIR/main.js" "$REPO_DIR/package.json" "$REPO_DIR/server.py" "$REPO_DIR/dactyl_actions.py" \
    "$REPO_DIR/index.html" "$REPO_DIR/app.js" "$REPO_DIR/style.css" \
    "$REPO_DIR/default_config.json" "$REPO_DIR/default_config_left.json" "$STAGE/"
 cp "$REPO_DIR"/js/*.js "$STAGE/js/"

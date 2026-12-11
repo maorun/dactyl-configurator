@@ -1318,41 +1318,26 @@ function validateConfigShape(cfg, profile) {
     });
   }
   if ((cfg.combos || []).some(cb => cb && macroIndexFromCode(cb.action) >= 0)) throw new Error("Combos unterstützen keine Makros.");
-  if ((cfg.combos || []).some(cb => cb && isMouseMoveCode(cb.action))) throw new Error("Combos unterstützen keine Mausbewegung.");
-  if ((cfg.combos || []).some(cb => cb && isOslCode(cb.action))) throw new Error("Combos unterstützen keine One-Shot-Ebene.");
-  if ((cfg.combos || []).some(cb => cb && isTapToggleCode(cb.action))) throw new Error("Combos unterstützen keine Tap-Toggle-Ebene.");
-  if ((cfg.combos || []).some(cb => cb && isDynamicMacroCode(cb.action))) throw new Error("Combos unterstützen keine dynamischen Makros.");
-  if ((cfg.combos || []).some(cb => cb && isLeaderCode(cb.action))) throw new Error("Combos unterstützen kein Leader.");
-  if ((cfg.combos || []).some(cb => cb && isKeyLockCode(cb.action))) throw new Error("Combos unterstützen kein Key Lock.");
-  if ((cfg.combos || []).some(cb => cb && isSwapHandsCode(cb.action))) throw new Error("Combos unterstützen kein Swap Hands.");
-  if ((cfg.combos || []).some(cb => cb && isNumWordCode(cb.action))) throw new Error("Combos unterstützen kein Num Word.");
-  if ((cfg.combos || []).some(cb => cb && isTtCode(cb.action))) throw new Error("Combos unterstützen keine Tapping-Term-Tasten.");
-  if ((cfg.combos || []).some(cb => cb && isKeepAwakeCode(cb.action))) throw new Error("Combos unterstützen kein Keep-awake.");
-  if ((cfg.combos || []).some(cb => cb && isDeepSleepCode(cb.action))) throw new Error("Combos unterstützen kein Deep Sleep.");
-  if ((cfg.combos || []).some(cb => cb && isClearStateCode(cb.action))) throw new Error("Combos unterstützen kein Clear State.");
-  if ((cfg.combos || []).some(cb => cb && isBleHostCode(cb.action))) throw new Error("Combos unterstützen keine BLE-Host-Slots.");
-  // Den Slot hat nur der Master: auf der anderen Hälfte tun DM_REC, DM_PLAY und DM_SAVE nichts (wie validate_config in server.py)
-  if (profile && !profile.master && Array.isArray(cfg.layers) &&
-      cfg.layers.some(layer => Array.isArray(layer) && layer.some(row => Array.isArray(row) && row.some(cell => {
-        const actions = typeof cell === "string" ? [cell] : (cell && typeof cell === "object" ? [cell.tap, cell.hold, cell.dtap, cell.ttap] : []);
-        return actions.some(isDynamicMacroCode);
-      })))) {
-    throw new Error(`Dynamische Makros (DM_REC, DM_PLAY, DM_SAVE) gelten nur für die ${Dactyl.SIDE_PROFILES[Dactyl.getMasterSide()].label} (Master).`);
+  // Kein Combo-Ziel: Aktionen mit comboAllowed false in actions.json (js/actions.js); die Meldung kommt aus der Tabelle
+  for (const cb of cfg.combos || []) {
+    const deny = cb ? actionComboDenyText(cb.action) : "";
+    if (deny) throw new Error(`Combos unterstützen ${deny}.`);
   }
-  // Auch den Host-Slot hat nur der Master (wie validate_config in server.py)
-  if (profile && !profile.master && Array.isArray(cfg.layers) &&
-      cfg.layers.some(layer => Array.isArray(layer) && layer.some(row => Array.isArray(row) && row.some(cell => {
-        const actions = typeof cell === "string" ? [cell] : (cell && typeof cell === "object" ? [cell.tap, cell.hold, cell.dtap, cell.ttap] : []);
-        return actions.some(isBleHostCode);
-      })))) {
-    throw new Error(`BLE-Host-Slots (HOST_1 .. HOST_3) gelten nur für die ${Dactyl.SIDE_PROFILES[Dactyl.getMasterSide()].label} (Master).`);
-  }
-  if (profile && !profile.master && Array.isArray(cfg.layers) &&
-      cfg.layers.some(layer => Array.isArray(layer) && layer.some(row => Array.isArray(row) && row.some(cell => {
-        const actions = typeof cell === "string" ? [cell] : (cell && typeof cell === "object" ? [cell.tap, cell.hold, cell.dtap, cell.ttap] : []);
-        return actions.some(isKeepAwakeCode);
-      })))) {
-    throw new Error(`Keep-awake (KEEP_AWAKE) gilt nur für die ${Dactyl.SIDE_PROFILES[Dactyl.getMasterSide()].label} (Master).`);
+  // Master-Aktionen (DM_*, HOST_n, KEEP_AWAKE; Flag masterOnly in actions.json) hat nur der Master (wie validate_config in server.py)
+  if (profile && !profile.master && Array.isArray(cfg.layers)) {
+    for (const layer of cfg.layers) {
+      if (!Array.isArray(layer)) continue;
+      for (const row of layer) {
+        if (!Array.isArray(row)) continue;
+        for (const cell of row) {
+          const actions = typeof cell === "string" ? [cell] : (cell && typeof cell === "object" ? [cell.tap, cell.hold, cell.dtap, cell.ttap] : []);
+          for (const a of actions) {
+            const text = actionMasterOnlyText(a);
+            if (text) throw new Error(`${text} nur für die ${Dactyl.SIDE_PROFILES[Dactyl.getMasterSide()].label} (Master).`);
+          }
+        }
+      }
+    }
   }
   if (cfg.layerNames !== undefined && !Array.isArray(cfg.layerNames)) throw new Error("'layerNames' muss eine Liste sein.");
   if (cfg.settings !== undefined && (typeof cfg.settings !== "object" || cfg.settings === null)) throw new Error("'settings' muss ein Objekt sein.");
@@ -1523,7 +1508,7 @@ function mirrorLayerAcrossSides(layer, srcProfile, dstProfile) {
         // Tastenpaare und Makros sind Listen je Hälfte: der Index würde auf der Zielhälfte etwas anderes meinen
         if (pairIndexFromCode(out[field]) >= 0 || macroIndexFromCode(out[field]) >= 0) out[field] = "NONE";
         // Host-Slots und dynamische Makros hat nur der Master; die andere Hälfte lehnt sie ab
-        if (!dstProfile.master && (isBleHostCode(out[field]) || isKeepAwakeCode(out[field]) || isDynamicMacroCode(out[field]))) out[field] = "NONE";
+        if (!dstProfile.master && actionIsMasterOnly(out[field])) out[field] = "NONE";
       }
       if (out.tap !== originalTap) {
         const def = findDefinitionByCode(actionCodeToNumeric(out.tap));

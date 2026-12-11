@@ -21,15 +21,6 @@ Rules for this file:
 
 ## Priority 2
 
-### Action metadata in one source (`actionMetadata`)
-
-- **Rank:** Maintenance model. Total 27/40 (reach 8, safety 7, speed 7, unblocks 5). Effort M. Estimate.
-- **Area:** tech-debt, firmware, app, tests.
-- **Code:** `firmware/dactyl_right/DactylCommon.h` (`ACT_*`), `firmware/dactyl_right/DactylLogic.h` (`leaderConsumeKey`, combo checks, `is*Action` helpers), `js/keycodes.js` (`is*Code` helpers, codes), `server.py` (action validation), `tests/test_app_logic.js`, `tests/test_server.py`.
-- **Problem:** Each action code is defined three times: in `DactylCommon.h`, in `server.py` and in `js/keycodes.js`. Each special action also has a helper in C++ and in JS, for example `isTtAction` and `isTtCode`. Rules like "no combo action", "master only" or "aborts the leader capture" are spread over long conditions, for example in `leaderConsumeKey()` (`DactylLogic.h:2070`, 20 types in one condition). A new action needs changes in many places. A missed place gives a silent fault.
-- **Goal:** Add one versioned table `firmware/dactyl_right/actions.json` with the name, the code or code range and the flags of each action (`comboAllowed`, `masterOnly`, `leaderAborts`, `repeatable`, `numWordKeeps`). Add a script that generates `DactylActions.h`, a JS module and a Python module from the table. Replace the hand-written helpers and conditions with lookups of the flags. Do not change a code value.
-- **Acceptance test:** A test in each suite fails when a generated file differs from a new run of the generator. The existing tests for combo, leader, repeat and Num Word pass without a change of an assertion. A test checks that each code in the table is unique.
-
 ## Priority 3
 
 ### Minus as underscore in Caps Word (`capsWordMinus`)

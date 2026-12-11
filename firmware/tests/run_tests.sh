@@ -12,6 +12,9 @@ trap 'rm -f "$BIN" "$BIN_LEFT" "$BIN_SPLIT" "$BIN_PROXY"' EXIT
 # UBSan bricht beim ersten Fund ab; ASan bricht immer ab. Der Lauf endet dann mit einem Fehlercode.
 SAN=("-fsanitize=address,undefined" -fno-sanitize-recover=undefined -fno-omit-frame-pointer -O1)
 
+# Die erzeugte Aktionstabelle (DactylActions.h, js/actions.js, dactyl_actions.py) muss zu actions.json passen
+python3 "$DIR/../../scripts/generate-actions.py" --check
+
 echo "Compiling firmware unit tests with clang++ (ASan + UBSan)..."
 # -I "$DIR": Host-Ersatz für HIDTypes.h (ESP32-Core ist im Host-Build nicht vorhanden)
 clang++ -std=c++17 -Wall -Wextra "${SAN[@]}" -I "$DIR" "$DIR/test_firmware_logic.cpp" -o "$BIN"

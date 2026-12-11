@@ -445,7 +445,7 @@ TEST(test_keep_awake_sends_opposite_mouse_steps_every_60s) {
   assert(ACT_KEEP_AWAKE == 0x190 && ACT_KEEP_AWAKE > ACT_TT_DOWN && KEEP_AWAKE_INTERVAL_MS == 60000);
   keepAwakeSetup();
   keepAwakeToggleOn(1000);
-  assert(keepAwakeActive && bleKeyboard.pressedKeys.empty());
+  assert(keepAwake.active && bleKeyboard.pressedKeys.empty());
   keepAwakeTick(30000);
   assert(bleKeyboard.mouseMoves.empty());
   keepAwakeTick(61000);
@@ -456,7 +456,7 @@ TEST(test_keep_awake_sends_opposite_mouse_steps_every_60s) {
   keepAwakeTick(121000);
   assert(bleKeyboard.mouseMoves.size() == 4);
   keepAwakeToggleOn(122000);                         // zweites Tippen schaltet aus
-  assert(!keepAwakeActive);
+  assert(!keepAwake.active);
   keepAwakeTick(300000);
   assert(bleKeyboard.mouseMoves.size() == 4);
 }

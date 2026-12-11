@@ -3245,21 +3245,21 @@ TEST(test_keep_awake_toggles_as_tap_of_hold_and_double_tap_keys_and_ignores_conf
   keepAwakeSetup();
   HOLDMAP[0][5][0] = KEY_LEFT_SHIFT;                 // Mod-Tap: der Tipp ist KEEP_AWAKE
   setMillis(1000); pressKey(5, 0, true); setMillis(1050); pressKey(5, 0, false);
-  assert(keepAwakeActive);
+  assert(keepAwake.active);
   keepAwakeSetup();
   handleConfigCommand("SET_K 0 5 0 400 0 120", false);   // Tipp KEEP_AWAKE, Doppel-Tipp 'x'
   setMillis(1000); keyState[5][0] = true; onMatrixKeyChange(5, 0, true);
   setMillis(1030); keyState[5][0] = false; onMatrixKeyChange(5, 0, false);
   setMillis(1400); doubleTapTick(1400);
-  assert(keepAwakeActive);
+  assert(keepAwake.active);
   keepAwakeSetup();
   isConfigMode = true;
   keepAwakeToggleOn(1000);
-  assert(!keepAwakeActive);
+  assert(!keepAwake.active);
   isConfigMode = false;
   bleKeyboard.setDisconnected();
   keepAwakeToggleOn(2000);
-  assert(!keepAwakeActive);                          // ohne Mac schaltet der Tipp nicht ein
+  assert(!keepAwake.active);                          // ohne Mac schaltet der Tipp nicht ein
 }
 
 TEST(test_deep_sleep_key_as_mod_tap_tap_arms_sleep) {

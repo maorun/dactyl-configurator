@@ -262,7 +262,7 @@ Rules for this file:
 
 ### Keep-awake key (`ACT_KEEP_AWAKE`)
 
-- `ACT_KEEP_AWAKE` (`0x190`, app name `KEEP_AWAKE`, keycap label `Awake`) keeps the Mac awake during a video call or a long read. A tap on the master toggles `keepAwakeActive` (`keepAwakeToggle` in `DactylLogic.h`).
+- `ACT_KEEP_AWAKE` (`0x190`, app name `KEEP_AWAKE`, keycap label `Awake`) keeps the Mac awake during a video call or a long read. A tap on the master toggles `keepAwake.active` (`keepAwakeToggle` in `DactylKeepAwake.h`). The state is one struct (`KeepAwakeState keepAwake`: `active`, `lastMs`); `keepAwakeStop()` calls `keepAwake.reset()` and is the reset path of `oslClearAll()` and `enterStandby()`.
 - While active, `keepAwakeTick` in `loop()` sends two mouse reports every `KEEP_AWAKE_INTERVAL_MS` (60000 ms): `+1` pixel on X, then `-1`. The net move is zero.
 - Each physical key press of either half restarts the 60 s timer (`notePriorKeyPress`), because real input already keeps the Mac awake.
 - The state lives in RAM only. `RELEASE_ALL`, host loss, link loss and the config mode (`oslClearAll`), `enterStandby` and a tick without BLE link or in config mode end it. A reboot starts with Keep-awake off.

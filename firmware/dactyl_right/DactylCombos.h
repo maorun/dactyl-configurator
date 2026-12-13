@@ -1,11 +1,41 @@
 #pragma once
 /*
- * DactylCombos.h — Hälften-Combos: Zustand der gemeldeten linken Tasten (ComboRemoteState, Master) und Meldezustand
+ * DactylCombos.h — Combos: Laufzeitzustand (ComboRuntimeState, ComboPressState), Hälften-Combos: Zustand der gemeldeten linken Tasten (ComboRemoteState, Master) und Meldezustand
  * der linken Hälfte (ComboReportState) und Logik.
  *
  * Kein eigenständiger Header: DactylLogic.h bindet ihn an der Stelle der früheren Logik ein.
  * Details: FEATURES.md, Abschnitt "Cross-half combos".
  */
+
+#include <string.h>
+
+// Zustand "Combo aktiv" je gespeicherter Combo (flüchtig). comboRuntime[i] bleibt der Zugriff.
+// Bewusst kein Teil von oslClearAll(): eine aktive Combo endet mit dem Loslassen ihrer Tasten (updateCombos); ein Rücksetzen
+// bei RELEASE_ALL oder CLEAR_STATE änderte, wann eine gehaltene Combo endet. Nur Konfigurationsänderungen und Tests setzen sie zurück.
+struct ComboRuntimeState {
+  ComboRuntime items[MAX_COMBOS];
+
+  ComboRuntime &operator[](int i) { return items[i]; }
+  const ComboRuntime &operator[](int i) const { return items[i]; }
+  void reset() { for (int i = 0; i < MAX_COMBOS; i++) items[i] = ComboRuntime(); }
+  bool operator==(const ComboRuntimeState &o) const {
+    for (int i = 0; i < MAX_COMBOS; i++)
+      if (items[i].active != o.items[i].active || items[i].lastReleaseTime != o.items[i].lastReleaseTime) return false;
+    return true;
+  }
+};
+ComboRuntimeState comboRuntime;
+
+// Ebene + 1 beim zweiten Druck einer Combo-Taste (0 = keine). Ein Druck, der in deferredQueue wartet, hat noch keinen Eintrag:
+// er wird beim Abspielen mit der dann aktiven Ebene aufgelöst (wie seine Tastenbelegung), bis dahin gilt die aktive Ebene.
+// Bewusst kein Teil von oslClearAll(): der Eintrag gehört zur gehaltenen Taste und endet mit ihrem Loslassen.
+struct ComboPressState {
+  uint8_t layer1[NUM_ROWS][NUM_COLS] = {};
+
+  void reset() { *this = ComboPressState(); }
+  bool operator==(const ComboPressState &o) const { return memcmp(layer1, o.layer1, sizeof(layer1)) == 0; }
+};
+ComboPressState comboPress;
 
 // Linke Tasten einer Hälften-Combo, die der Master gemeldet hat (SPLIT_OP_COMBO_KEY): gedrückt, Ebene + 1 beim Druck
 // und Empfangszeit. Nur der Master füllt sie. Ein Linkverlust oder RELEASE_ALL der linken Hälfte löscht sie.

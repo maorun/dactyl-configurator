@@ -1279,7 +1279,7 @@ TEST(test_combo_layer_mask_holds_for_a_late_double_tap_flush) {
   // Die Ausgabe ist in beiden Zweigen gleich (gepuffert oder sofort); geprüft wird der Zustand nach dem Nachholen
   assert(countPresses('j') == 1);
   assert(countPresses('x') == 0);
-  assert(comboPressLayer1[2][1] == 0);                      // der Wert des Nachholens bleibt nicht stehen
+  assert(comboPress.layer1[2][1] == 0);                       // der Wert des Nachholens bleibt nicht stehen
 }
 
 TEST(test_combo_save_failure_after_the_blob_loads_the_new_combos) {

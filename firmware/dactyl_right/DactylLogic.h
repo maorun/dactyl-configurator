@@ -12,7 +12,7 @@
  *
  * Die einbindende Übersetzungseinheit muss VOR dem #include deklarieren:
  *   NUM_LAYERS, NUM_ROWS, NUM_COLS, MAX_COMBOS, CONFIG_MODE_MAGIC,
- *   KeyCombo, ComboRuntime, comboRuntime[], userCombos[], numCombos,
+ *   KeyCombo, ComboRuntime, comboRuntime, comboPress, userCombos[], numCombos,
  *   KEYMAP[][][], HOLDMAP[][][], DTAPMAP[][][], TTAPMAP[][][], TAPTERMMAP[][][], HOLDFLAVORMAP[][][], QUICKTAPMAP[][][], layerNames[],
  *   MAX_KEY_PAIRS, ACT_KEY_PAIR_BASE, KeyPair, userKeyPairs[], numKeyPairs,
  *   nur Master (DACTYL_KEY_OVERRIDES): KeyOverride, userKeyOverrides[], numKeyOverrides (DactylKeyOverride.h),
@@ -296,15 +296,6 @@ uint8_t getActiveLayer() {
 // Byte 9 (c3) = sideFlags. Die Satzlänge bleibt 12.
 #define COMBO_NVS_SIDE_MARK     0xFE
 
-// Ein Druck, der in deferredQueue wartet, hat noch keinen Eintrag: er wird beim Abspielen mit der dann aktiven
-// Ebene aufgelöst (wie seine Tastenbelegung), bis dahin gilt die aktive Ebene.
-uint8_t comboPressLayer1[NUM_ROWS][NUM_COLS] = {};
-
-uint8_t comboLayerForKey(uint8_t r, uint8_t c) {
-  if (comboPressLayer1[r][c] > 0) return (uint8_t)(comboPressLayer1[r][c] - 1);
-  return getActiveLayer();
-}
-
 // true, wenn die Combo i auf der Ebene gilt (Bit der Ebene in layerMask)
 bool comboAppliesOnLayer(uint8_t i, uint8_t layer) {
   return layer < 8 && ((userCombos[i].layerMask >> layer) & 1);
@@ -358,6 +349,11 @@ bool comboKeyIsLocal(uint8_t i, uint8_t k) {
 }
 
 #include "DactylCombos.h"
+
+uint8_t comboLayerForKey(uint8_t r, uint8_t c) {
+  if (comboPress.layer1[r][c] > 0) return (uint8_t)(comboPress.layer1[r][c] - 1);
+  return getActiveLayer();
+}
 
 // true, wenn Taste k der Combo i gedrückt ist (lokal: Matrix, andere Hälfte: gemeldeter Zustand)
 bool comboKeyPressed(uint8_t i, uint8_t k) {
@@ -2584,8 +2580,8 @@ void doubleTapPressActive(uint8_t r, uint8_t c, uint8_t layer, unsigned long now
 // Zweiter Druck einer Taste mit Dreifach-Tipp-Aktion ist entschieden: die Doppel-Tipp-Aktion wird jetzt gedrückt.
 void doubleTapActivateSecond(uint8_t r, uint8_t c) {
   doubleTap[r][c].secondDown = false;
-  // Ebene des zweiten Drucks (comboPressLayer1), nicht die Ebene beim späten Entscheiden
-  const uint8_t pressLayer = comboPressLayer1[r][c] > 0 ? (uint8_t)(comboPressLayer1[r][c] - 1) : getActiveLayer();
+  // Ebene des zweiten Drucks (comboPress.layer1), nicht die Ebene beim späten Entscheiden
+  const uint8_t pressLayer = comboPress.layer1[r][c] > 0 ? (uint8_t)(comboPress.layer1[r][c] - 1) : getActiveLayer();
   doubleTapPressActive(r, c, pressLayer, millis());
 }
 
@@ -2608,11 +2604,11 @@ void flushDoubleTap(uint8_t r, uint8_t c) {
   unsigned long savedPressTime = keyPressTime[r][c];
   keyPressTime[r][c] = d.pressTime;
   // Die Combo-Ebenenmaske gilt für die Ebene des ersten Anschlags, nicht für die Ebene beim Nachholen
-  uint8_t savedPressLayer = comboPressLayer1[r][c];
-  comboPressLayer1[r][c] = (uint8_t)(d.layer + 1);
+  uint8_t savedPressLayer = comboPress.layer1[r][c];
+  comboPress.layer1[r][c] = (uint8_t)(d.layer + 1);
   dispatchPress(r, c, flushAction, d.layer);
   dispatchRelease(r, c, flushAction);
-  comboPressLayer1[r][c] = savedPressLayer;
+  comboPress.layer1[r][c] = savedPressLayer;
   keyPressTime[r][c] = savedPressTime;
   // Die UI hat KEY_RELEASE schon beim Loslassen erhalten; nach dem späten KEY_PRESS erneut senden
   sendKeyReleaseNotification(r, c);
@@ -2857,9 +2853,9 @@ void resolvePendingTapHoldsAsTapSameHalf(uint8_t r, uint8_t c, unsigned long now
   // Zeit und Ebene des Drucks gelten nur für diese Prüfung (Combo-Fenster). Der Aufrufer kann den Druck danach noch
   // puffern: dann dürfen beide Werte nicht bleiben, sonst paart checkUserCombos() die gepufferte Taste mit der offenen.
   unsigned long savedTime = keyPressTime[r][c];
-  uint8_t savedLayer = comboPressLayer1[r][c];
+  uint8_t savedLayer = comboPress.layer1[r][c];
   keyPressTime[r][c] = now;
-  comboPressLayer1[r][c] = (uint8_t)(getActiveLayer() + 1);
+  comboPress.layer1[r][c] = (uint8_t)(getActiveLayer() + 1);
   for (int pr = 0; pr < CHORDAL_THUMB_ROW; pr++) {
     for (int pc = 0; pc < NUM_COLS; pc++) {
       if (pr == r && pc == c) continue;
@@ -2878,7 +2874,7 @@ void resolvePendingTapHoldsAsTapSameHalf(uint8_t r, uint8_t c, unsigned long now
     }
   }
   keyPressTime[r][c] = savedTime;
-  comboPressLayer1[r][c] = savedLayer;
+  comboPress.layer1[r][c] = savedLayer;
 }
 
 // true, wenn eine Mod-Tap-Taste noch unentschieden ist (links und rechts: SPLIT_OP_HOLD_PENDING an die andere Hälfte)
@@ -3030,7 +3026,7 @@ void applyMatrixKeyChangeImpl(uint8_t r, uint8_t c, bool isPressed, unsigned lon
     // (Tasten mit einer eigenen Variante entscheiden nach ihrem Modus)
     resolvePendingTapHoldsAsHold(r, c, true);
     uint8_t layer = getActiveLayer();
-    comboPressLayer1[r][c] = (uint8_t)(layer + 1);
+    comboPress.layer1[r][c] = (uint8_t)(layer + 1);
     comboRemoteNoteKey(r, c, true, layer);   // Hälften-Combo: die linke Hälfte meldet dem Master den Druck
     if (isThirdTap) {
       // Dritter Druck im Fenster: die Dreifach-Tipp-Aktion, gehalten bis zum Loslassen. Sie ersetzt die Doppel-Tipp-Aktion
@@ -3060,7 +3056,7 @@ void applyMatrixKeyChangeImpl(uint8_t r, uint8_t c, bool isPressed, unsigned lon
     // Num Word: eine Taste, die keine Zahl ist, beendet es und gilt auf der Ebene darunter
     if (numWordNoteKeyPress(tapAct, holdAct, dtapAct, now)) {
       layer = getActiveLayer();
-      comboPressLayer1[r][c] = (uint8_t)(layer + 1);
+      comboPress.layer1[r][c] = (uint8_t)(layer + 1);
       resolveKeyActions(layer, r, c, tapAct, holdAct, dtapAct, ttapAct);
     }
     // Swap hands: bei aktivem Wechsel gilt die gespiegelte Taste. Eine SWAP_HANDS-Taste bleibt an ihrem Platz,
@@ -3166,7 +3162,7 @@ void applyMatrixKeyChangeImpl(uint8_t r, uint8_t c, bool isPressed, unsigned lon
     // keyPressTime erst NACH wasComboRecentlyActive auf 0 setzen,
     // damit der echte Anschlag-Zeitstempel für den Grace-Period-Check erhalten bleibt!
     keyPressTime[r][c] = 0;
-    comboPressLayer1[r][c] = 0;
+    comboPress.layer1[r][c] = 0;
     comboRemoteNoteKey(r, c, false, 0);
   }
 }
@@ -3953,12 +3949,7 @@ void loadKeymapFromNVS() {
           Serial.printf("NVS: %d Combos geladen (v2).\n", numCombos);
         }
       }
-      if (loaded) {
-        for (int i = 0; i < MAX_COMBOS; i++) {
-          comboRuntime[i].active = false;
-          comboRuntime[i].lastReleaseTime = 0;
-        }
-      }
+      if (loaded) comboRuntime.reset();
     }
   }
   Serial.printf("NVS: Timeouts & Settings geladen: Standby=%u Min, DeepSleep=%u Min, Debounce=%u ms, ComboTO=%u ms, TappingTerm=%u ms, HoldMode=%u, ChordalHold=%u, Name='%s'\n",

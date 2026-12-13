@@ -2144,11 +2144,11 @@ TEST(test_chordal_hold_buffered_key_keeps_no_stale_press_time) {
     setMillis(1000);
     keyState[4][1] = true; onMatrixKeyChange(4, 1, true, 1000);
     keyPressTime[2][2] = 0;
-    comboPressLayer1[2][2] = 0;
+    comboPress.layer1[2][2] = 0;
     setMillis(1010);
     keyState[2][2] = true; onMatrixKeyChange(2, 2, true, 1010);   // wird gepuffert
     assert(anyTapHoldPending());
-    assert(keyPressTime[2][2] == 0 && comboPressLayer1[2][2] == 0);   // Zeit und Ebene unverändert
+    assert(keyPressTime[2][2] == 0 && comboPress.layer1[2][2] == 0);   // Zeit und Ebene unverändert
     keyState[2][2] = false; onMatrixKeyChange(2, 2, false, 1050);
     keyState[4][1] = false; onMatrixKeyChange(4, 1, false, 1060);
     checkUserCombos();

@@ -1222,6 +1222,26 @@ TEST(test_combo_report_state_reset_restores_the_default) {
   assert(comboReport == ComboReportState());
 }
 
+// logicHeaderSplit: ComboRuntimeState und ComboPressState fallen mit reset() auf den Ausgangswert.
+// Beide bleiben bewusst außerhalb von oslClearAll(): eine gehaltene Combo und die Ebene einer gehaltenen Taste enden mit dem Loslassen.
+TEST(test_combo_runtime_and_press_state_reset_restore_the_default) {
+  comboRuntime.reset();
+  comboPress.reset();
+  assert(comboRuntime == ComboRuntimeState());
+  assert(comboPress == ComboPressState());
+  comboRuntime[3].active = true;
+  comboRuntime[5].lastReleaseTime = 1234;
+  comboPress.layer1[2][1] = 4;
+  assert(!(comboRuntime == ComboRuntimeState()));
+  assert(!(comboPress == ComboPressState()));
+  oslClearAll();                                    // kein Teil des zentralen Rücksetzens
+  assert(comboRuntime[3].active && comboRuntime[5].lastReleaseTime == 1234 && comboPress.layer1[2][1] == 4);
+  comboRuntime.reset();
+  comboPress.reset();
+  assert(comboRuntime == ComboRuntimeState());
+  assert(comboPress == ComboPressState());
+}
+
 // Eine von Hand gelöste Num-Word-Ebene (TG, Layer Lock, Timeout) beendet Num Word; der Zustand fällt dabei ganz auf den Ausgangswert
 TEST(test_num_word_state_resets_when_the_layer_is_released_by_hand) {
   nwSetup();

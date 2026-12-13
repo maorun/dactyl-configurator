@@ -230,8 +230,8 @@ struct KeyCombo {
 
 // Separater flüchtiger Runtime-Zustand für Tasten-Chording
 struct ComboRuntime {
-  bool active;
-  unsigned long lastReleaseTime;
+  bool active = false;
+  unsigned long lastReleaseTime = 0;
 };
 
 #define MAX_KEY_PAIRS 16

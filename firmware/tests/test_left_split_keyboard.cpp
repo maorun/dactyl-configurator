@@ -28,7 +28,6 @@
 static SplitSendQueue sendQueue;
 static DactylSplitKeyboard bleKeyboard(sendQueue);
 
-static ComboRuntime comboRuntime[MAX_COMBOS];
 static uint16_t KEYMAP[NUM_LAYERS][NUM_ROWS][NUM_COLS] = {{{0}}};
 static uint16_t HOLDMAP[NUM_LAYERS][NUM_ROWS][NUM_COLS] = {{{0}}};
 static uint16_t DTAPMAP[NUM_LAYERS][NUM_ROWS][NUM_COLS] = {{{0}}};
@@ -127,7 +126,7 @@ static int testsPassed = 0;
 
 static void resetState() {
   for (int r = 0; r < NUM_ROWS; r++)
-    for (int c = 0; c < NUM_COLS; c++) comboPressLayer1[r][c] = 0;
+    for (int c = 0; c < NUM_COLS; c++) comboPress.layer1[r][c] = 0;
   for (int l = 0; l < NUM_LAYERS; l++) {
     momentaryLayers[l] = toggleLayers[l] = false;
     for (int r = 0; r < NUM_ROWS; r++)
@@ -145,7 +144,8 @@ static void resetState() {
   numCombos = 0;
   comboReport.reset();
   comboRemoteClear();
-  for (int i = 0; i < MAX_COMBOS; i++) { userCombos[i] = KeyCombo(); comboRuntime[i].active = false; comboRuntime[i].lastReleaseTime = 0; }
+  for (int i = 0; i < MAX_COMBOS; i++) { userCombos[i] = KeyCombo(); }
+  comboRuntime.reset();
   numKeyPairs = 0;
   numLeaderSeqs = 0;
   leaderReset();

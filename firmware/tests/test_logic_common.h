@@ -275,9 +275,9 @@ void resetState() {
   ttReset();
   autoShift = 0;
   autoShiftMs = 175;
-  tapTermsCompiledIn = false;
-  holdFlavorsCompiledIn = false;
-  quickTapsCompiledIn = false;
+  nvsCompiledIn.tapTerms = false;
+  nvsCompiledIn.holdFlavors = false;
+  nvsCompiledIn.quickTaps = false;
   holdTapMode = 0;
   numTriLayers = 0;
   memset(triLayerRules, 0, sizeof(triLayerRules));

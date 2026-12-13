@@ -1211,6 +1211,43 @@ TEST(test_combo_remote_state_resets_through_central_reset) {
   assert(comboRemote == ComboRemoteState());
 }
 
+// logicHeaderSplit: ein einziger Aufruf von oslClearAll() setzt den Zustand aller Funktionen zurück, die daran teilnehmen
+// (Num Word, Keep-awake, Tapping-Term-Tasten, Deep-sleep-Taste, gemeldete linke Combo-Tasten, Leader). Eine neue Funktion
+// mit eigenem Zustand gehört hier hinein.
+TEST(test_central_reset_restores_every_participating_feature_state) {
+  ttSetup();
+  deepSleepClear();
+  comboRemoteClear();
+  numWord.on = 5; numWord.lastMs = 4242; numWord.active = true;
+  keepAwake.active = true; keepAwake.lastMs = 99;
+  ttTune.upHeld = true; ttTune.saved = true; ttTune.chordMs = 4242;
+  deepSleepKey.requested = true;
+  comboRemoteKey(2, 1, true, 3, 1000);
+  leaderState.active = true; leaderState.count = 2; leaderState.lastAt = 77;
+  assert(!(numWord == NumWordState()) && !(keepAwake == KeepAwakeState()) && !(ttTune == TappingTermTuneState()));
+  assert(!(deepSleepKey == DeepSleepKeyState()) && !(comboRemote == ComboRemoteState()));
+  oslClearAll();
+  assert(numWord == NumWordState());
+  assert(keepAwake == KeepAwakeState());
+  assert(ttTune == TappingTermTuneState());
+  assert(deepSleepKey == DeepSleepKeyState());
+  assert(comboRemote == ComboRemoteState());
+  assert(!leaderState.active && leaderState.count == 0 && leaderState.lastAt == 0);
+}
+
+// logicHeaderSplit: NvsCompiledInState fällt mit reset() auf den Ausgangswert. Er bleibt außerhalb von oslClearAll():
+// der Zustand gehört zum Laden der Belegung (loadKeymapFromNVS setzt ihn am Anfang neu), nicht zu gehaltenen Eingaben.
+TEST(test_nvs_compiled_in_state_reset_restores_the_default) {
+  nvsCompiledIn.reset();
+  assert(nvsCompiledIn == NvsCompiledInState());
+  nvsCompiledIn.ttaps = nvsCompiledIn.tapTerms = nvsCompiledIn.holdFlavors = nvsCompiledIn.quickTaps = true;
+  assert(!(nvsCompiledIn == NvsCompiledInState()));
+  oslClearAll();
+  assert(nvsCompiledIn.ttaps && nvsCompiledIn.quickTaps);   // oslClearAll() fasst ihn nicht an
+  nvsCompiledIn.reset();
+  assert(nvsCompiledIn == NvsCompiledInState());
+}
+
 // logicHeaderSplit: ComboReportState fällt mit reset() auf den Ausgangswert (kein Teil von oslClearAll, siehe DactylCombos.h)
 TEST(test_combo_report_state_reset_restores_the_default) {
   comboReport.reset();

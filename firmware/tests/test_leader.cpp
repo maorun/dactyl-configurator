@@ -611,7 +611,7 @@ TEST(test_deep_sleep_key_keeps_num_word_and_ends_a_leader_capture) {
   assert(leaderState.active);
   setMillis(1100);
   dmTap(3, 0);                                    // Deep Sleep bricht sie ab und merkt den Schlaf vor
-  assert(!leaderState.active && deepSleepRequested);
+  assert(!leaderState.active && deepSleepKey.requested);
   assert(bleKeyboard.pressedKeys.empty() && bleKeyboard.writtenKeys.empty());
   deepSleepClear();
 }

@@ -659,9 +659,9 @@ TEST(test_deep_sleep_key_waits_for_release_then_fires_once) {
   deepSleepClear();
   KEYMAP[0][5][0] = ACT_DEEP_SLEEP;
   setMillis(1000); pressKey(5, 0, true);
-  assert(deepSleepRequested);
+  assert(deepSleepKey.requested);
   assert(!deepSleepKeyDue(false, anyHeldForTest()));   // Taste gehalten: kein Schlaf
-  assert(deepSleepRequested);
+  assert(deepSleepKey.requested);
   pressKey(5, 0, false);
   assert(!anyHeldForTest());
   assert(!deepSleepKeyDue(false, true));               // die Rohmatrix (rawKeyState des Sketches) hält noch
@@ -676,17 +676,17 @@ TEST(test_deep_sleep_key_is_cancelled_or_ignored_in_config_mode) {
   KEYMAP[0][5][0] = ACT_DEEP_SLEEP;
   isConfigMode = true;
   setMillis(1000); pressKey(5, 0, true); pressKey(5, 0, false);
-  assert(!deepSleepRequested);                         // im Config Mode ohne Wirkung
+  assert(!deepSleepKey.requested);                         // im Config Mode ohne Wirkung
   isConfigMode = false;
   pressKey(5, 0, true); pressKey(5, 0, false);
-  assert(deepSleepRequested);
+  assert(deepSleepKey.requested);
   isConfigMode = true;                                 // Config Mode verwirft die Anforderung
   assert(!deepSleepKeyDue(true, false));
-  assert(!deepSleepRequested);
+  assert(!deepSleepKey.requested);
   isConfigMode = false;
   assert(!deepSleepKeyDue(false, false));
   pressKey(5, 0, true); pressKey(5, 0, false);
-  deepSleepClear();                                    // enterConfigMode() ruft dies auf
+  oslClearAll();                                       // enterConfigMode() ruft dies auf; oslClearAll() ruft deepSleepClear()
   assert(!deepSleepKeyDue(false, false));
 }
 

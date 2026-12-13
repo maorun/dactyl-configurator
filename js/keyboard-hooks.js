@@ -4,7 +4,8 @@
 
 import * as Dactyl from "./dactyl.js";
 import { activePressedKeys, configFor } from "../app.js";
-import { NUM_COLS, NUM_ROWS, SIDE_PROFILES } from "./config-model.js";
+import { SIDE_PROFILES } from "./config-limits.js";
+import { NUM_COLS, NUM_ROWS } from "./config-model.js";
 import { triggerVisualKeyPress, triggerVisualKeyRelease } from "./live-monitor.js";
 import { activeHandView, editSide } from "./state.js";
 

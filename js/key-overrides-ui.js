@@ -3,7 +3,7 @@
 // =============================================================================
 
 import { activeProfile, markPendingSync, saveConfigToServer, showToast } from "../app.js";
-import { isKeyOverrideMember, isValidKeyOverride, keyOverrideLabel, normalizeKeyOverride } from "./config-model.js";
+import { isKeyOverrideMember, isValidKeyOverride, keyOverrideLabel, normalizeKeyOverride } from "./key-model.js";
 import { renderMatrix } from "./editor.js";
 import { keycodeLabel } from "./key-pairs-ui.js";
 import { KEYCODES, KEY_OVERRIDE_MODS, MAX_KEY_OVERRIDES } from "./keycodes.js";

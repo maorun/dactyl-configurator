@@ -5,9 +5,13 @@
 // =============================================================================
 
 import { activeProfile, applySettingsToInputs, markPendingSync, saveConfigToServer, showToast } from "../app.js";
-import { MAX_LAYOUT_PROFILES, SIDE_PROFILES, diffConfigs, findLayoutProfileIndex, normalizeConfig, removeLayoutProfile, sanitizeLayoutProfileName, upsertLayoutProfile, validateConfigShape } from "./config-model.js";
+import { SIDE_PROFILES } from "./config-limits.js";
+import { normalizeConfig, validateConfigShape } from "./config-model.js";
+import { diffConfigs } from "./layout-diff.js";
+import { findLayoutProfileIndex, MAX_LAYOUT_PROFILES, removeLayoutProfile, sanitizeLayoutProfileName, upsertLayoutProfile } from "./layout-profiles.js";
 import { diffFlowActive, setDiffFlowActive, showSyncDiffDialog } from "./config-sync.js";
-import { renderCombosTable, renderLayerButtons, renderMatrix, updateInspector } from "./editor.js";
+import { renderLayerButtons, renderMatrix, updateInspector } from "./editor.js";
+import { renderCombosTable } from "./combos-table-ui.js";
 import { connectSerial, disconnectSerial } from "./serial.js";
 import { currentConfig, editSide, selectedKey, serialPort, setCurrentConfig } from "./state.js";
 

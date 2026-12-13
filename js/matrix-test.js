@@ -3,7 +3,9 @@
 // =============================================================================
 
 import { activeProfile, configFor, matrixTestFor, sideStore } from "../app.js";
-import { MATRIX_BOUNCE_MS, NUM_COLS, NUM_ROWS, SETTINGS_RANGES, createMatrixTest, isWiredSwitch, summarizeMatrixTest } from "./config-model.js";
+import { isWiredSwitch, SETTINGS_RANGES } from "./config-limits.js";
+import { NUM_COLS, NUM_ROWS } from "./config-model.js";
+import { createMatrixTest, MATRIX_BOUNCE_MS, summarizeMatrixTest } from "./device-lines.js";
 import { editSide } from "./state.js";
 
 function wireLabel(kind, index, profile = activeProfile()) {

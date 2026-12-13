@@ -1,12 +1,13 @@
 // =============================================================================
 // Spickzettel: Druckansicht aller benutzten Ebenen beider Hälften
 // =============================================================================
-// Das Datenmodell (buildLayerSheet) liegt DOM-frei in js/config-model.js. Der Dialog #layerSheetModal zeigt das
+// Das Datenmodell (buildLayerSheet) liegt DOM-frei in js/cheat-sheet.js. Der Dialog #layerSheetModal zeigt das
 // Blatt; "Drucken" ruft den Druckdialog der App auf (@media print in style.css druckt nur das Blatt).
 
 import * as Dactyl from "./dactyl.js";
 import { configFor } from "../app.js";
-import { SIDE_PROFILES, buildLayerSheet } from "./config-model.js";
+import { buildLayerSheet } from "./cheat-sheet.js";
+import { SIDE_PROFILES } from "./config-limits.js";
 import { keycodeLabel } from "./key-pairs-ui.js";
 
 export function sheetKeyElement(key) {

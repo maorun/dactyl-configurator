@@ -4,7 +4,7 @@
 
 import * as Dactyl from "./dactyl.js";
 import { activeProfile, dropBleConfigMode, knownBleDevices, pendingFor, renderPendingSyncUI, setPendingFor, showToast, updateConfigModeUI, watchedBleDevices } from "../app.js";
-import { SIDE_PROFILES } from "./config-model.js";
+import { SIDE_PROFILES } from "./config-limits.js";
 import { abortDeviceSnapshotReadIfDisconnected, checkStaleLayout, hideStaleLayoutBanner, runAutoSync } from "./config-sync.js";
 import { forgetBleRssi } from "./diagnostics-ui.js";
 import { stopKeyCapture } from "./editor-events.js";

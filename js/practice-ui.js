@@ -2,12 +2,14 @@
 // Üben: Dialog "Üben" trainiert das eigene Layout
 // =============================================================================
 // Das Datenmodell (findCharPosition, buildPracticeSteps, practiceKeyPress, practiceSpeed) liegt DOM-frei in
-// js/config-model.js. Der Dialog #practiceModal zeigt den Text und markiert die nächste Taste auf der Matrix der
+// js/practice.js. Der Dialog #practiceModal zeigt den Text und markiert die nächste Taste auf der Matrix der
 // richtigen Hälfte. Die Tastendrücke kommen aus handleSerialLine (KEY_PRESS und SPLIT_KEY).
 
 import * as Dactyl from "./dactyl.js";
 import { configFor, showToast, typingStatsFor } from "../app.js";
-import { PRACTICE_FIXED_TEXT, SIDE_PROFILES, buildLayerSheet, buildPracticeSteps, createPracticeSession, practiceDrillText, practiceKeyPress, practiceSpeed, practiceTextFromHeatmap } from "./config-model.js";
+import { buildLayerSheet } from "./cheat-sheet.js";
+import { SIDE_PROFILES } from "./config-limits.js";
+import { buildPracticeSteps, createPracticeSession, PRACTICE_FIXED_TEXT, practiceDrillText, practiceKeyPress, practiceSpeed, practiceTextFromHeatmap } from "./practice.js";
 import { keycodeLabel } from "./key-pairs-ui.js";
 import { sheetKeyElement } from "./layer-sheet-ui.js";
 

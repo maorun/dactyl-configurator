@@ -7,7 +7,10 @@
 import * as Dactyl from "./dactyl.js";
 import { showToast } from "../app.js";
 import { connectionState } from "./ble.js";
-import { COMBO_STAGGER_MIN_CHORDS, NUM_COLS, NUM_ROWS, SIDE_PROFILES, computeComboStaggerSuggestion, createMatrixRawState, isWiredSwitch, resetMatrixRawState } from "./config-model.js";
+import { isWiredSwitch, SIDE_PROFILES } from "./config-limits.js";
+import { NUM_COLS, NUM_ROWS } from "./config-model.js";
+import { createMatrixRawState, resetMatrixRawState } from "./device-lines.js";
+import { COMBO_STAGGER_MIN_CHORDS, computeComboStaggerSuggestion } from "./timing-advisor.js";
 import { sendSerialCommand } from "./serial.js";
 import { editSide } from "./state.js";
 
@@ -154,7 +157,7 @@ function renderBleRssi() {
 // Combo-Stagger-Assistent: misst die Spanne der Akkord-Tasten und schlägt comboTimeoutMs vor
 // =============================================================================
 // Die Druckzeiten kommen aus den MATRIX:-Zeilen (Scan-Zeit t der Firmware, nur USB) der bearbeiteten Hälfte. Die
-// Rechnung liegt DOM-frei in js/config-model.js (computeComboStaggerSuggestion). Übernehmen trägt nur das Eingabefeld
+// Rechnung liegt DOM-frei in js/timing-advisor.js (computeComboStaggerSuggestion). Übernehmen trägt nur das Eingabefeld
 // ein; gespeichert wird mit "Einstellungen in Config übernehmen".
 const COMBO_STAGGER_MAX_SAMPLES = 5000;
 const comboStagger = { recording: false, side: null, presses: [], result: null };

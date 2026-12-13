@@ -3,7 +3,8 @@
 // =============================================================================
 
 import { markPendingSync, saveConfigToServer, showToast } from "../app.js";
-import { LEADER_PRESETS, applyLeaderPreset, hasDuplicateLeaderSequence, isLeaderKey, isValidLeaderSequence, keyPairLabel, leaderSequenceLabel, normalizeLeaderSequence } from "./config-model.js";
+import { hasDuplicateLeaderSequence, isLeaderKey, isValidLeaderSequence, keyPairLabel, leaderSequenceLabel, normalizeLeaderSequence } from "./key-model.js";
+import { applyLeaderPreset, LEADER_PRESETS } from "./presets.js";
 import { setCaptureButton, startKeyCapture, stopKeyCapture } from "./editor-events.js";
 import { keycodeLabel } from "./key-pairs-ui.js";
 import { KEYCODES, LEADER_MAX_KEYS, MAX_LEADER_SEQS, macroIndexFromCode, pairIndexFromCode } from "./keycodes.js";

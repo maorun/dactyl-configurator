@@ -125,5 +125,5 @@ export function absentKeyViolations(profile, cfg) {
   return out;
 }
 
-// Die Namen isPhysicalKey und isWiredSwitch gehören js/config-model.js (andere Argumentreihenfolge)
+// Die Namen isPhysicalKey und isWiredSwitch gehören js/config-limits.js (andere Argumentreihenfolge)
 export { sideHasPhysicalKey, sideHasWiredSwitch };

@@ -3,8 +3,9 @@
 // =============================================================================
 
 import { markPendingSync, saveConfigToServer, showToast } from "../app.js";
-import { isKeyPairMember, keyPairLabel, planKeyPairDeletion } from "./config-model.js";
-import { OPTIONAL_ACTION_PREFIX, appendDeMacCharGroup, applySelectFilter, renderCombosTable, renderMatrix, updateInspector } from "./editor.js";
+import { isKeyPairMember, keyPairLabel, planKeyPairDeletion } from "./key-model.js";
+import { OPTIONAL_ACTION_PREFIX, appendDeMacCharGroup, applySelectFilter, renderMatrix, updateInspector } from "./editor.js";
+import { renderCombosTable } from "./combos-table-ui.js";
 import { KEYCODES, MAX_KEY_PAIRS, deMacCharForCode } from "./keycodes.js";
 import { renderLeaderSequences } from "./leader-ui.js";
 import { currentConfig, selectedKey } from "./state.js";

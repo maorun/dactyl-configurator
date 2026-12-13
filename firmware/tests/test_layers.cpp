@@ -1211,6 +1211,17 @@ TEST(test_combo_remote_state_resets_through_central_reset) {
   assert(comboRemote == ComboRemoteState());
 }
 
+// logicHeaderSplit: ComboReportState fällt mit reset() auf den Ausgangswert (kein Teil von oslClearAll, siehe DactylCombos.h)
+TEST(test_combo_report_state_reset_restores_the_default) {
+  comboReport.reset();
+  assert(comboReport == ComboReportState());
+  comboReport.sent[1][2] = true;
+  comboReport.refreshAt[1][2] = 777;
+  assert(!(comboReport == ComboReportState()));
+  comboReport.reset();
+  assert(comboReport == ComboReportState());
+}
+
 // Eine von Hand gelöste Num-Word-Ebene (TG, Layer Lock, Timeout) beendet Num Word; der Zustand fällt dabei ganz auf den Ausgangswert
 TEST(test_num_word_state_resets_when_the_layer_is_released_by_hand) {
   nwSetup();

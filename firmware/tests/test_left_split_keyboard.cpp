@@ -143,7 +143,7 @@ static void resetState() {
   resetDoubleTap();
   tapPendingReporter = {};
   numCombos = 0;
-  for (int r = 0; r < NUM_ROWS; r++) for (int c = 0; c < NUM_COLS; c++) comboRemoteSent[r][c] = false;
+  comboReport.reset();
   comboRemoteClear();
   for (int i = 0; i < MAX_COMBOS; i++) { userCombos[i] = KeyCombo(); comboRuntime[i].active = false; comboRuntime[i].lastReleaseTime = 0; }
   numKeyPairs = 0;
@@ -1471,6 +1471,27 @@ TEST(test_bilateral_combo_left_reports_only_for_keys_of_a_bilateral_combo) {
   keyState[3][3] = false;
   onMatrixKeyChange(3, 3, false);
   for (const SplitHidEvent &e : drain()) assert(e.op != SPLIT_OP_COMBO_KEY);
+}
+
+// logicHeaderSplit: oslClearAll() lässt den Meldezustand der linken Hälfte stehen (Verhalten unverändert): eine gehaltene Taste wird
+// danach weiter aufgefrischt, und ihr Loslassen sendet die COMBO_KEY-Freigabe an den Master
+TEST(test_bilateral_combo_left_keeps_reporting_a_held_key_after_osl_clear_all) {
+  addLeftBilateralCombo();
+  keyState[2][1] = true;
+  onMatrixKeyChange(2, 1, true);
+  drain();
+  assert(comboReport.sent[2][1]);
+  oslClearAll();
+  assert(comboReport.sent[2][1]);
+  comboRemoteRefresh(millis() + COMBO_REMOTE_REFRESH_MS + 1);
+  bool refreshed = false;
+  for (const SplitHidEvent &e : drain()) refreshed = refreshed || e.op == SPLIT_OP_COMBO_KEY;
+  assert(refreshed);
+  keyState[2][1] = false;
+  onMatrixKeyChange(2, 1, false);
+  bool released = false;
+  for (const SplitHidEvent &e : drain()) released = released || e.op == SPLIT_OP_COMBO_KEY;
+  assert(released);
 }
 
 TEST(test_bilateral_combo_left_without_link_reports_nothing) {

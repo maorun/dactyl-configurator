@@ -2606,6 +2606,41 @@ TEST(test_prior_idle_reset_clears_last_press) {
   assert(!priorKeyValid && !priorKeyRecent(1010));
 }
 
+// logicHeaderSplit: der Per-Key-Zustand (TapHoldState, DactylTapHold.h) fällt über reset() und resetTapHold() auf den
+// Ausgangswert; die Referenzen tapHold, autoShiftKeys, quickTap* und priorKey* zeigen auf dieselben Felder.
+// resetTapHold() bleibt außerhalb von oslClearAll(), wie vor der Auslagerung.
+TEST(test_tap_hold_state_resets_to_default) {
+  resetState();
+  assert(tapHoldState == TapHoldState());
+  tapHold[1][2] = { true, true, 'a', 'b', 3, 1234, 77, 9, 2 };
+  autoShiftKeys[2][3] = { true, 'x', 'X', 1, 55 };
+  quickTapValid[0][1] = true;
+  quickTapAt[0][1] = 42;
+  quickTapHeld[3][4] = true;
+  quickTapWin[3][4] = 150;
+  notePriorKeyPress(900);
+  assert(tapHoldState.keys[1][2].pending && tapHoldState.autoShift[2][3].pending);
+  assert(tapHoldState.quickTapValid[0][1] && tapHoldState.quickTapAt[0][1] == 42);
+  assert(tapHoldState.quickTapHeld[3][4] && tapHoldState.quickTapWin[3][4] == 150);
+  assert(tapHoldState.priorKeyValid && tapHoldState.priorKeyAt == 900);
+  assert(!(tapHoldState == TapHoldState()));
+  tapHoldState.reset();
+  assert(tapHoldState == TapHoldState());
+  // resetTapHold() stellt ebenfalls den Ausgangswert her
+  tapHold[5][6] = { true, false, 'q', 0, 0, 5, 0, 0, 0 };
+  quickTapWin[5][6] = 9;
+  priorKeyAt = 7;
+  resetTapHold();
+  assert(tapHoldState == TapHoldState());
+  // oslClearAll() lässt den Zustand stehen: eine offene Entscheidung darf nicht verloren gehen
+  tapHold[1][1] = { true, false, 'k', 0, 0, 5, 0, 0, 0 };
+  quickTapValid[2][2] = true;
+  notePriorKeyPress(300);
+  oslClearAll();
+  assert(tapHold[1][1].pending && quickTapValid[2][2] && priorKeyValid && priorKeyAt == 300);
+  resetTapHold();
+}
+
 // Die Ereignis-Warteschlange (DeferredKeyQueue, DactylTapHold.h): reset() stellt den Standardwert her; resetTapHold() ruft es.
 TEST(test_deferred_queue_reset_restores_default) {
   resetState();

@@ -1194,6 +1194,23 @@ TEST(test_deep_sleep_key_state_resets_through_central_reset) {
   assert(deepSleepKey == DeepSleepKeyState());
 }
 
+// logicHeaderSplit: der Zustand der gemeldeten linken Combo-Tasten (ComboRemoteState) fällt über den zentralen Pfad
+// oslClearAll() (RELEASE_ALL, CLEAR_STATE, Link-Ausfall, Host-Verlust, Config Mode) und über comboRemoteClear() im Standby
+// auf den Ausgangswert
+TEST(test_combo_remote_state_resets_through_central_reset) {
+  ttSetup();
+  comboRemoteClear();
+  assert(comboRemote == ComboRemoteState());        // Ausgangswert
+  comboRemoteKey(2, 1, true, 3, 1000);
+  assert(comboRemote.down[2][1] && comboRemote.layer1[2][1] == 4 && comboRemote.time[2][1] == 1000);
+  assert(!(comboRemote == ComboRemoteState()));
+  oslClearAll();
+  assert(comboRemote == ComboRemoteState());
+  comboRemoteKey(4, 5, true, 0, 2000);
+  comboRemoteClear();                               // enterStandby() in beiden Sketches (der Aufruf dort: tests/test_side_profiles.js)
+  assert(comboRemote == ComboRemoteState());
+}
+
 // Eine von Hand gelöste Num-Word-Ebene (TG, Layer Lock, Timeout) beendet Num Word; der Zustand fällt dabei ganz auf den Ausgangswert
 TEST(test_num_word_state_resets_when_the_layer_is_released_by_hand) {
   nwSetup();

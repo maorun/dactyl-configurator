@@ -215,6 +215,9 @@ test("Deep Sleep: beide Sketche prüfen deepSleepKeyDue in loop() und löschen d
     const standby = src.slice(standbyStart, src.indexOf("\n}", standbyStart));
     assert.ok(standby.includes("deepSleepClear();"), `${name}: enterStandby löscht die Deep-sleep-Anforderung nicht`);
     assert.ok(src.includes("void deepSleepClear();"), `${name}: Vorwärtsdeklaration fehlt`);
+    assert.ok(standby.includes("comboRemoteClear();"), `${name}: enterStandby löscht die gemeldeten Combo-Tasten nicht`);
+    assert.ok(!cfgMode.includes("comboRemoteClear();"), `${name}: enterConfigMode ruft comboRemoteClear doppelt zu oslClearAll`);
+    assert.ok(src.includes("void comboRemoteClear();"), `${name}: Vorwärtsdeklaration comboRemoteClear fehlt`);
   }
   // Master: der Aufruf steht im Zweig außerhalb des Config Mode; links gibt der Aufruf isConfigMode selbst weiter
   const call = right.indexOf("deepSleepKeyDue(isConfigMode,");

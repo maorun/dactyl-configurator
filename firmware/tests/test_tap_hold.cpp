@@ -967,7 +967,7 @@ TEST(test_tapping_term_per_key_cleared_compiled_in_terms_stay_cleared) {
   assert(preferences.isKey("tapterms"));     // Null-Blob statt fehlendem Schlüssel
   // Neustart: die Firmware trägt wieder den einkompilierten Wert, der NVS hat Vorrang
   TAPTERMMAP[0][2][1] = 300;
-  tapTermsCompiledIn = false;
+  nvsCompiledIn.tapTerms = false;
   loadKeymapFromNVS();
   assert(TAPTERMMAP[0][2][1] == 0);
   assert(!anyKeyTapTerm());
@@ -1303,7 +1303,7 @@ TEST(test_hold_flavor_per_key_cleared_compiled_in_stay_cleared_and_fingerprint) 
   handleConfigCommand("SAVE_NVS", false);
   assert(preferences.isKey("holdflv"));                 // Null-Blob statt fehlendem Schlüssel
   HOLDFLAVORMAP[0][2][1] = 2;
-  holdFlavorsCompiledIn = false;
+  nvsCompiledIn.holdFlavors = false;
   loadKeymapFromNVS();
   assert(HOLDFLAVORMAP[0][2][1] == 0 && !anyKeyHoldFlavor());
 }
@@ -1428,12 +1428,12 @@ TEST(test_quick_tap_per_key_nvs_invalid_values_and_compiled_in_zero_blob) {
   resetState();
   QUICKTAPMAP[0][2][1] = 1;
   loadKeymapFromNVS();
-  assert(quickTapsCompiledIn);
+  assert(nvsCompiledIn.quickTaps);
   handleConfigCommand("CLEAR_QUICK_TAPS", false);
   handleConfigCommand("SAVE_NVS", false);
   assert(preferences.isKey("quickflv"));
   QUICKTAPMAP[0][2][1] = 1;
-  quickTapsCompiledIn = false;
+  nvsCompiledIn.quickTaps = false;
   loadKeymapFromNVS();
   assert(QUICKTAPMAP[0][2][1] == 0 && !anyKeyQuickTap());
 

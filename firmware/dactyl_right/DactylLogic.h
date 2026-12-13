@@ -2364,57 +2364,7 @@ void dispatchRelease(uint8_t r, uint8_t c, uint16_t action) {
 // -----------------------------------------------------------------------------
 // Tap-Hold (Mod-Tap / Layer-Tap) & Event-Pufferung für Rolled / Permissive Typing
 // -----------------------------------------------------------------------------
-struct DeferredKeyEvent {
-  uint8_t row;
-  uint8_t col;
-  bool pressed;
-  unsigned long time;
-};
-
-#define MAX_DEFERRED_KEYS 8
-
-struct DeferredKeyQueue {
-  DeferredKeyEvent items[MAX_DEFERRED_KEYS];
-  uint8_t head = 0;
-  uint8_t count = 0;
-};
-
-static DeferredKeyQueue deferredQueue;
-static bool isReplayingDeferredQueue = false;
-
-inline void resetDeferredQueue() {
-  deferredQueue.head = 0;
-  deferredQueue.count = 0;
-  isReplayingDeferredQueue = false;
-}
-
-inline bool deferredQueueHasPress(uint8_t r, uint8_t c) {
-  for (uint8_t i = 0; i < deferredQueue.count; i++) {
-    uint8_t idx = (deferredQueue.head + i) % MAX_DEFERRED_KEYS;
-    if (deferredQueue.items[idx].row == r &&
-        deferredQueue.items[idx].col == c &&
-        deferredQueue.items[idx].pressed) {
-      return true;
-    }
-  }
-  return false;
-}
-
-inline bool deferredQueuePush(uint8_t r, uint8_t c, bool pressed, unsigned long time) {
-  if (deferredQueue.count >= MAX_DEFERRED_KEYS) return false;
-  uint8_t idx = (deferredQueue.head + deferredQueue.count) % MAX_DEFERRED_KEYS;
-  deferredQueue.items[idx] = { r, c, pressed, time };
-  deferredQueue.count++;
-  return true;
-}
-
-inline bool deferredQueuePop(DeferredKeyEvent &out) {
-  if (deferredQueue.count == 0) return false;
-  out = deferredQueue.items[deferredQueue.head];
-  deferredQueue.head = (deferredQueue.head + 1) % MAX_DEFERRED_KEYS;
-  deferredQueue.count--;
-  return true;
-}
+#include "DactylTapHold.h"
 
 void applyMatrixKeyChange(uint8_t r, uint8_t c, bool isPressed, unsigned long now);
 
@@ -2600,7 +2550,7 @@ void resetTapHold() {
   }
   priorKeyValid = false;
   priorKeyAt = 0;
-  resetDeferredQueue();
+  deferredQueue.reset();
 }
 
 void tapHoldOnPress(uint8_t r, uint8_t c, uint16_t tapAct, uint16_t holdAct, uint8_t layer, unsigned long now, uint16_t term = 0, uint8_t flavor = 0) {
@@ -2980,8 +2930,8 @@ void resolveAllPendingTapHoldsAsHold() {
 
 // Während einer wartenden Mod-Tap-Taste gepufferte Tastenereignisse abspielen
 void replayDeferredQueue() {
-  if (isReplayingDeferredQueue) return;
-  isReplayingDeferredQueue = true;
+  if (deferredQueue.replaying) return;
+  deferredQueue.replaying = true;
   while (deferredQueue.count > 0) {
     if (anyTapHoldPending()) {
       // chordalHold: ein gepufferter Druck derselben Hälfte entscheidet die offene Mod-Tap-Taste als Tipp
@@ -2994,7 +2944,7 @@ void replayDeferredQueue() {
     if (!deferredQueuePop(ev)) break;
     applyMatrixKeyChange(ev.row, ev.col, ev.pressed, ev.time);
   }
-  isReplayingDeferredQueue = false;
+  deferredQueue.replaying = false;
 }
 
 // Gibt true zurück, wenn die Taste vom Tap-Hold-Automaten behandelt wurde.
@@ -3081,12 +3031,12 @@ void autoShiftTick(unsigned long now) {
 void applyMatrixKeyChangeImpl(uint8_t r, uint8_t c, bool isPressed, unsigned long now) {
   if (isPressed) {
     // chordalHold: offene Mod-Tap-Tasten derselben Hälfte sofort als Tipp entscheiden, vor der Entscheidung von holdTapMode
-    if (chordalHold && !isReplayingDeferredQueue && anyTapHoldPending()) {
+    if (chordalHold && !deferredQueue.replaying && anyTapHoldPending()) {
       resolvePendingTapHoldsAsTapSameHalf(r, c, now);
       if (!anyTapHoldPending() && deferredQueue.count > 0) replayDeferredQueue();
     }
     // In permissiveHold oder tapPreferred nachfolgende Tastendrücke puffern, solange eine Mod-Tap-Taste wartet
-    if (!isReplayingDeferredQueue && anyTapHoldPending() && pendingDeferMode() != HOLD_MODE_OTHER_KEY_PRESS) {
+    if (!deferredQueue.replaying && anyTapHoldPending() && pendingDeferMode() != HOLD_MODE_OTHER_KEY_PRESS) {
       if (deferredQueuePush(r, c, true, now)) {
         return;
       }
@@ -3191,7 +3141,7 @@ void applyMatrixKeyChangeImpl(uint8_t r, uint8_t c, bool isPressed, unsigned lon
     }
   } else {
     // Wenn eine andere Taste losgelassen wird, während eine Mod-Tap-Taste wartet:
-    uint8_t deferMode = isReplayingDeferredQueue ? (uint8_t)HOLD_MODE_OTHER_KEY_PRESS : pendingDeferMode();
+    uint8_t deferMode = deferredQueue.replaying ? (uint8_t)HOLD_MODE_OTHER_KEY_PRESS : pendingDeferMode();
     if (deferMode != HOLD_MODE_OTHER_KEY_PRESS && anyTapHoldPending() && !tapHold[r][c].pending) {
       if (deferredQueueHasPress(r, c)) {
         if (deferMode == HOLD_MODE_PERMISSIVE) {

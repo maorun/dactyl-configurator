@@ -2422,36 +2422,16 @@ static inline bool autoShiftModeAllows(uint8_t mode, uint16_t c) {
   }
 }
 
-// Auto Shift: Taste wartet auf das Zeitlimit; ein Loslassen oder eine andere Taste davor macht sie zum normalen Tipp
-struct AutoShiftKey {
-  bool pending;
-  uint16_t tapAction;
-  uint16_t shiftedAction;
-  uint8_t layer;
-  unsigned long pressTime;
-};
-AutoShiftKey autoShiftKeys[NUM_ROWS][NUM_COLS];
-
-struct TapHoldKey {
-  bool pending;      // Gedrückt, Tap oder Hold noch nicht entschieden
-  bool holdActive;   // Halte-Aktion ist aktiv
-  uint16_t tapAction;
-  uint16_t holdAction;
-  uint8_t layer;
-  unsigned long pressTime;
-  uint16_t term;     // Eigener Tapping-Term dieser Taste (0 = tappingTermMs der Hälfte)
-  uint32_t retroSeq; // retroPressSeq beim Druck: gleicher Wert beim Loslassen = kein Tastendruck dazwischen (retroTap)
-  uint8_t flavor;    // Eigene Hold-Tap-Variante dieser Taste beim Druck (0 = holdTapMode der Hälfte, sonst Modus + 1)
-};
-TapHoldKey tapHold[NUM_ROWS][NUM_COLS];
-// Quick-Tap: Zeitpunkt des letzten Tipps (Loslassen) je Mod-Tap-Taste; nur der Tipp der zuletzt gedrückten Taste zählt
-bool quickTapValid[NUM_ROWS][NUM_COLS];
-unsigned long quickTapAt[NUM_ROWS][NUM_COLS];
-bool quickTapHeld[NUM_ROWS][NUM_COLS];   // Der laufende Druck gilt als gehaltener Tipp
-uint16_t quickTapWin[NUM_ROWS][NUM_COLS]; // Quick-Tap-Fenster (ms) der Taste beim Druck, für das Ende des gehaltenen Tipps
-// Hold nur nach einer Tipp-Pause: Zeitpunkt des letzten Tastendrucks einer der beiden Hälften
-bool priorKeyValid = false;
-unsigned long priorKeyAt = 0;
+// Per-Key-Zustand von Tap-Hold, Auto Shift, Quick-Tap und Prior-Idle: TapHoldState in DactylTapHold.h.
+// Die Referenzen halten die bisherigen Namen.
+TapHoldKey (&tapHold)[NUM_ROWS][NUM_COLS] = tapHoldState.keys;
+AutoShiftKey (&autoShiftKeys)[NUM_ROWS][NUM_COLS] = tapHoldState.autoShift;
+bool (&quickTapValid)[NUM_ROWS][NUM_COLS] = tapHoldState.quickTapValid;
+unsigned long (&quickTapAt)[NUM_ROWS][NUM_COLS] = tapHoldState.quickTapAt;
+bool (&quickTapHeld)[NUM_ROWS][NUM_COLS] = tapHoldState.quickTapHeld;
+uint16_t (&quickTapWin)[NUM_ROWS][NUM_COLS] = tapHoldState.quickTapWin;
+bool &priorKeyValid = tapHoldState.priorKeyValid;
+unsigned long &priorKeyAt = tapHoldState.priorKeyAt;
 
 // Zähler aller Tastendrücke beider Hälften (retroTap): ein Druck zwischen Halten und Loslassen bricht den Retro-Tipp ab
 uint32_t retroPressSeq = 0;
@@ -2538,18 +2518,7 @@ static inline uint8_t effectiveHoldMode(uint8_t r, uint8_t c) {
 }
 
 void resetTapHold() {
-  for (int r = 0; r < NUM_ROWS; r++) {
-    for (int c = 0; c < NUM_COLS; c++) {
-      tapHold[r][c] = { false, false, 0, 0, 0, 0, 0, 0, 0 };
-      quickTapValid[r][c] = false;
-      quickTapAt[r][c] = 0;
-      quickTapHeld[r][c] = false;
-      quickTapWin[r][c] = 0;
-      autoShiftKeys[r][c] = { false, 0, 0, 0, 0 };
-    }
-  }
-  priorKeyValid = false;
-  priorKeyAt = 0;
+  tapHoldState.reset();
   deferredQueue.reset();
 }
 

@@ -1180,6 +1180,20 @@ TEST(test_tapping_term_tune_state_resets_through_central_reset) {
   assert(ttTune == TappingTermTuneState());
 }
 
+// logicHeaderSplit: der Zustand der Deep-sleep-Taste (DeepSleepKeyState) fällt über den zentralen Pfad oslClearAll()
+// (RELEASE_ALL, CLEAR_STATE, Link-Ausfall, Host-Verlust, Config Mode) und über deepSleepClear() im Standby auf den Ausgangswert
+TEST(test_deep_sleep_key_state_resets_through_central_reset) {
+  ttSetup();
+  deepSleepClear();
+  assert(deepSleepKey == DeepSleepKeyState());      // Ausgangswert
+  deepSleepKey.requested = true;
+  oslClearAll();
+  assert(deepSleepKey == DeepSleepKeyState());
+  deepSleepKey.requested = true;
+  deepSleepClear();                                 // enterStandby() in beiden Sketches (der Aufruf dort: tests/test_side_profiles.js)
+  assert(deepSleepKey == DeepSleepKeyState());
+}
+
 // Eine von Hand gelöste Num-Word-Ebene (TG, Layer Lock, Timeout) beendet Num Word; der Zustand fällt dabei ganz auf den Ausgangswert
 TEST(test_num_word_state_resets_when_the_layer_is_released_by_hand) {
   nwSetup();

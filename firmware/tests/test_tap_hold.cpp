@@ -3270,7 +3270,7 @@ TEST(test_deep_sleep_key_as_mod_tap_tap_arms_sleep) {
   setMillis(1000); pressKey(3, 0, true);
   setMillis(1050); pressKey(3, 0, false);          // kurz: Tap
   setMillis(1500); doubleTapTick(1500);
-  assert(deepSleepRequested);
+  assert(deepSleepKey.requested);
   deepSleepClear();
 }
 

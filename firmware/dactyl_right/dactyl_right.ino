@@ -230,7 +230,6 @@ void enterConfigMode() {
   resetMouseMove();
   oslClearAll();
   matrixTestEnd();
-  deepSleepClear();   // Config Mode verwirft eine vorgemerkte Deep-sleep-Anforderung
   bleKeyboard.releaseAll();
   sendSplitLayerRelease();
   Serial.println("\n=============================================");
@@ -367,6 +366,7 @@ void enterStandby() {
     keepAwakeStop();   // Standby beendet Keep-awake
     numWordReset();
     ttReset();         // Standby löst die Tapping-Term-Tasten
+    deepSleepClear();  // Standby verwirft eine vorgemerkte Deep-sleep-Anforderung
     autoMouseStop();
     setCpuFrequencyMhz(80);
     bleKeyboard.setStandbyMode(true);

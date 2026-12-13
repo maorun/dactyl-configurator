@@ -208,7 +208,12 @@ test("Deep Sleep: beide Sketche prüfen deepSleepKeyDue in loop() und löschen d
   for (const [name, src] of [["rechts", right], ["links", left]]) {
     const start = src.indexOf("void enterConfigMode() {");
     const cfgMode = src.slice(start, start + 700);
-    assert.ok(cfgMode.includes("deepSleepClear();"), `${name}: enterConfigMode löscht die Anforderung nicht`);
+    // Der zentrale Pfad oslClearAll() ruft deepSleepClear() (DactylLogic.h); ein eigener Aufruf wäre doppelt
+    assert.ok(cfgMode.includes("oslClearAll();"), `${name}: enterConfigMode löscht die Anforderung nicht (oslClearAll)`);
+    assert.ok(!cfgMode.includes("deepSleepClear();"), `${name}: enterConfigMode ruft deepSleepClear doppelt zu oslClearAll`);
+    const standbyStart = src.indexOf("void enterStandby() {");
+    const standby = src.slice(standbyStart, src.indexOf("\n}", standbyStart));
+    assert.ok(standby.includes("deepSleepClear();"), `${name}: enterStandby löscht die Deep-sleep-Anforderung nicht`);
     assert.ok(src.includes("void deepSleepClear();"), `${name}: Vorwärtsdeklaration fehlt`);
   }
   // Master: der Aufruf steht im Zweig außerhalb des Config Mode; links gibt der Aufruf isConfigMode selbst weiter

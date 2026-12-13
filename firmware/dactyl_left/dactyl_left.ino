@@ -176,7 +176,6 @@ void enterConfigMode() {
   resetMouseMove();
   oslClearAll();
   matrixTestEnd();
-  deepSleepClear();   // Config Mode verwirft eine vorgemerkte Deep-sleep-Anforderung
   bleKeyboard.releaseAll();
   queueSplitLayerRelease();
   Serial.println("\n=============================================");
@@ -243,6 +242,7 @@ void enterStandby() {
     swapClearAll();
     numWordReset();
     ttReset();         // Standby löst die Tapping-Term-Tasten
+    deepSleepClear();  // Standby verwirft eine vorgemerkte Deep-sleep-Anforderung
     autoMouseStop();
     applyLeftWakeWindow(true);
     Serial.println("[POWER] Inaktivität erreicht -> Standby aktiv (gedrosselter Matrix-Scan, CPU bleibt 240 MHz)");

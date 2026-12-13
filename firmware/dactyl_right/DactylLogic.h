@@ -592,12 +592,7 @@ void tapToggleRelease(uint8_t l, unsigned long now) {
 
 #include "DactylKeepAwake.h"
 
-// -----------------------------------------------------------------------------
-// Deep-sleep key (ACT_DEEP_SLEEP)
-// -----------------------------------------------------------------------------
-// Jede Hälfte schläft für sich: Der Druck merkt den Schlaf nur an der eigenen Hälfte vor. Der Master schickt beim
-// enterDeepSleep() SPLIT_OP_SLEEP an die linke Hälfte. Der Zustand liegt nur im RAM; der Config Mode löscht ihn.
-bool deepSleepRequested = false;
+#include "DactylDeepSleep.h"
 
 // Matrix-Test beenden (Config Mode, BLE-Trennung): läuft er, erfährt die App es über USB-Serial (MATRIX_TEST:OFF).
 // Schlaf und das Signal des Masters setzen nur das Flag zurück; dort ist die Serial-Verbindung ohnehin weg.
@@ -630,18 +625,6 @@ void matrixTestEmit(char side, uint8_t row, uint8_t col, bool down) {
   Serial.println(line);
 }
 
-
-void deepSleepClear() { deepSleepRequested = false; }
-
-// Aufruf in loop(): true genau einmal, sobald eine Anforderung vorliegt und keine Taste mehr gehalten ist
-// (keyState und rawKeyState beider Seiten des Aufrufers). Im Config Mode verfällt die Anforderung.
-bool deepSleepKeyDue(bool configMode, bool anyKeyHeld) {
-  if (!deepSleepRequested) return false;
-  if (configMode) { deepSleepRequested = false; return false; }
-  if (anyKeyHeld) return false;
-  deepSleepRequested = false;
-  return true;
-}
 
 // -----------------------------------------------------------------------------
 // Clear-state key (ACT_CLEAR_STATE)
@@ -847,6 +830,7 @@ void oslClearAll() {
   ttReset();
   tapToggleReset();
   keepAwakeStop();
+  deepSleepClear();
   // Die Leader-Erfassung endet an denselben Stellen
   leaderReset();
   uint8_t before = getActiveLayer();
@@ -1822,7 +1806,7 @@ uint8_t applyLayerLock() {
 
 // Druck von ACT_CLEAR_STATE: stoppt Makro und Mausbewegung, löst alle gehaltenen Tasten, rastet jede Ebene aus und beendet
 // One-Shot-Ebenen, Num Word, Swap hands, Leader, Keep-awake sowie (über bleKeyboard.clearState) One-Shot-Modifier,
-// Caps Word und Satzanfang groß. Die Tapping-Term-Tasten und eine Deep-sleep-Anforderung räumt oslClearAll bzw. der Aufrufer.
+// Caps Word und Satzanfang groß. Die Tapping-Term-Tasten und eine Deep-sleep-Anforderung räumt oslClearAll.
 void clearStatePress() {
   uint8_t before = getActiveLayer();
   stopMacro(false);
@@ -1830,7 +1814,6 @@ void clearStatePress() {
   oslClearAll();
   for (int i = 1; i < NUM_LAYERS; i++) toggleLayers[i] = false;
   layerLockedMask = 0;
-  deepSleepClear();
   if (!isConfigMode && bleKeyboard.isConnected()) bleKeyboard.releaseAll();
   bleKeyboard.clearState();
   uint8_t after = getActiveLayer();
@@ -2028,7 +2011,7 @@ void dispatchPress(uint8_t r, uint8_t c, uint16_t action, uint8_t currentLayer) 
     sendConfigNotification(String(buf));
   } else if (isDeepSleepAction(action)) {
     // Beide Hälften: die eigene Hälfte schläft, sobald alle Tasten losgelassen sind
-    if (!isConfigMode) deepSleepRequested = true;
+    if (!isConfigMode) deepSleepKey.requested = true;
     char buf[128];
     snprintf(buf, sizeof(buf), "KEY_PRESS:{\"r\":%d,\"c\":%d,\"key\":\"DEEP_SLEEP\",\"code\":%d,\"layer\":%d}", r, c, action, currentLayer);
     sendConfigNotification(String(buf));

@@ -2,18 +2,24 @@
 // Hälften-Combos: eine Taste je Hälfte (side1/side2), beide Hälften führen denselben Eintrag
 // =============================================================================
 
+import * as Dactyl from "./dactyl.js";
+import { configFor, markPendingSync, saveConfigToServer } from "../app.js";
+import { MAX_COMBOS, NUM_COLS, NUM_ROWS, SIDE_PROFILES, comboIsBilateral, isPhysicalKey } from "./config-model.js";
+import { stopKeyCapture } from "./editor-events.js";
+import { editSide } from "./state.js";
+
 // Die Hälfte, die nicht bearbeitet wird (das Gegenstück der bearbeiteten Hälfte)
-function otherComboSide() {
+export function otherComboSide() {
   return Dactyl.SIDE_IDS.find(id => id !== editSide) || null;
 }
 
-function comboBilateralChecked() {
+export function comboBilateralChecked() {
   const box = document.getElementById("comboBilateralCheck");
   return !!box && box.checked;
 }
 
 // Beschriftung einer Taste aus Ebene 0 der Config der Hälfte
-function comboKeyLabelOnSide(side, r, c) {
+export function comboKeyLabelOnSide(side, r, c) {
   const layer = configFor(side).layers[0];
   const cell = layer && layer[r] && layer[r][c];
   return cell && cell.label ? cell.label : `R${r}C${c}`;
@@ -49,7 +55,7 @@ function updateComboBilateralControls() {
     key3.disabled = bilateral;
   }
   if (capture) {
-    if (bilateral && typeof stopKeyCapture === "function") stopKeyCapture();
+    if (bilateral) stopKeyCapture();
     capture.disabled = bilateral;
   }
   const label = document.getElementById("comboKey2SideLabel");
@@ -57,7 +63,7 @@ function updateComboBilateralControls() {
 }
 
 // Dialog öffnen: Standard ist eine Combo auf einer Hälfte
-function resetComboBilateralUI() {
+export function resetComboBilateralUI() {
   const box = document.getElementById("comboBilateralCheck");
   if (!box) return;
   box.checked = false;
@@ -66,7 +72,7 @@ function resetComboBilateralUI() {
 }
 
 // Grund, warum die Hälften-Combo nicht gespeichert werden kann, sonst null
-function bilateralComboBlockReason() {
+export function bilateralComboBlockReason() {
   const other = otherComboSide();
   if (!other) return "Es gibt keine zweite Hälfte.";
   if (configFor(other).combos.length >= MAX_COMBOS) {
@@ -76,12 +82,12 @@ function bilateralComboBlockReason() {
 }
 
 // Felder einer neuen Hälften-Combo: Taste 1 auf der bearbeiteten, Taste 2 auf der anderen Hälfte
-function bilateralComboFields() {
+export function bilateralComboFields() {
   return { side1: editSide, side2: otherComboSide() };
 }
 
 // Spiegelt eine Hälften-Combo in die andere Hälfte (gleiche id, gleicher Name). Liefert eine Funktion, die sie dort entfernt.
-function mirrorBilateralCombo(combo, title) {
+export function mirrorBilateralCombo(combo, title) {
   const other = comboIsBilateral(combo) ? Dactyl.SIDE_IDS.find(id => id !== editSide) : null;
   if (!other) return null;
   const cfg = configFor(other);
@@ -103,7 +109,7 @@ function mirrorBilateralCombo(combo, title) {
 }
 
 // Entfernt das Gegenstück einer gelöschten Hälften-Combo. Liefert eine Funktion, die es wieder einsetzt.
-function removeBilateralMirror(combo) {
+export function removeBilateralMirror(combo) {
   const other = comboIsBilateral(combo) ? Dactyl.SIDE_IDS.find(id => id !== editSide) : null;
   if (!other) return null;
   const cfg = configFor(other);
@@ -127,13 +133,13 @@ function removeBilateralMirror(combo) {
 }
 
 // Anzeige in der Tabelle: bei einer Hälften-Combo trägt jede Taste ihre Hälfte
-function comboKeyBadgeText(combo, index, fallback) {
+export function comboKeyBadgeText(combo, index, fallback) {
   if (!comboIsBilateral(combo)) return fallback;
   const side = index === 0 ? combo.side1 : combo.side2;
   return `${side}: ${fallback}`;
 }
 
-function initCombosUI() {
+export function initCombosUI() {
   const box = document.getElementById("comboBilateralCheck");
   if (box) box.addEventListener("change", updateComboBilateralControls);
 }

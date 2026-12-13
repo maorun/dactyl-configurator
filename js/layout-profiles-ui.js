@@ -4,6 +4,13 @@
 // Darunter die automatischen Backups vor Sync und Flash (GET /api/backups?side=L|R).
 // =============================================================================
 
+import { activeProfile, applySettingsToInputs, markPendingSync, saveConfigToServer, showToast } from "../app.js";
+import { MAX_LAYOUT_PROFILES, SIDE_PROFILES, diffConfigs, findLayoutProfileIndex, normalizeConfig, removeLayoutProfile, sanitizeLayoutProfileName, upsertLayoutProfile, validateConfigShape } from "./config-model.js";
+import { diffFlowActive, setDiffFlowActive, showSyncDiffDialog } from "./config-sync.js";
+import { renderCombosTable, renderLayerButtons, renderMatrix, updateInspector } from "./editor.js";
+import { connectSerial, disconnectSerial } from "./serial.js";
+import { currentConfig, editSide, selectedKey, serialPort, setCurrentConfig } from "./state.js";
+
 // Profilliste der Hälfte, für die der Dialog offen ist (null = Dialog geschlossen oder Liste nicht geladen)
 let layoutProfilesSide = null;
 let layoutProfiles = null;
@@ -302,10 +309,10 @@ async function restoreNvsBackup(id) {
   if (!confirm(`NVS-Sicherung vom ${label} auf die ${profile.label} zurückschreiben?\n\nDie Hälfte muss per USB angeschlossen sein. Der aktuelle Stand wird vor dem Schreiben gesichert.`)) {
     return;
   }
-  const hadSerial = typeof serialPort !== "undefined" && !!serialPort;
+  const hadSerial = !!serialPort;
   if (hadSerial) {
     try {
-      if (typeof disconnectSerial === "function") await disconnectSerial();
+      await disconnectSerial();
     } catch (_) {}
   }
   setLayoutProfilesBusy(true, "Schreibt NVS zurück …");
@@ -329,7 +336,7 @@ async function restoreNvsBackup(id) {
     if (layoutProfilesSide === side) setNvsBackupsStatus(`⚠️ Zurückschreiben fehlgeschlagen: ${e.message}`);
   } finally {
     setLayoutProfilesBusy(false);
-    if (hadSerial && typeof connectSerial === "function") {
+    if (hadSerial) {
       try {
         await connectSerial({ reuseGrantedPort: true });
       } catch (err) {
@@ -415,7 +422,7 @@ async function applyLayoutSnapshot(config, what, change) {
   }
   const localBefore = JSON.stringify(currentConfig);
   let confirmed;
-  diffFlowActive = true;
+  setDiffFlowActive(true);
   try {
     const { diff, settingsRows } = diffConfigs(currentConfig, target, profile);
     confirmed = await showSyncDiffDialog(profile, diff, { mode: "load", settingsRows, subject: what });
@@ -424,7 +431,7 @@ async function applyLayoutSnapshot(config, what, change) {
     alert(`${what} konnte nicht verglichen werden: ${e.message} Nichts geladen.`);
     return;
   } finally {
-    diffFlowActive = false;
+    setDiffFlowActive(false);
   }
   if (!confirmed) {
     showToast("Laden abgebrochen. Die lokale Belegung bleibt unverändert.");
@@ -444,7 +451,7 @@ async function applyLayoutSnapshot(config, what, change) {
     if (selectedKey) updateInspector(selectedKey.r, selectedKey.c);
     saveConfigToServer();
   };
-  currentConfig = target;
+  setCurrentConfig(target);
   rerender();
   markPendingSync({
     ...change,
@@ -452,7 +459,7 @@ async function applyLayoutSnapshot(config, what, change) {
     pairs: true,
     macros: true,
     revert: () => {
-      currentConfig = oldConfig;
+      setCurrentConfig(oldConfig);
       rerender();
     }
   });
@@ -481,7 +488,7 @@ async function deleteLayoutProfile(name) {
   }
 }
 
-function initLayoutProfilesUI() {
+export function initLayoutProfilesUI() {
   const btnOpen = document.getElementById("btnLayoutProfiles");
   if (!btnOpen) return;
   btnOpen.addEventListener("click", openLayoutProfilesDialog);

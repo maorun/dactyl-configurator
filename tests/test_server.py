@@ -3054,10 +3054,25 @@ class TestServerHttp(unittest.TestCase):
         self.assertEqual(self.request("GET", "/js/side-state.js")[0], 200)
         self.assertEqual(self.request("GET", "/js/side-routing.js")[0], 200)
         self.assertEqual(self.request("GET", "/js/")[0], 404)
-        # Jedes Skript aus index.html muss ausgeliefert werden, sonst fehlt der App ein Modul
-        with open(os.path.join(os.path.dirname(server.__file__), "index.html"), encoding="utf-8") as f:
-            scripts = re.findall(r'<script src="([^"]+)"', f.read())
-        self.assertGreater(len(scripts), 3)
+        # index.html lädt app.js als Modul; jede Datei, die app.js über import erreicht, muss ausgeliefert werden
+        base = os.path.dirname(server.__file__)
+        with open(os.path.join(base, "index.html"), encoding="utf-8") as f:
+            scripts = re.findall(r'<script type="module" src="([^"]+)"', f.read())
+        self.assertEqual(scripts, ["app.js"])
+        seen, queue = set(), ["app.js"]
+        while queue:
+            rel = queue.pop()
+            if rel in seen:
+                continue
+            seen.add(rel)
+            with open(os.path.join(base, rel), encoding="utf-8") as f:
+                text = f.read()
+            for target in re.findall(r'^(?:import|export)\b[^;]*?\bfrom "(\.[^"]+)"|^import "(\.[^"]+)"', text, re.M):
+                spec = target[0] or target[1]
+                queue.append(os.path.normpath(os.path.join(os.path.dirname(rel), spec)))
+        self.assertGreater(len(seen), 20)
+        for rel in sorted(seen):
+            self.assertEqual(self.request("GET", "/" + rel)[0], 200, rel)
         for src in scripts:
             self.assertEqual(self.request("GET", "/" + src)[0], 200, src)
         self.assertEqual(self.request("GET", "/js/../server.py")[0], 404)

@@ -16,7 +16,7 @@ const FLASH_STAGE_LABELS = {
   done: "Fertig"
 };
 
-function flashStageLabel(stage) {
+export function flashStageLabel(stage) {
   return FLASH_STAGE_LABELS[stage] || "Flashen";
 }
 
@@ -59,7 +59,7 @@ function appendFlashLogLine(lines, line, max = FLASH_LOG_MAX_LINES) {
 }
 
 // Liest die NDJSON-Antwort und ruft onEvent für jedes Ereignis; liefert das Ergebnis-Ereignis oder null
-async function readFlashStream(body, onEvent) {
+export async function readFlashStream(body, onEvent) {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   const splitter = createNdjsonSplitter();
@@ -81,7 +81,7 @@ async function readFlashStream(body, onEvent) {
 }
 
 // Dialog mit der Live-Ausgabe; schließen lässt er sich erst nach dem Ergebnis
-function openFlashLogDialog(profile, customTitle) {
+export function openFlashLogDialog(profile, customTitle) {
   const modal = document.getElementById("flashLogModal");
   const title = document.getElementById("flashLogTitle");
   const stageEl = document.getElementById("flashLogStage");

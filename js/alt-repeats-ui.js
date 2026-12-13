@@ -2,6 +2,12 @@
 // Eigene Alternate-Repeat-Paare: ALT_REPEAT sendet nach Taste "key" die Taste "alt" (beide Hälften)
 // =============================================================================
 
+import { markPendingSync, saveConfigToServer, showToast, typingStatsFor } from "../app.js";
+import { altRepeatsFromSameFingerPairs, hasDuplicateAltRepeat, isStandardKeyOrModifier, isValidAltRepeat, normalizeAltRepeat, topSameFingerPairs } from "./config-model.js";
+import { keycodeLabel } from "./key-pairs-ui.js";
+import { KEYCODES, MAX_ALT_REPEATS } from "./keycodes.js";
+import { currentConfig, editSide } from "./state.js";
+
 function fillAltRepeatKeyOptions(select) {
   const keep = select.value;
   select.innerHTML = "";
@@ -23,7 +29,7 @@ function altRepeatLabel(e) {
   return `${keycodeLabel(e.key)} → ${keycodeLabel(e.alt)}`;
 }
 
-function renderAltRepeats() {
+export function renderAltRepeats() {
   const tbody = document.getElementById("altRepeatTableBody");
   const empty = document.getElementById("emptyAltRepeatState");
   if (!tbody || !empty) return;
@@ -126,7 +132,7 @@ function addAltRepeatsFromSameFingerPairs() {
   });
 }
 
-function initAltRepeatUI() {
+export function initAltRepeatUI() {
   const keySelect = document.getElementById("altRepeatKeySelect");
   const altSelect = document.getElementById("altRepeatAltSelect");
   if (!keySelect || !altSelect) return;

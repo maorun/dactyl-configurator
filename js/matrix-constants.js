@@ -3,21 +3,8 @@
 // =============================================================================
 // Zentrale Quelle für Matrix-Dimensionen, GPIO-Pins, physisch fehlende Tasten
 // und Hardware-Combos beider Hälften.
-// Unterstützt Browser (global DACTYL_MATRIX_CONSTANTS / Dactyl.*), Node.js (CommonJS)
-// und Python (server.py liest den JSON-Block).
-(function (root, factory) {
-  "use strict";
-  var constants = factory();
-  if (typeof module === "object" && module.exports) {
-    module.exports = constants;
-  }
-  if (root) {
-    root.DACTYL_MATRIX_CONSTANTS = constants;
-    root.Dactyl = Object.assign(root.Dactyl || {}, constants);
-  }
-})(typeof window !== "undefined" ? window : (typeof globalThis !== "undefined" ? globalThis : this), function () {
-  "use strict";
-  return /* MATRIX_CONSTANTS_JSON */ {
+// ES-Modul (Export DACTYL_MATRIX_CONSTANTS) und Python (server.py liest den JSON-Block).
+export const DACTYL_MATRIX_CONSTANTS = /* MATRIX_CONSTANTS_JSON */ {
     "NUM_LAYERS": 8,
     "NUM_ROWS": 6,
     "NUM_COLS": 7,
@@ -42,4 +29,3 @@
       "comboLabel": "R0C5 + R4C0"
     }
   } /* END_MATRIX_CONSTANTS_JSON */;
-});

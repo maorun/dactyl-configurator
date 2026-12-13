@@ -2,12 +2,16 @@
 // Matrix-Test (Löt- und Dioden-Tester)
 // =============================================================================
 
+import { activeProfile, configFor, matrixTestFor, sideStore } from "../app.js";
+import { MATRIX_BOUNCE_MS, NUM_COLS, NUM_ROWS, SETTINGS_RANGES, createMatrixTest, isWiredSwitch, summarizeMatrixTest } from "./config-model.js";
+import { editSide } from "./state.js";
+
 function wireLabel(kind, index, profile = activeProfile()) {
   const wire = (kind === "row" ? profile.rowWires : profile.colWires)[index];
   return `${kind === "row" ? "Row" : "Col"} ${index} (GPIO ${wire.gpio}, ${wire.color})`;
 }
 
-function renderMatrixTest() {
+export function renderMatrixTest() {
   const grid = document.getElementById("matrixTestGrid");
   const progress = document.getElementById("matrixTestProgress");
   const suspects = document.getElementById("matrixTestSuspects");
@@ -101,7 +105,7 @@ function renderMatrixBounceHint(bouncingKeys) {
   hint.appendChild(advice);
 }
 
-function initMatrixTestUI() {
+export function initMatrixTestUI() {
   const reset = document.getElementById("btnResetMatrixTest");
   if (reset) {
     reset.addEventListener("click", () => {

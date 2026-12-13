@@ -5,6 +5,12 @@
 // js/config-model.js. Der Dialog #practiceModal zeigt den Text und markiert die nächste Taste auf der Matrix der
 // richtigen Hälfte. Die Tastendrücke kommen aus handleSerialLine (KEY_PRESS und SPLIT_KEY).
 
+import * as Dactyl from "./dactyl.js";
+import { configFor, showToast, typingStatsFor } from "../app.js";
+import { PRACTICE_FIXED_TEXT, SIDE_PROFILES, buildLayerSheet, buildPracticeSteps, createPracticeSession, practiceDrillText, practiceKeyPress, practiceSpeed, practiceTextFromHeatmap } from "./config-model.js";
+import { keycodeLabel } from "./key-pairs-ui.js";
+import { sheetKeyElement } from "./layer-sheet-ui.js";
+
 let practiceSession = null;
 let practiceMissing = [];
 let practiceSheet = null;
@@ -127,7 +133,7 @@ function renderPractice() {
 }
 
 // Aufruf aus handleSerialLine (KEY_PRESS und SPLIT_KEY)
-function practiceHandleKeyPress(side, r, c, layer) {
+export function practiceHandleKeyPress(side, r, c, layer) {
   if (!practiceSession || !practiceIsOpen()) return;
   if (practiceKeyPress(practiceSession, side, r, c, layer, Date.now()) !== "ignored") renderPractice();
 }
@@ -163,7 +169,7 @@ function closePracticeDialog() {
   practiceSheet = null;
 }
 
-function initPracticeUI() {
+export function initPracticeUI() {
   const btn = document.getElementById("btnPractice");
   if (!btn) return;
   btn.addEventListener("click", openPracticeDialog);

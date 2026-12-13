@@ -2,9 +2,16 @@
 // Live Keystroke Visualizer & Combo Detection
 // =============================================================================
 
+import * as Dactyl from "./dactyl.js";
+import { activePressedKeys, configFor } from "../app.js";
+import { SIDE_PROFILES, comboKeySide, comboKeys, keyPressRole } from "./config-model.js";
+import { browserKeySides } from "./keyboard-hooks.js";
+import { DEFAULT_LAYER_NAMES } from "./keycodes.js";
+import { activeHandView, activeLayerIndex, editSide } from "./state.js";
+
 // Rolle der gedrückten Taste (keyPressRole) nach der Ebene beim Drücken; SPLIT_KEY meldet keinen Aktionscode.
 // Eine Taste ohne Belegung auf einer höheren Ebene fällt wie in der Firmware auf Ebene 0 zurück.
-function pressedKeyRole(side, r, c, pressedLayer) {
+export function pressedKeyRole(side, r, c, pressedLayer) {
   const layers = configFor(side).layers;
   const tapOf = l => { const cell = layers[l] && layers[l][r] && layers[l][r][c]; return cell ? cell.tap : "NONE"; };
   let tap = tapOf(pressedLayer === undefined ? activeLayerIndex : pressedLayer);
@@ -12,7 +19,7 @@ function pressedKeyRole(side, r, c, pressedLayer) {
   return keyPressRole(tap);
 }
 
-function triggerVisualKeyPress(r, c, keyLabel, side = editSide, pressedLayer = undefined) {
+export function triggerVisualKeyPress(r, c, keyLabel, side = editSide, pressedLayer = undefined) {
   const sideConfig = configFor(side);
   const keyId = `${side}_${r}_${c}`;
   activePressedKeys.add(keyId);
@@ -90,7 +97,7 @@ function triggerVisualKeyPress(r, c, keyLabel, side = editSide, pressedLayer = u
   }
 }
 
-function triggerVisualKeyRelease(r, c, side = editSide) {
+export function triggerVisualKeyRelease(r, c, side = editSide) {
   const keyId = `${side}_${r}_${c}`;
   activePressedKeys.delete(keyId);
 
@@ -118,7 +125,7 @@ function triggerVisualKeyRelease(r, c, side = editSide) {
 
 
 // Combos gelten je Hälfte; die Split-Ansicht prüft beide Hälften, die Einzelansicht die bearbeitete
-function checkActiveCombos() {
+export function checkActiveCombos() {
   for (const side of browserKeySides(activeHandView, editSide, Dactyl.SIDE_IDS)) {
     for (const combo of configFor(side).combos) {
       if (comboKeys(combo).every((k, i) => activePressedKeys.has(`${comboKeySide(combo, i, side)}_${k.r}_${k.c}`))) {

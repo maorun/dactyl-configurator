@@ -323,15 +323,6 @@ Rules for this file:
 - **Goal:** Use `socketserver.ThreadingMixIn` with daemon threads. Keep one lock for all writes of config, backup and profile files, and keep `with_usb_lock` for the serial port. A second flash request during a flash returns HTTP 409.
 - **Acceptance test:** `tests/test_server.py` starts a flash with a mock `arduino-cli` that waits 2 s and checks that `/api/status` answers within 200 ms. A second flash gets 409. Two parallel config writes give a valid file.
 
-### ES modules for the web app (`esModules`)
-
-- **Rank:** Maintenance model. Total 18/40 (reach 6, safety 5, speed 5, unblocks 2). Effort M. Estimate.
-- **Area:** tech-debt, app.
-- **Code:** `index.html` (`<script>` order), `app.js` (31 top-level `let`/`var`), `js/*.js`, `server.py` (`APP_MODULES`, static allowlist), `tests/test_app_logic.js` (`vm.runInContext`), `tests/test_ui_smoke.py`.
-- **Problem:** All modules are classic scripts in one global scope. The order of the `<script>` tags in `index.html` is a hidden dependency. A module can read or overwrite a global of another module without a visible import. A name collision between two modules gives no error.
-- **Goal:** Change each file in `js/` to an ES module with explicit `import` and `export`. Load only `app.js` with `<script type="module">`. Keep the shared state in one module with explicit accessors. Keep zero external runtime dependencies and no build step. Adapt the test loader to the modules.
-- **Acceptance test:** `tests/test_ui_smoke.py` starts the page without a console error. A test fails when a file in `js/` writes a property of `window` or `globalThis`. `tests/test_app_logic.js` and `tests/test_side_profiles.js` pass without a change of an assertion.
-
 ### Security headers for the local server (`securityHeaders`)
 
 - **Rank:** Maintenance model. Total 17/40 (reach 6, safety 7, speed 2, unblocks 2). Effort S. Estimate.
@@ -347,7 +338,7 @@ Rules for this file:
 - **Area:** tech-debt, app.
 - **Code:** `js/config-model.js` (4032 lines, 238 functions), `index.html`, `server.py` (`APP_MODULES`), `tests/test_app_logic.js`.
 - **Problem:** One file holds the validation, the normalization, the layout diff, the layout profiles, the layout check, the layer overview, the cheat sheet, the practice mode and the typing statistics. A change in one domain touches a file that each feature branch also changes. This causes merge conflicts and makes a review slow.
-- **Goal:** Move each section of `config-model.js` into its own DOM-free module, for example `js/config-validate.js`, `js/layout-diff.js`, `js/layout-lint.js`, `js/cheat-sheet.js` and `js/practice.js`. Keep `config-model.js` for limits, validation and normalization. Do this after `esModules`, so that each new module has explicit imports.
+- **Goal:** Move each section of `config-model.js` into its own DOM-free module, for example `js/config-validate.js`, `js/layout-diff.js`, `js/layout-lint.js`, `js/cheat-sheet.js` and `js/practice.js`. Keep `config-model.js` for limits, validation and normalization. Each new module has explicit imports (the web app uses ES modules).
 - **Acceptance test:** `node tests/test_app_logic.js` passes with the same number of tests and without a change of an assertion. `tests/test_ui_smoke.py` starts the page without a console error. A test checks that no module in `js/` has more than 1500 lines.
 
 ### Dark mode for the app (`prefers-color-scheme`)

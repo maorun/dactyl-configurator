@@ -2,6 +2,13 @@
 // Tasten-Überschreibungen (Modifier + Taste ergibt eine andere Taste), nur auf dem Master
 // =============================================================================
 
+import { activeProfile, markPendingSync, saveConfigToServer, showToast } from "../app.js";
+import { isKeyOverrideMember, isValidKeyOverride, keyOverrideLabel, normalizeKeyOverride } from "./config-model.js";
+import { renderMatrix } from "./editor.js";
+import { keycodeLabel } from "./key-pairs-ui.js";
+import { KEYCODES, KEY_OVERRIDE_MODS, MAX_KEY_OVERRIDES } from "./keycodes.js";
+import { currentConfig } from "./state.js";
+
 // Karte nur für die Hälfte mit HID-Dienst: die andere Hälfte hat keine Liste
 function keyOverridesAvailable() {
   return !!activeProfile().master;
@@ -20,7 +27,7 @@ function selectedOverrideLayerMask() {
   return mask;
 }
 
-function renderKeyOverrides() {
+export function renderKeyOverrides() {
   const card = document.getElementById("keyOverridesSection");
   const tbody = document.getElementById("keyOverridesTableBody");
   const empty = document.getElementById("emptyKeyOverridesState");
@@ -114,7 +121,7 @@ function deleteKeyOverride(idx) {
   });
 }
 
-function initKeyOverridesUI() {
+export function initKeyOverridesUI() {
   const keySel = document.getElementById("keyOverrideKeySelect");
   const replSel = document.getElementById("keyOverrideReplacementSelect");
   if (!keySel || !replSel) return;

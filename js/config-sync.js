@@ -2,6 +2,16 @@
 // Configuration Read/Write
 // =============================================================================
 
+import * as Dactyl from "./dactyl.js";
+import { activeProfile, applySettingsToInputs, clearPendingSync, configFor, markPendingSync, pendingFor, renderPendingSyncUI, saveConfigToServer, setPendingFor, showToast, updateConfigModeUI } from "../app.js";
+import { connectedSide, connectionState, disconnectBle, rejectAllPendingAcks, resolveAcksForLine, sendBleCommand, sendDeviceCommand, waitForAck } from "./ble.js";
+import { COMBO_ALL_LAYERS, COMBO_NO_KEY, MAX_COMBOS, NUM_COLS, NUM_LAYERS, NUM_ROWS, SIDE_PROFILES, buildConfigFromSnapshot, captureChordalExLine, captureListLine, captureMatrixData, chordalExNormalize, clampSetting, comboIsBilateral, comboLayerMask, comboSideFlag, comboThirdKey, comboWindowMs, createDeviceSnapshot, describeKeyActions, diffKeymap, diffSettings, isDeviceSnapshotComplete, keyOverrideLayerMask, keyOverrideModsByte, macroCommands, normalizeTriLayers, orderedCombos, sanitizeCommandText, staleLayoutState } from "./config-model.js";
+import { renderCombosTable, renderLayerButtons, renderMatrix, updateInspector } from "./editor.js";
+import { DEFAULT_LAYER_NAMES, MATRIX_DATA_FIELDS, MAX_ALT_REPEATS, MAX_KEY_OVERRIDES, MAX_KEY_PAIRS, MAX_LEADER_SEQS, MAX_MACROS, actionCodeToNumeric, keyHoldFlavor, keyQuickTap, keyTapTerm, keyToNumericActions, keyTtapCode } from "./keycodes.js";
+import { renderSyncDiffLint } from "./layout-lint-ui.js";
+import { checkNvsHeadroom, sendSerialCommand } from "./serial.js";
+import { bleConfigChar, currentConfig, editSide, isAutoSyncing, isConfigModeActive, isConnectingBle, selectedKey, serialPort, setCurrentConfig, setIsAutoSyncing } from "./state.js";
+
 // Timer, der Balken und Text nach einem Sync ausblendet. Ein neuer Sync löscht ihn, sonst blendet er dessen Anzeige aus.
 let syncProgressHideTimer = null;
 
@@ -303,13 +313,13 @@ async function writeConfigToESP32(options = {}) {
       try {
         exited = await disconnectBle();
       } finally {
-        isAutoSyncing = false;
+        setIsAutoSyncing(false);
       }
       if (syncSucceeded && exited) {
         showToast(`✅ ${profile.label} automatisch synchronisiert & getrennt! Sie tippt wieder normal.` + (nvsWarning ? ` ⚠️ ${nvsWarning}` : ""), nvsWarning ? 10000 : undefined);
       }
     } else {
-      isAutoSyncing = false;
+      setIsAutoSyncing(false);
       updateConfigModeUI(bleConfigChar ? true : previousConfigMode, false);
       if (syncSucceeded) showToast(`✅ Vollständige Konfiguration der ${profile.label} im ESP32 NVS gespeichert!` + (nvsWarning ? ` ⚠️ ${nvsWarning}` : ""), nvsWarning ? 10000 : undefined);
     }
@@ -452,7 +462,7 @@ const liveSyncQueued = new Map();
 
 // Rückgabe: true, wenn ein Sync geplant ist. Der volle Sync überträgt an die Hälfte der aktiven Verbindung
 // (BLE bevorzugt); ist das eine andere Hälfte, bleibt die Änderung bis zu deren nächstem Sync vorgemerkt.
-function requestLiveSync(side, force = false) {
+export function requestLiveSync(side, force = false) {
   if (!side || connectedSide() !== side) return false;
   if (liveSyncQueued.has(side)) {
     if (force) liveSyncQueued.set(side, true);
@@ -490,7 +500,7 @@ async function runQueuedLiveSync(side) {
 // One-Shot-Auto-Sync (BLE-Verbindung nach der Config-Combo). Während des Layout-Diffs nicht übertragen:
 // die GET_CONFIG-Zeilen fließen noch in den Snapshot, und der Benutzer entscheidet im Dialog selbst.
 // Bei autoDisconnectAfter kehrt die Tastatur trotzdem sofort in den Tastaturmodus zurück (EXIT_CONFIG).
-async function runAutoSync(options) {
+export async function runAutoSync(options) {
   await waitForStaleLayoutRead();
   if (deviceSnapshotRead || diffFlowActive) {
     showToast("Der Vergleich vor dem Speichern läuft noch. Automatische Übertragung übersprungen.");
@@ -511,15 +521,15 @@ const DEVICE_SNAPSHOT_TIMEOUT_MS = 8000;
 const DEVICE_SNAPSHOT_DRAIN_MS = 30000;
 // Hälfte, deren Konfiguration "Vom ESP32 laden" gerade liest oder im Dialog zeigt (null = kein Ladevorgang).
 // handleSerialLine übernimmt DEVICE_INFO-Einstellungen dieser Hälfte erst nach der Bestätigung.
-let deviceLoadSide = null;
+export let deviceLoadSide = null;
 // Laufende Abfrage: { side, snapshot, finish, stale }. Solange sie besteht, übernimmt handleSerialLine die Daten nicht.
 // stale = true: Abfrage abgelaufen, späte Zeilen werden nur noch verworfen.
-let deviceSnapshotRead = null;
+export let deviceSnapshotRead = null;
 // Diff-Ablauf von "Auf ESP32 speichern" läuft (Abfrage, Dialog oder Rückfrage)
-let diffFlowActive = false;
+export let diffFlowActive = false;
 
 // Leitet GET_CONFIG-Zeilen der abgefragten Hälfte in den Snapshot um. Gibt true zurück, wenn verbraucht.
-function captureDeviceSnapshotLine(line, side) {
+export function captureDeviceSnapshotLine(line, side) {
   const read = deviceSnapshotRead;
   if (!read || side !== read.side) return false;
   const prefix = line.substring(0, line.indexOf(":") + 1);
@@ -607,7 +617,7 @@ async function readDeviceSnapshot(side, withInfo = false, silent = false) {
 // Nach einer BLE- oder USB-Trennung: eine Abfrage, deren Weg weggefallen ist, sofort beenden statt bis zum
 // Timeout zu warten. Auch wenn die Hälfte noch über den anderen Weg verbunden ist: die Antwort kommt nur auf
 // dem Weg der Anfrage. writeConfigWithDiff meldet danach die Unterbrechung oder fragt nach.
-function abortDeviceSnapshotReadIfDisconnected() {
+export function abortDeviceSnapshotReadIfDisconnected() {
   const read = deviceSnapshotRead;
   if (!read || read.stale) return;
   const conn = connectionState();
@@ -617,7 +627,7 @@ function abortDeviceSnapshotReadIfDisconnected() {
 }
 
 // Zeigt den Diff im Dialog. Rückgabe: true = übertragen, false = abbrechen.
-function showSyncDiffDialog(profile, diff, options = {}) {
+export function showSyncDiffDialog(profile, diff, options = {}) {
   const modal = document.getElementById("syncDiffModal");
   const summary = document.getElementById("syncDiffSummary");
   const list = document.getElementById("syncDiffList");
@@ -695,7 +705,7 @@ function showSyncDiffDialog(profile, diff, options = {}) {
 }
 
 // "Auf ESP32 speichern": zuerst Diff zeigen, dann übertragen
-async function writeConfigWithDiff() {
+export async function writeConfigWithDiff() {
   await waitForStaleLayoutRead();
   if (isAutoSyncing || diffFlowActive) return;
   if (deviceSnapshotRead) {
@@ -730,7 +740,7 @@ async function writeConfigWithDiff() {
 // "Vom ESP32 laden": baut aus GET_CONFIG und DEVICE_INFO der verbundenen Hälfte eine komplette Config, zeigt den
 // Diff gegen die lokale Config und ersetzt sie nach der Bestätigung (Snapshot-Änderung wie ein Import).
 // Ein Snapshot mit einer ungültigen oder fehlenden Zeile ändert nichts.
-async function readConfigFromESP32() {
+export async function readConfigFromESP32() {
   await waitForStaleLayoutRead();
   // Während des Diffs würden die GET_CONFIG-Zeilen den Snapshot verfälschen oder den Vergleich veralten lassen
   if (diffFlowActive || deviceSnapshotRead) {
@@ -795,7 +805,7 @@ const staleLayoutCheckTokens = new Map();
 const staleLayoutIgnored = new Set();
 
 // side: Hälfte, deren Verbindung endet oder deren Stand sich ändert (null = alle). forget: "Ignorieren" vergessen.
-function hideStaleLayoutBanner(side = null, forget = false) {
+export function hideStaleLayoutBanner(side = null, forget = false) {
   for (const s of side ? [side] : Object.keys(SIDE_PROFILES)) {
     staleLayoutCheckTokens.set(s, (staleLayoutCheckTokens.get(s) || 0) + 1);
     if (forget) staleLayoutIgnored.delete(s);
@@ -812,7 +822,7 @@ async function waitForStaleLayoutRead() {
   }
 }
 
-async function checkStaleLayout(side) {
+export async function checkStaleLayout(side) {
   if (!side || staleLayoutIgnored.has(side)) return;
   if (isAutoSyncing || isConnectingBle || diffFlowActive || deviceSnapshotRead) return;
   if (connectedSide() !== side || pendingFor(side).length > 0) return;
@@ -830,7 +840,7 @@ async function checkStaleLayout(side) {
   banner.hidden = !state.show;
 }
 
-function setupStaleLayoutBanner() {
+export function setupStaleLayoutBanner() {
   const load = document.getElementById("btnStaleLayoutLoad");
   const ignore = document.getElementById("btnStaleLayoutIgnore");
   // Das Banner bleibt bis zum geladenen Stand (markPendingSync) oder bis "Ignorieren" stehen: ein Abbruch im Dialog ändert nichts
@@ -854,7 +864,7 @@ function applyDeviceConfig(config, profile) {
     if (selectedKey) updateInspector(selectedKey.r, selectedKey.c);
     saveConfigToServer();
   };
-  currentConfig = config;
+  setCurrentConfig(config);
   rerender();
   markPendingSync({
     type: "device_load",
@@ -864,8 +874,12 @@ function applyDeviceConfig(config, profile) {
     title: "Konfiguration vom Gerät geladen",
     description: `Komplette Konfiguration der ${profile.label} gelesen`,
     revert: () => {
-      currentConfig = oldConfig;
+      setCurrentConfig(oldConfig);
       rerender();
     }
   });
+}
+
+export function setDiffFlowActive(value) {
+  diffFlowActive = value;
 }

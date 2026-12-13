@@ -7,7 +7,11 @@ const path = require("path");
 const vm = require("vm");
 
 const root = path.join(__dirname, "..");
-const read = rel => fs.readFileSync(path.join(root, rel), "utf8");
+const { readModule, installSetters, reachableModules } = require("./module_loader");
+const readRaw = rel => fs.readFileSync(path.join(root, rel), "utf8");
+// js/*.js ist ES-Modul; readModule macht daraus vm-Skripte (tests/module_loader.js)
+const read = rel => readModule(rel, readRaw);
+installSetters(vm, readRaw);
 
 // Die Logik liegt in DactylLogic.h; der Befehlsparser (Tabelle und Handler) in DactylConfigCommands.h
 const readLogicSources = () => read("firmware/dactyl_right/DactylLogic.h") + "\n" + read("firmware/dactyl_right/DactylConfigCommands.h");
@@ -786,7 +790,10 @@ test("Diagnose: Panel in index.html, Parser in serial.js ohne Hälften-Literale"
   const ui = serial.slice(serial.indexOf("const diagByRole"), serial.indexOf("// Funkverbindung zur Sender-Hälfte"));
   assert.ok(ui.includes("SIDE_PROFILES[id].label") && !/["'][RL]["']/.test(ui));
   assert.ok(read("js/editor-events.js").includes('getElementById("btnDiagRefresh")'));
-  assert.ok(html.includes("js/editor-events.js?v=9"));
+  // Die Verdrahtung des Diagnose-Panels (editor-events.js) und der Diagnose-Teil (diagnostics-ui.js) laufen über import
+  const reachable = reachableModules(readRaw);
+  assert.ok(reachable.has("js/editor-events.js") && reachable.has("js/diagnostics-ui.js"));
+  assert.match(readRaw("app.js"), /import \{[^}]*\binitDiagnosticsUI\b[^}]*\} from "\.\/js\/diagnostics-ui\.js"/);
 });
 
 test("Diagnose: Kopfzeile markiert nur unerwartete Resets", () => {
@@ -1275,13 +1282,10 @@ test("Gemeinsame Matrix-Definition: js/matrix-constants.js, DactylMatrixConstant
   assert.match(serverPy, /"matrix-constants"/, "server.py APP_MODULES muss matrix-constants enthalten");
   assert.match(serverPy, /matrix-constants\.js/, "server.py muss js/matrix-constants.js parsen oder laden");
 
-  // 5. index.html lädt js/matrix-constants.js vor js/side-profiles.js
-  const indexHtml = read("index.html");
-  const matrixScriptIdx = indexHtml.indexOf('src="js/matrix-constants.js"');
-  const sideProfilesScriptIdx = indexHtml.indexOf('src="js/side-profiles.js');
-  assert.ok(matrixScriptIdx !== -1, "index.html muss js/matrix-constants.js einbinden");
-  assert.ok(sideProfilesScriptIdx !== -1, "index.html muss js/side-profiles.js einbinden");
-  assert.ok(matrixScriptIdx < sideProfilesScriptIdx, "js/matrix-constants.js muss vor js/side-profiles.js geladen werden");
+  // 5. js/side-profiles.js importiert js/matrix-constants.js; app.js erreicht beide über import
+  const reachable = reachableModules(readRaw);
+  assert.ok(reachable.has("js/matrix-constants.js") && reachable.has("js/side-profiles.js"), "app.js muss beide Module über import erreichen");
+  assert.match(readRaw("js/side-profiles.js"), /from "\.\/matrix-constants\.js"/, "js/side-profiles.js muss js/matrix-constants.js importieren");
 
   // 6. Seitenprofile js/side-right.js und js/side-left.js nutzen die gemeinsamen Konstanten
   const sideRightJs = read("js/side-right.js");

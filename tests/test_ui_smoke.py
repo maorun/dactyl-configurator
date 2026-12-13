@@ -237,14 +237,44 @@ class UiSmokeTest(unittest.TestCase):
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
-    def test_missing_script_tag_fails(self):
+    def test_missing_module_file_fails(self):
+        """Fehlt ein importiertes Modul, startet die Seite nicht (die Abhängigkeit steht im Import, nicht im Script-Tag)."""
+        def mutate(tmp):
+            os.remove(os.path.join(tmp, "js", "editor.js"))
+        dom, problems, refused, _ = self._broken_copy(mutate)
+        self.assertTrue(any("/js/editor.js" in line and " 404 " in line for line in refused), refused)
+        self.assertNotRegex(dom, r'<div class="key-cap[^"]*"[^>]*data-side="R"', "Die Seite darf ohne js/editor.js nicht starten")
+
+    def test_page_loads_only_app_js_as_module(self):
+        """index.html bindet genau ein Skript ein: app.js als Modul; alle anderen laden über import."""
+        html = read_text(os.path.join(ROOT, "index.html"))
+        self.assertEqual(re.findall(r'<script\b[^>]*>', html), ['<script type="module" src="app.js">'])
+
+    def test_app_js_loads_exactly_once(self):
+        """Der Browser kennt ein Modul an seiner URL. Lädt der Einstieg app.js mit Query, die Module importieren app.js ohne:
+        app.js läuft zweimal (zwei sideStore, doppelter Start). Der Server-Log zeigt jede Anfrage nach app.js."""
+        with RunningServer(ROOT) as srv:
+            load_page(find_chrome(), srv.port)
+            hits = [line for line in srv.read_log().splitlines() if re.search(r'"GET /app\.js[ ?]', line)]
+        self.assertEqual(len(hits), 1, hits)
+
+    def test_entry_url_with_query_loads_app_js_twice(self):
+        """Gegenprobe: mit ?v= am Einstieg sieht der Test zwei Anfragen."""
         def mutate(tmp):
             path = os.path.join(tmp, "index.html")
-            html, n = re.subn(r'\s*<script src="js/editor\.js[^"]*"></script>', "", read_text(path), count=1)
+            html, n = re.subn(r'src="app\.js"', 'src="app.js?v=1"', read_text(path), count=1)
             self.assertEqual(n, 1)
             write_text(path, html)
-        dom, problems, refused, _ = self._broken_copy(mutate)
-        self.assertTrue(any("initUI is not defined" in p for p in problems), problems)
+        tmp = tempfile.mkdtemp(prefix="dactyl-smoke-src-")
+        try:
+            copy_app(tmp)
+            mutate(tmp)
+            with RunningServer(tmp) as srv:
+                load_page(find_chrome(), srv.port)
+                hits = [line for line in srv.read_log().splitlines() if re.search(r'"GET /app\.js[ ?]', line)]
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+        self.assertEqual(len(hits), 2, hits)
 
     def test_missing_app_module_entry_fails(self):
         def mutate(tmp):

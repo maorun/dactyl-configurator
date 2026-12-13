@@ -2,6 +2,12 @@
 // Direct Bluetooth Keyboard Hooks (macOS HID Keydown / Keyup in Browser)
 // =============================================================================
 
+import * as Dactyl from "./dactyl.js";
+import { activePressedKeys, configFor } from "../app.js";
+import { NUM_COLS, NUM_ROWS, SIDE_PROFILES } from "./config-model.js";
+import { triggerVisualKeyPress, triggerVisualKeyRelease } from "./live-monitor.js";
+import { activeHandView, editSide } from "./state.js";
+
 const ACTION_CODE_TO_EVENT_CODES = {
   "KEY_A": ["KeyA"], "KEY_B": ["KeyB"], "KEY_C": ["KeyC"], "KEY_D": ["KeyD"],
   "KEY_E": ["KeyE"], "KEY_F": ["KeyF"], "KEY_G": ["KeyG"], "KEY_H": ["KeyH"],
@@ -135,7 +141,7 @@ function resolveKeyForSide(config, profile, heldLayer, e) {
 // Hälften, die ein Browser-Tastendruck treffen kann. macOS sieht beide Hälften als eine Tastatur, und der
 // Code sagt nicht, welche Hälfte gedrückt wurde. Die Split-Ansicht prüft deshalb jede Hälfte, die
 // Einzelansicht nur die bearbeitete. Ein Code auf beiden Hälften leuchtet auf beiden auf.
-function browserKeySides(handView, editedSide, sideIds) {
+export function browserKeySides(handView, editedSide, sideIds) {
   return handView === "both" ? [...sideIds] : [editedSide];
 }
 
@@ -172,13 +178,13 @@ function findLayerTriggerKey(targetLayer, side = editSide) {
 // loslässt (auch wenn sich die gehaltene Ebene oder die Ansicht zwischenzeitlich geändert hat)
 const browserHeldKeys = new Map();
 
-function isEditableTarget(target) {
+export function isEditableTarget(target) {
   if (!target) return false;
   const tag = target.tagName;
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
 }
 
-function setupBrowserKeyboardHooks() {
+export function setupBrowserKeyboardHooks() {
   const releaseHeld = (code) => {
     const held = browserHeldKeys.get(code);
     if (!held) return;

@@ -185,7 +185,7 @@ def js_str(s):
 def render_js(entries):
     L = [f"// {HEADER}", "// Aktionstabelle der Web-App: Codes, Flags und Gruppen (Quelle: firmware/dactyl_right/actions.json).", ""]
     L.append("// Name -> Code; die Aliase ACT_<Name> gibt es nur fuer die Maus-Aktionen (wie im Server)")
-    L.append("const GENERATED_ACTION_CODES = {")
+    L.append("export const GENERATED_ACTION_CODES = {")
     items = []
     for e in entries:
         if not e["inKeyTable"]:
@@ -221,64 +221,64 @@ def render_js(entries):
     L.append("};")
     L += ["""
 // Eintrag zu einem Namen (auch mit dem Praefix ACT_); undefined fuer jeden anderen Wert
-function actionMeta(code) {
+export function actionMeta(code) {
   const name = String(code || "").replace(/^ACT_/, "");
   return Object.prototype.hasOwnProperty.call(ACTION_META, name) ? ACTION_META[name] : undefined;
 }
 
-function actionInGroup(code, group) {
+export function actionInGroup(code, group) {
   const m = actionMeta(code);
   return !!m && m.groups.includes(group);
 }
 
 // Combo-Aktion erlaubt? Unbekannte Namen (Tasten, Zeichen) sind erlaubt
-function actionComboAllowed(code) {
+export function actionComboAllowed(code) {
   const m = actionMeta(code);
   return !m || m.comboAllowed;
 }
 
 // Begruendung, warum eine Aktion kein Combo-Ziel ist ("keine Mausbewegung"), sonst ""
-function actionComboDenyText(code) {
+export function actionComboDenyText(code) {
   const m = actionMeta(code);
   return m && !m.comboAllowed ? m.comboDenyText : "";
 }
 
 // Text fuer eine Aktion, die nur der Master hat ("BLE-Host-Slots (HOST_1 .. HOST_3) gelten"), sonst ""
-function actionMasterOnlyText(code) {
+export function actionMasterOnlyText(code) {
   const m = actionMeta(code);
   return m && m.masterOnly ? m.masterOnlyText : "";
 }
 
-function actionIsMasterOnly(code) {
+export function actionIsMasterOnly(code) {
   const m = actionMeta(code);
   return !!m && m.masterOnly;
 }
 
-function actionComboKeyPressOnly(code) {
+export function actionComboKeyPressOnly(code) {
   const m = actionMeta(code);
   return !!m && m.comboKeyPressOnly;
 }
 
 // true, wenn die Aktion eine eigene Meldung fuer "nur KEY_PRESS" hat (Layer Lock)
-function actionHasOwnComboKeyPressOnlyText(code) {
+export function actionHasOwnComboKeyPressOnlyText(code) {
   const m = actionMeta(code);
   return !!m && m.comboKeyPressOnly && !!m.comboKeyPressOnlyText;
 }
 
 // Meldung, wenn die Aktion nur mit KEY_PRESS als Combo geht und ein anderes Verhalten gewaehlt ist
-function actionComboKeyPressOnlyText(code) {
+export function actionComboKeyPressOnlyText(code) {
   const m = actionMeta(code);
   return m && m.comboKeyPressOnly ? (m.comboKeyPressOnlyText || "Diese Aktion funktioniert nur mit dem Verhalten \\"Einzeltaste senden\\".") : "";
 }
 
-function actionComboNoModifierHold(code) {
+export function actionComboNoModifierHold(code) {
   const m = actionMeta(code);
   return !!m && m.comboNoModifierHold;
 }
 """]
     for g in all_groups(entries):
         if any(e["inKeyTable"] and g in e["row"].get("groups", []) for e in entries):
-            L.append(f"function is{g}Code(code) {{ return actionInGroup(code, {js_str(g)}); }}")
+            L.append(f"export function is{g}Code(code) {{ return actionInGroup(code, {js_str(g)}); }}")
     return "\n".join(L).rstrip("\n") + "\n"
 
 

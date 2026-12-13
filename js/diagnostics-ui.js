@@ -4,9 +4,16 @@
 // Die Firmware meldet jede Schalteränderung beider Hälften als MATRIX_RAW:<Seite>,<Zeile>,<Spalte>,<1|0>, nur über
 // USB-Serial. Die Zeilen parst js/serial.js (handleSerialLine); der Zustand und das Raster liegen hier.
 
-const matrixRawState = createMatrixRawState();
+import * as Dactyl from "./dactyl.js";
+import { showToast } from "../app.js";
+import { connectionState } from "./ble.js";
+import { COMBO_STAGGER_MIN_CHORDS, NUM_COLS, NUM_ROWS, SIDE_PROFILES, computeComboStaggerSuggestion, createMatrixRawState, isWiredSwitch, resetMatrixRawState } from "./config-model.js";
+import { sendSerialCommand } from "./serial.js";
+import { editSide } from "./state.js";
 
-function renderMatrixRaw() {
+export const matrixRawState = createMatrixRawState();
+
+export function renderMatrixRaw() {
   const halves = document.getElementById("matrixRawHalves");
   const total = document.getElementById("matrixRawTotal");
   const button = document.getElementById("btnMatrixTest");
@@ -83,14 +90,14 @@ async function startMatrixRawTest() {
 }
 
 // Test beenden. notify = false: nur den Zustand lösen (USB getrennt, die Firmware beendet den Test dann selbst)
-function stopMatrixRawTest(notify = true) {
+export function stopMatrixRawTest(notify = true) {
   if (!matrixRawState.active) return Promise.resolve(false);
   matrixRawState.active = false;
   if (typeof document !== "undefined") renderMatrixRaw();
   return notify && connectionState().serialUp ? sendSerialCommand("TEST_MATRIX 0") : Promise.resolve(false);
 }
 
-function initDiagnosticsUI() {
+export function initDiagnosticsUI() {
   const button = document.getElementById("btnMatrixTest");
   if (button) {
     button.addEventListener("click", () => (matrixRawState.active ? stopMatrixRawTest() : startMatrixRawTest()));
@@ -119,13 +126,13 @@ function initDiagnosticsUI() {
 // Die Zeile kommt nur vom Master und nur über USB-Serial; endet die USB-Verbindung, gilt der Wert nicht mehr.
 let bleRssiDbm = null;
 
-function noteBleRssi(dbm) {
+export function noteBleRssi(dbm) {
   if (dbm === undefined) return;
   bleRssiDbm = dbm;
   renderBleRssi();
 }
 
-function forgetBleRssi() {
+export function forgetBleRssi() {
   // Der Wert kommt nur über USB vom Master: er bleibt gültig, solange diese Verbindung besteht
   if (Dactyl.splitLinkStaysValid(connectionState())) return;
   bleRssiDbm = null;
@@ -153,7 +160,7 @@ const COMBO_STAGGER_MAX_SAMPLES = 5000;
 const comboStagger = { recording: false, side: null, presses: [], result: null };
 
 // bounced = true: ein geprellter Druck ist kein Tastendruck des Akkords (siehe recordMatrixBounce)
-function feedComboStagger(side, evt, bounced = false, transport = "usb") {
+export function feedComboStagger(side, evt, bounced = false, transport = "usb") {
   // MATRIX: kommt nur über USB; eine BLE-Zeile zählt nicht
   if (transport !== "usb") return;
   if (!comboStagger.recording || !evt.pressed || evt.t === undefined) return;
@@ -176,7 +183,7 @@ function feedComboStagger(side, evt, bounced = false, transport = "usb") {
 }
 
 // Messung beenden (Schließen des Panels, Seitenwechsel, USB getrennt) und auswerten
-function stopComboStagger() {
+export function stopComboStagger() {
   comboStagger.recording = false;
   renderComboStagger();
 }

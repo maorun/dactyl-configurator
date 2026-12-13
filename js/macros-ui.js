@@ -2,7 +2,17 @@
 // Makros (1 Taste = Folge aus Tippen, Drücken, Loslassen und Pausen)
 // =============================================================================
 
-const MACRO_STEP_LABELS = { tap: "Tippen", down: "Drücken", up: "Loslassen", pause: "Pause", repeat: "Wiederholen" };
+import { markPendingSync, saveConfigToServer, showToast } from "../app.js";
+import { connectionState, resolveAcksForLine, waitForAck } from "./ble.js";
+import { MACRO_PRESETS, applyMacroPreset, buildMacroExport, hasValidMacroRepeats, isMacroConsumerCode, isMacroUsed, isStandardKeyOrModifier, isValidMacro, isValidMacroStep, macroDebugPlan, macroSaveIndex, macroStepCommand, normalizeMacroStep, parseMacroImport, removeMacroAt, restoreMacroAt, sanitizeCommandText, textToMacroSteps } from "./config-model.js";
+import { OPTIONAL_ACTION_PREFIX, appendDeMacCharGroup, applySelectFilter, clearSelectFilter, openOnScreenPickerForSelect, renderMatrix, updateInspector } from "./editor.js";
+import { keycodeLabel } from "./key-pairs-ui.js";
+import { KEYCODES, MACRO_MAX_PAUSE_MS, MACRO_REPEAT_MAX_COUNT, MAX_MACROS, MAX_MACRO_STEPS } from "./keycodes.js";
+import { renderLeaderSequences } from "./leader-ui.js";
+import { sendSerialCommand } from "./serial.js";
+import { currentConfig, editSide, selectedKey } from "./state.js";
+
+export const MACRO_STEP_LABELS = { tap: "Tippen", down: "Drücken", up: "Loslassen", pause: "Pause", repeat: "Wiederholen" };
 
 // Editor-Zustand: Index des bearbeiteten Makros (-1 = neues Makro) und Arbeitskopie der Schritte
 let macroEditIndex = -1;
@@ -51,7 +61,7 @@ function refreshMacroOptions() {
   });
 }
 
-function renderMacros() {
+export function renderMacros() {
   // Laden, Import, Undo oder Wechsel der Hälfte: ein Entwurf zu einer anderen Liste darf nicht stehen bleiben
   if (macroEditSide !== null && (macroEditSide !== editSide || macroSaveIndex(currentConfig.macros, macroEditIndex) === null)) {
     closeMacroEditor();
@@ -125,9 +135,7 @@ function renderMacroDraftSteps() {
       oskBtn.textContent = "🎹";
       oskBtn.title = "Taste per On-Screen-Tastatur ändern";
       oskBtn.addEventListener("click", () => {
-        if (typeof openOnScreenPickerForSelect === "function") {
-          openOnScreenPickerForSelect(stepSelect);
-        }
+        openOnScreenPickerForSelect(stepSelect);
       });
       li.appendChild(oskBtn);
     }
@@ -251,7 +259,7 @@ function openMacroEditor(idx) {
   renderMacroDraftSteps();
 }
 
-function closeMacroEditor() {
+export function closeMacroEditor() {
   stopMacroDebug(true);
   const editor = document.getElementById("macroEditor");
   if (editor) editor.style.display = "none";
@@ -278,7 +286,7 @@ function updateMacroDebugUI() {
 
 // Beendet den Test und lässt gehaltene Tasten los (release = false: Port schon weg, nichts zu senden)
 // Rückgabe: Promise des Sendens, damit ein Trennen des Ports auf RELEASE wartet
-function stopMacroDebug(release = true, reason = "") {
+export function stopMacroDebug(release = true, reason = "") {
   if (!macroDebug) return Promise.resolve(false);
   macroDebug = null;
   const sent = release && connectionState().serialUp ? sendSerialCommand("DEBUG_MACRO_STEP RELEASE") : Promise.resolve(false);
@@ -492,7 +500,7 @@ function importMacroFromFile(file) {
   reader.readAsText(file);
 }
 
-function initMacrosUI() {
+export function initMacrosUI() {
   const codeSel = document.getElementById("macroStepCode");
   if (!codeSel) return;
   // Makroschritte: Tasten mit Code 1..255 (normale Tasten und Modifier) und Consumer-Tasten (Media, Globe, Systemtasten)

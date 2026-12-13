@@ -4,7 +4,12 @@
 // Das Datenmodell (buildLayerSheet) liegt DOM-frei in js/config-model.js. Der Dialog #layerSheetModal zeigt das
 // Blatt; "Drucken" ruft den Druckdialog der App auf (@media print in style.css druckt nur das Blatt).
 
-function sheetKeyElement(key) {
+import * as Dactyl from "./dactyl.js";
+import { configFor } from "../app.js";
+import { SIDE_PROFILES, buildLayerSheet } from "./config-model.js";
+import { keycodeLabel } from "./key-pairs-ui.js";
+
+export function sheetKeyElement(key) {
   const el = document.createElement("div");
   el.className = "sheet-key";
   if (!key.exists) {
@@ -100,7 +105,7 @@ function closeLayerSheetDialog() {
   document.body.classList.remove("layer-sheet-open");
 }
 
-function initLayerSheetUI() {
+export function initLayerSheetUI() {
   const btn = document.getElementById("btnLayerSheet");
   if (!btn) return;
   btn.addEventListener("click", openLayerSheetDialog);

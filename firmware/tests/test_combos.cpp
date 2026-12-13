@@ -2121,7 +2121,7 @@ TEST(test_bilateral_combo_new_press_after_a_lost_release_restamps_the_time) {
   setUpBilateralMaster();
   comboRemoteKey(2, 1, true, 0, 1000);
   comboRemoteKey(2, 1, true, 0, 1030);
-  assert(remoteComboTime[2][1] == 1000);
+  assert(comboRemote.time[2][1] == 1000);
 }
 
 TEST(test_bilateral_combo_refresh_of_a_long_held_left_key_never_forms_a_combo) {
@@ -2130,7 +2130,7 @@ TEST(test_bilateral_combo_refresh_of_a_long_held_left_key_never_forms_a_combo) {
   comboRemoteKey(2, 1, true, 0, 1000);                       // Druck
   // Auffrischungen alle 200 ms ändern die Zeit nicht, auch nicht über COMBO_WINDOW_MAX hinaus
   for (unsigned long t = 1200; t <= 2000; t += 200) comboRemoteKey(2, 1, true, 0, t, 1 + (uint8_t)((t - 1000) / 100));
-  assert(remoteComboTime[2][1] == 1000);
+  assert(comboRemote.time[2][1] == 1000);
   setMillis(2010);
   pressKey(2, 2);
   checkUserCombos();

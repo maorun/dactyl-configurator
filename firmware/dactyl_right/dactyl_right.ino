@@ -214,6 +214,7 @@ void keepAwakeStop();
 void ttReset();
 void clearStatePress();
 void deepSleepClear();
+void comboRemoteClear();
 void keyLockReleaseAll();
 void swapClearAll();
 void dynamicMacroReset();
@@ -367,6 +368,7 @@ void enterStandby() {
     numWordReset();
     ttReset();         // Standby löst die Tapping-Term-Tasten
     deepSleepClear();  // Standby verwirft eine vorgemerkte Deep-sleep-Anforderung
+    comboRemoteClear();  // Standby verwirft die gemeldeten Tasten der Hälften-Combos
     autoMouseStop();
     setCpuFrequencyMhz(80);
     bleKeyboard.setStandbyMode(true);

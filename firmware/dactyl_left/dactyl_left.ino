@@ -162,6 +162,7 @@ void oslClearAll();
 void numWordReset();
 void ttReset();
 void deepSleepClear();
+void comboRemoteClear();
 void swapClearAll();
 static void queueSplitLayerRelease();
 
@@ -243,6 +244,7 @@ void enterStandby() {
     numWordReset();
     ttReset();         // Standby löst die Tapping-Term-Tasten
     deepSleepClear();  // Standby verwirft eine vorgemerkte Deep-sleep-Anforderung
+    comboRemoteClear();  // Standby verwirft die gemeldeten Tasten der Hälften-Combos
     autoMouseStop();
     applyLeftWakeWindow(true);
     Serial.println("[POWER] Inaktivität erreicht -> Standby aktiv (gedrosselter Matrix-Scan, CPU bleibt 240 MHz)");

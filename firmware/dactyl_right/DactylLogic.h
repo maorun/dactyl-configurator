@@ -357,48 +357,17 @@ bool comboKeyIsLocal(uint8_t i, uint8_t k) {
   return left == (DEVICE_IS_LEFT != 0);
 }
 
-// Linke Tasten einer Hälften-Combo, die der Master gemeldet hat (SPLIT_OP_COMBO_KEY): gedrückt, Ebene + 1 beim Druck
-// und Empfangszeit. Nur der Master füllt sie. Ein Linkverlust oder RELEASE_ALL der linken Hälfte löscht sie.
-bool remoteComboDown[NUM_ROWS][NUM_COLS] = {};
-uint8_t remoteComboLayer1[NUM_ROWS][NUM_COLS] = {};
-unsigned long remoteComboTime[NUM_ROWS][NUM_COLS] = {};
-
-void comboRemoteClear() {
-  memset(remoteComboDown, 0, sizeof(remoteComboDown));
-  memset(remoteComboLayer1, 0, sizeof(remoteComboLayer1));
-  memset(remoteComboTime, 0, sizeof(remoteComboTime));
-}
-
-// refreshAge: 0 = neuer Druck, sonst Auffrischung einer gehaltenen Taste (1 + Alter in 100 ms, splitComboKeyRefreshAge).
-// Eine Auffrischung ändert die Zeit einer gehaltenen Taste nie. Hat der Master den Zustand gelöscht, stempelt sie mit dem
-// gemeldeten Alter zurück: eine lange gehaltene Taste (zum Beispiel Shift) bildet so nie eine Combo.
-void comboRemoteKey(uint8_t r, uint8_t c, bool pressed, uint8_t layer, unsigned long now, uint8_t refreshAge = 0) {
-  if (r >= NUM_ROWS || c >= NUM_COLS) return;
-  if (pressed && refreshAge >= 1) {
-    if (!remoteComboDown[r][c]) remoteComboTime[r][c] = now - (unsigned long)(refreshAge - 1) * 100UL - (refreshAge - 1 >= SPLIT_COMBO_KEY_AGE_MAX ? COMBO_WINDOW_MAX : 0);
-    remoteComboDown[r][c] = true;
-    remoteComboLayer1[r][c] = (uint8_t)((layer & 7) + 1);
-  } else if (pressed) {
-    // Ein Retry-Duplikat eines gehaltenen Drucks ändert die Zeit nicht. Ein Druck, der nach mehr als COMBO_WINDOW_MAX folgt,
-    // ist ein neuer Druck (das Loslassen ging verloren): er stempelt neu, sonst fiele die Combo nie ins Fenster.
-    if (!remoteComboDown[r][c] || (unsigned long)(now - remoteComboTime[r][c]) > COMBO_WINDOW_MAX) remoteComboTime[r][c] = now;
-    remoteComboDown[r][c] = true;
-    remoteComboLayer1[r][c] = (uint8_t)((layer & 7) + 1);
-  } else {
-    remoteComboDown[r][c] = false;
-    remoteComboLayer1[r][c] = 0;
-  }
-}
+#include "DactylCombos.h"
 
 // true, wenn Taste k der Combo i gedrückt ist (lokal: Matrix, andere Hälfte: gemeldeter Zustand)
 bool comboKeyPressed(uint8_t i, uint8_t k) {
   uint8_t r = comboKeyRow(i, k), c = comboKeyCol(i, k);
-  return comboKeyIsLocal(i, k) ? keyState[r][c] : remoteComboDown[r][c];
+  return comboKeyIsLocal(i, k) ? keyState[r][c] : comboRemote.down[r][c];
 }
 
 unsigned long comboKeyTime(uint8_t i, uint8_t k) {
   uint8_t r = comboKeyRow(i, k), c = comboKeyCol(i, k);
-  return comboKeyIsLocal(i, k) ? keyPressTime[r][c] : remoteComboTime[r][c];
+  return comboKeyIsLocal(i, k) ? keyPressTime[r][c] : comboRemote.time[r][c];
 }
 
 // true, wenn (r, c) eine Taste dieser Hälfte in der Combo i ist (zwei oder drei Tasten; eine Taste der anderen Hälfte nie)
@@ -493,7 +462,7 @@ void comboRemoteNoteKey(uint8_t r, uint8_t c, bool pressed, uint8_t layer) {
 uint8_t comboKeyLayerOf(uint8_t i, uint8_t k) {
   uint8_t r = comboKeyRow(i, k), c = comboKeyCol(i, k);
   if (comboKeyIsLocal(i, k)) return comboLayerForKey(r, c);
-  return remoteComboLayer1[r][c] > 0 ? (uint8_t)(remoteComboLayer1[r][c] - 1) : 0;
+  return comboRemote.layer1[r][c] > 0 ? (uint8_t)(comboRemote.layer1[r][c] - 1) : 0;
 }
 
 // true, wenn alle Tasten der Combo i auf einer Ebene der Maske gedrückt wurden: nur dann wurden sie gepuffert
@@ -831,6 +800,7 @@ void oslClearAll() {
   tapToggleReset();
   keepAwakeStop();
   deepSleepClear();
+  comboRemoteClear();
   // Die Leader-Erfassung endet an denselben Stellen
   leaderReset();
   uint8_t before = getActiveLayer();

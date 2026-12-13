@@ -588,53 +588,7 @@ void tapToggleRelease(uint8_t l, unsigned long now) {
   tapToggleReleaseMs[l] = now;
 }
 
-// -----------------------------------------------------------------------------
-// Tapping-Term-Tasten (ACT_TT_UP, ACT_TT_DOWN)
-// -----------------------------------------------------------------------------
-// Ein Tipp auf TT_UP / TT_DOWN ändert tappingTermMs dieser Hälfte um TT_STEP_MS innerhalb TAPPING_TERM_MIN_MS..MAX_MS, nur im RAM.
-// Der Tipp wirkt beim Loslassen. Werden beide Tasten zugleich gehalten, wirkt keine als Tipp; nach TT_SAVE_HOLD_MS speichert
-// ttExpire den Wert im NVS. Ohne Speichern gilt nach einem Neustart wieder der NVS-Wert.
-bool saveTappingTermToNVS(uint16_t ms);
-bool ttUpHeld = false;
-bool ttDownHeld = false;
-bool ttChord = false;             // beide Tasten waren zugleich gehalten (kein Tipp, bis beide losgelassen sind)
-bool ttSaved = false;
-unsigned long ttChordMs = 0;
-
-void ttReset() {
-  ttUpHeld = ttDownHeld = ttChord = ttSaved = false;
-}
-
-void ttPress(uint16_t a, unsigned long now) {
-  if (a == ACT_TT_UP) ttUpHeld = true; else ttDownHeld = true;
-  if (ttUpHeld && ttDownHeld) {
-    ttChord = true;
-    ttSaved = false;
-    ttChordMs = now;
-  }
-}
-
-void ttRelease(uint16_t a) {
-  if (!(a == ACT_TT_UP ? ttUpHeld : ttDownHeld)) return;   // nach ttReset (RELEASE_ALL) ändert das späte Loslassen nichts
-  bool wasChord = ttChord;
-  if (a == ACT_TT_UP) ttUpHeld = false; else ttDownHeld = false;
-  if (!wasChord) {
-    int next = (int)tappingTermMs + (a == ACT_TT_UP ? TT_STEP_MS : -TT_STEP_MS);
-    if (next < TAPPING_TERM_MIN_MS) next = TAPPING_TERM_MIN_MS;
-    if (next > TAPPING_TERM_MAX_MS) next = TAPPING_TERM_MAX_MS;
-    tappingTermMs = (uint16_t)next;
-    Serial.printf("TAPPING_TERM: %u ms (RAM)\n", (unsigned)tappingTermMs);
-  }
-  if (!ttUpHeld && !ttDownHeld) { ttChord = false; ttSaved = false; }
-}
-
-// Aufruf in loop(): beide Tasten TT_SAVE_HOLD_MS gehalten speichern den Wert einmal
-void ttExpire(unsigned long now) {
-  if (!ttChord || ttSaved || !ttUpHeld || !ttDownHeld) return;
-  if ((unsigned long)(now - ttChordMs) < TT_SAVE_HOLD_MS) return;
-  ttSaved = true;
-  saveTappingTermToNVS(tappingTermMs);
-}
+#include "DactylTappingTermTune.h"
 
 #include "DactylKeepAwake.h"
 

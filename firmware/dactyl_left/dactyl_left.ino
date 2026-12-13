@@ -160,6 +160,7 @@ void stopMacro(bool releaseKeys);
 void resetMouseMove();
 void oslClearAll();
 void numWordReset();
+void ttReset();
 void deepSleepClear();
 void swapClearAll();
 static void queueSplitLayerRelease();
@@ -241,6 +242,7 @@ void enterStandby() {
     isStandby = true;
     swapClearAll();
     numWordReset();
+    ttReset();         // Standby löst die Tapping-Term-Tasten
     autoMouseStop();
     applyLeftWakeWindow(true);
     Serial.println("[POWER] Inaktivität erreicht -> Standby aktiv (gedrosselter Matrix-Scan, CPU bleibt 240 MHz)");

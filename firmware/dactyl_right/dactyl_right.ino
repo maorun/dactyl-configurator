@@ -211,6 +211,7 @@ void resetMouseMove();
 void oslClearAll();
 void numWordReset();
 void keepAwakeStop();
+void ttReset();
 void clearStatePress();
 void deepSleepClear();
 void keyLockReleaseAll();
@@ -365,6 +366,7 @@ void enterStandby() {
     swapClearAll();
     keepAwakeStop();   // Standby beendet Keep-awake
     numWordReset();
+    ttReset();         // Standby löst die Tapping-Term-Tasten
     autoMouseStop();
     setCpuFrequencyMhz(80);
     bleKeyboard.setStandbyMode(true);

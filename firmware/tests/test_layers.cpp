@@ -1049,9 +1049,9 @@ TEST(test_tt_keys_long_press_of_both_saves_to_nvs) {
 TEST(test_tt_keys_reset_on_release_all_and_abort_leader) {
   ttSetup();
   setMillis(1000); pressKey(5, 0, true); pressKey(5, 1, true);
-  assert(ttChord && ttUpHeld && ttDownHeld);
+  assert(ttTune.chord && ttTune.upHeld && ttTune.downHeld);
   oslClearAll();                                    // RELEASE_ALL, Link- oder Host-Verlust
-  assert(!ttChord && !ttUpHeld && !ttDownHeld);
+  assert(ttTune == TappingTermTuneState());
   setMillis(1100); pressKey(5, 0, false); pressKey(5, 1, false);
   assert(tappingTermMs == 200);                     // spätes Loslassen ändert nichts
   setMillis(3000); ttExpire(3000);
@@ -1158,6 +1158,26 @@ TEST(test_keep_awake_state_resets_through_central_reset) {
   keepAwake.lastMs = 99;
   keepAwakeStop();                                   // enterStandby() in dactyl_right.ino
   assert(keepAwake == KeepAwakeState());
+}
+
+// logicHeaderSplit: der Zustand der Tapping-Term-Tasten (TappingTermTuneState) fällt über den zentralen Pfad oslClearAll()
+// (RELEASE_ALL, CLEAR_STATE, Link-Ausfall, Host-Verlust, Config Mode) und über ttReset() im Standby auf den Ausgangswert
+TEST(test_tapping_term_tune_state_resets_through_central_reset) {
+  ttSetup();
+  assert(ttTune == TappingTermTuneState());         // Ausgangswert
+  setMillis(1000); pressKey(5, 0, true); pressKey(5, 1, true);
+  assert(ttTune.upHeld && ttTune.downHeld && ttTune.chord && ttTune.chordMs == 1000);
+  oslClearAll();
+  assert(ttTune == TappingTermTuneState());
+  // Zustand, den kein Loslassen löscht, bleibt ohne reset() stehen
+  ttTune.saved = true;
+  ttTune.chordMs = 4242;
+  oslClearAll();
+  assert(ttTune == TappingTermTuneState());
+  ttTune.upHeld = true;
+  ttTune.chordMs = 99;
+  ttReset();                                        // enterStandby() in beiden Sketches
+  assert(ttTune == TappingTermTuneState());
 }
 
 // Eine von Hand gelöste Num-Word-Ebene (TG, Layer Lock, Timeout) beendet Num Word; der Zustand fällt dabei ganz auf den Ausgangswert

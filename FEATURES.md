@@ -245,11 +245,11 @@ Rules for this file:
 ### Tapping term tune keys (`ACT_TT_UP`, `ACT_TT_DOWN`)
 
 - `ACT_TT_UP` (`0x18E`, app name `TT_UP`, keycap label `TT+`) and `ACT_TT_DOWN` (`0x18F`, app name `TT_DOWN`, keycap label `TT-`) change `tappingTermMs` of the half during real typing. The user does not open the app to find a good value.
-- A tap acts on the release: `TT_UP` adds and `TT_DOWN` subtracts `TT_STEP_MS` (10 ms), clamped to `TAPPING_TERM_MIN_MS..TAPPING_TERM_MAX_MS` (`100..500`). The change lives in RAM only (`ttRelease` in `DactylLogic.h`). A reboot without a save restores the NVS value (`tap_term`).
+- A tap acts on the release: `TT_UP` adds and `TT_DOWN` subtracts `TT_STEP_MS` (10 ms), clamped to `TAPPING_TERM_MIN_MS..TAPPING_TERM_MAX_MS` (`100..500`). The change lives in RAM only (`ttRelease` in `DactylTappingTermTune.h`). A reboot without a save restores the NVS value (`tap_term`).
 - Hold both keys of the same half for `TT_SAVE_HOLD_MS` (1000 ms): `ttExpire` in `loop()` saves the value once with `saveTappingTermToNVS`. While both keys are held, and until both are released, neither key counts as a tap. A single key held for a long time is still a tap on release.
 - Put `TT_UP` and `TT_DOWN` on plain keys (a tap action without hold or double-tap action). A key with a hold or double-tap action decides at the release, so it cannot take part in the save chord. A second press of one key while the other stays held starts a new chord and saves again after `TT_SAVE_HOLD_MS`.
 - The keys keep Num Word on (`isNumWordKeepAction`), so the user can tune the term during a number run.
-- Each half has its own value and its own keys. The keys send nothing to the host. `oslClearAll` (`RELEASE_ALL`, link loss, host loss, config mode) resets the key state; a late release then changes nothing. The Leader capture ends on these keys.
+- Each half has its own value and its own keys. The keys send nothing to the host. The state lives in `TappingTermTuneState` (`ttTune`). `oslClearAll` (`RELEASE_ALL`, link loss, host loss, config mode) and standby (`ttReset()`) reset the key state; a late release then changes nothing. The Leader capture ends on these keys.
 - The keys are no combo action: `ADD_COMBO`, `server.py` (`TT_CPP`) and the app reject them. `REPEAT` does not repeat them. A later full sync from the app writes the app value with `SET_TAPPING_TERM` and replaces a tuned value.
 - Codes in `DactylCommon.h`, `server.py` and `js/keycodes.js` must match; tests compare them. `DACTYL_FW_VERSION` is 44; flash both halves.
 

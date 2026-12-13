@@ -2606,6 +2606,33 @@ TEST(test_prior_idle_reset_clears_last_press) {
   assert(!priorKeyValid && !priorKeyRecent(1010));
 }
 
+// Die Ereignis-Warteschlange (DeferredKeyQueue, DactylTapHold.h): reset() stellt den Standardwert her; resetTapHold() ruft es.
+TEST(test_deferred_queue_reset_restores_default) {
+  resetState();
+  assert(deferredQueue == DeferredKeyQueue());
+  assert(deferredQueuePush(2, 1, true, 100) && deferredQueuePush(2, 1, false, 120));
+  deferredQueue.replaying = true;
+  assert(!(deferredQueue == DeferredKeyQueue()));
+  deferredQueue.reset();
+  assert(deferredQueue == DeferredKeyQueue());
+  // resetTapHold() leert die Warteschlange mit
+  assert(deferredQueuePush(3, 2, true, 5));
+  deferredQueue.replaying = true;
+  resetTapHold();
+  assert(deferredQueue == DeferredKeyQueue());
+  assert(!deferredKeysWaiting());
+}
+
+// Bewusste Ausnahme: oslClearAll() (RELEASE_ALL, CLEAR_STATE, Standby) lässt die Warteschlange unberührt, wie vor der
+// Extraktion. Ein Druck, der auf eine offene Mod-Tap-Entscheidung wartet, geht dabei nicht verloren.
+TEST(test_deferred_queue_survives_osl_clear_all) {
+  resetState();
+  assert(deferredQueuePush(2, 1, true, 100));
+  oslClearAll();
+  assert(deferredQueue.count == 1 && deferredQueueHasPress(2, 1));
+  resetTapHold();
+}
+
 TEST(test_prior_idle_command_nvs_and_info) {
   resetState();
   handleConfigCommand("SET_PRIOR_IDLE 501", false);

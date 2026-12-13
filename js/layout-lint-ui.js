@@ -3,6 +3,14 @@
 // =============================================================================
 // Die Prüfung selbst (lintLayouts) liegt DOM-frei in js/config-model.js. Sie blockiert nichts.
 
+import * as Dactyl from "./dactyl.js";
+import { configFor, markPendingSync, saveConfigToServer, showToast } from "../app.js";
+import { SIDE_PROFILES, clearAbsentKeyActions, lintLayouts } from "./config-model.js";
+import { renderMatrix, switchEditSide } from "./editor.js";
+import { keycodeLabel } from "./key-pairs-ui.js";
+import { firmwareVersions } from "./serial.js";
+import { editSide } from "./state.js";
+
 // Prüft die Konfigurationen beider Hälften gemeinsam (sie teilen die aktive Ebene).
 // Die Prüfung ist eine Hilfe: ein Fehler darin (z. B. durch eine fremde Konfiguration) darf weder die Matrix noch
 // den Diff noch das Flashen stoppen. Dann gibt es keinen Befund.
@@ -11,7 +19,7 @@ function currentLayoutLint() {
     const configs = {};
     for (const side of Dactyl.SIDE_IDS) configs[side] = configFor(side);
     // Firmware-Stand je Hälfte (serial.js); noch nicht gemeldet = unbekannt
-    const fw = typeof firmwareVersions !== "undefined" ? firmwareVersions.status().versions : {};
+    const fw = firmwareVersions.status().versions;
     return lintLayouts(configs, SIDE_PROFILES, keycodeLabel, fw);
   } catch (e) {
     console.warn("Layout-Prüfung fehlgeschlagen:", e);
@@ -125,7 +133,7 @@ function layoutLintCounts(findings) {
 }
 
 // Zeichnet die Liste im Matrix-Tab neu (aufgerufen am Ende von renderMatrix); ohne Befund bleibt sie verborgen
-function renderLayoutLint() {
+export function renderLayoutLint() {
   const panel = document.getElementById("layoutLintPanel");
   const summary = document.getElementById("layoutLintSummary");
   const list = document.getElementById("layoutLintList");
@@ -139,7 +147,7 @@ function renderLayoutLint() {
 }
 
 // Warnungen (ohne Hinweise) für den Layout-Diff-Dialog; leer blendet den Abschnitt aus
-function renderSyncDiffLint() {
+export function renderSyncDiffLint() {
   const section = document.getElementById("syncDiffLintSection");
   const list = document.getElementById("syncDiffLint");
   if (!section || !list) return;
@@ -149,7 +157,7 @@ function renderSyncDiffLint() {
 }
 
 // Warnungen in das Flash-Protokoll schreiben (das Flashen läuft trotzdem)
-function logLayoutLintToFlashLog(flashLog) {
+export function logLayoutLintToFlashLog(flashLog) {
   for (const f of currentLayoutLint().filter(item => item.level === "warn")) {
     // Ohne stage: die Phasenanzeige bleibt bei "Speichere die Konfiguration", bis der Server die erste Phase meldet
     flashLog.onEvent({ type: "log", line: `Layout-Prüfung: ${layoutLintText(f)}` });

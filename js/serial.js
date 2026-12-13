@@ -2,6 +2,29 @@
 // WebSerial Communication (Re-engineered: No stream locking bugs!)
 // =============================================================================
 
+import * as Dactyl from "./dactyl.js";
+import { clearPendingSync, configFor, forgetConfigCountdown, matrixTestFor, saveConfigToServer, setConfigCountdown, showToast, typingStatsFor, updateConfigModeUI } from "../app.js";
+import { connectedSide, connectionState, rejectAllPendingAcks, resolveAcksForLine, resolveBleInfoWaiters, sendBleCommand } from "./ble.js";
+import { NUM_COLS, NUM_LAYERS, NUM_ROWS, SIDE_PROFILES, applyMatrixRaw, buildSupportReport, clampSetting, deviceNameFromInfo, isValidIndex, markMatrixKeyTested, normalizeTriLayers, parseConfigLeftLine, parseMatrixLine, parseMatrixRawLine, recordKeyPress, recordMatrixBounce, resetMatrixBounceState, sanitizeCommandText } from "./config-model.js";
+import { abortDeviceSnapshotReadIfDisconnected, captureDeviceSnapshotLine, checkStaleLayout, deviceLoadSide, deviceSnapshotRead, hideStaleLayoutBanner } from "./config-sync.js";
+import { feedComboStagger, forgetBleRssi, matrixRawState, noteBleRssi, renderMatrixRaw, stopComboStagger, stopMatrixRawTest } from "./diagnostics-ui.js";
+import { applyTriLayersToInputs, feedKeyCapture, feedTimingAssistant, stopKeyCapture } from "./editor-events.js";
+import { refreshFirmwareMarks, renderLayerButtons, renderMatrix, updateInspector, updateLayerNameInput } from "./editor.js";
+import { onTypingStatsChanged } from "./heatmap.js";
+import { DEFAULT_LAYER_NAMES, MATRIX_DATA_FIELDS, applyMatrixData } from "./keycodes.js";
+import { renderLayoutLint } from "./layout-lint-ui.js";
+import { pressedKeyRole, triggerVisualKeyPress, triggerVisualKeyRelease } from "./live-monitor.js";
+import { stopMacroDebug } from "./macros-ui.js";
+import { renderMatrixTest } from "./matrix-test.js";
+import { practiceHandleKeyPress } from "./practice-ui.js";
+import { activeLayerIndex, bleConfigChar, editSide, isAutoSyncing, isConfigModeActive, selectedKey, serialPort, serialSide, setActiveLayerIndex, setSerialPort, setSerialSide } from "./state.js";
+
+let serialReader = null;
+let serialReadPromise = null;
+let keepReading = true;
+// Bricht die GET_INFO-Wiederholung nach dem Öffnen des USB-Ports ab
+let stopSerialInfoRetry = null;
+
 function onSerialPortDisconnected(event) {
   if (serialPort && event && event.target === serialPort) {
     showToast("🔌 USB-Verbindung zum ESP32 getrennt.");
@@ -12,13 +35,13 @@ function onSerialPortDisconnected(event) {
 let serialTransition = Promise.resolve();
 
 // connectSerial/disconnectSerial laufen nacheinander, damit ein Verbinden nie in ein laufendes Trennen fällt
-function connectSerial(options = {}) {
+export function connectSerial(options = {}) {
   const run = () => connectSerialNow(options);
   serialTransition = serialTransition.then(run, run);
   return serialTransition;
 }
 
-function disconnectSerial() {
+export function disconnectSerial() {
   const run = () => disconnectSerialNow();
   serialTransition = serialTransition.then(run, run);
   return serialTransition;
@@ -59,8 +82,8 @@ async function connectSerialNow(options = {}) {
       await port.open({ baudRate: 115200 });
     }
     // Erst nach erfolgreichem open() als aktive Verbindung übernehmen; Hälfte folgt aus DEVICE_INFO
-    serialPort = port;
-    serialSide = null;
+    setSerialPort(port);
+    setSerialSide(null);
     serialPort.addEventListener("disconnect", onSerialPortDisconnected);
 
     keepReading = true;
@@ -84,7 +107,7 @@ async function connectSerialNow(options = {}) {
     if (port && port !== serialPort) {
       try { await port.close(); } catch (_) {}
     }
-    serialPort = null;
+    setSerialPort(null);
     updateConnectionUI(false, "Verbindung fehlgeschlagen");
     showToast("Verbindung abgebrochen oder Fehler: " + (err && err.message ? err.message : err));
   }
@@ -114,7 +137,7 @@ async function disconnectSerialNow() {
   }
   if (serialPort) {
     const port = serialPort;
-    serialPort = null;
+    setSerialPort(null);
     port.removeEventListener("disconnect", onSerialPortDisconnected);
     try {
       await port.close();
@@ -130,7 +153,7 @@ async function disconnectSerialNow() {
   const scope = Dactyl.usbDisconnectAckScope({ ...connectionState(), serialUp: false });
   if (scope.reject) rejectAllPendingAcks("USB-Verbindung getrennt", scope.side);
   if (serialSide) hideStaleLayoutBanner(serialSide, true);
-  serialSide = null;
+  setSerialSide(null);
   serialReader = null;
   forgetSplitLink();
   forgetHostLeds();
@@ -149,7 +172,7 @@ function updateBatteryUI(battery, voltage) {
   // Akkumessung deaktiviert (LOLIN32 Lite besitzt keinen internen Spannungsteiler)
 }
 
-function resetBatteryUI() {
+export function resetBatteryUI() {
   // Akkumessung deaktiviert
 }
 
@@ -182,7 +205,7 @@ function updateConnectionUI(connected, text) {
 
 // Serielle Schreibvorgänge werden serialisiert (nur ein Writer-Lock gleichzeitig). Rückgabe: true bei Erfolg.
 let serialWriteQueue = Promise.resolve();
-function sendSerialCommand(cmd) {
+export function sendSerialCommand(cmd) {
   const run = async () => {
     if (!serialPort || !serialPort.writable) return false;
     let writer = null;
@@ -244,11 +267,11 @@ async function startSerialReadLoop(port) {
 }
 
 // Firmwarestand beider Hälften (DEVICE_INFO.fw, left_fw, SPLIT_FW); abweichend: Hinweis "Beide Hälften flashen"
-const firmwareVersions = Dactyl.createFirmwareVersions();
-function updateFirmwareVersionUI() {
+export const firmwareVersions = Dactyl.createFirmwareVersions();
+export function updateFirmwareVersionUI() {
   // Neuer Firmware-Stand: Aktionen im Select und Layout-Prüfung (action-needs-flash) neu bewerten
-  if (typeof refreshFirmwareMarks === "function") refreshFirmwareMarks();
-  if (typeof renderLayoutLint === "function") renderLayoutLint();
+  refreshFirmwareMarks();
+  renderLayoutLint();
   const pill = document.getElementById("fwMismatchPill");
   if (!pill) return;
   const { mismatch, versions } = firmwareVersions.status();
@@ -294,7 +317,7 @@ function updateDiagUI() {
   summary.textContent = sum.summary;
 }
 // Diagnosebericht als JSON-Datei (buildSupportReport, js/config-model.js): ohne Keymap, Makros und Tastendaten
-function saveSupportReport() {
+export function saveSupportReport() {
   const devices = {};
   for (const id of Dactyl.SIDE_IDS) {
     if (deviceInfoByRole[id] || diagByRole[id] || gitHashByRole[id]) devices[id] = {
@@ -315,7 +338,7 @@ function saveSupportReport() {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 // Nach einem Flash meldet die Hälfte einen neuen Stand: den alten Hash verwerfen
-function forgetGitHash(side) {
+export function forgetGitHash(side) {
   delete gitHashByRole[side];
   gitHashFresh[side] = false;
   updateDiagUI();
@@ -348,7 +371,7 @@ function requestDiagAndWait(side, timeoutMs = 1500) {
   });
 }
 // Vor dem Sync: meldet die Hälfte weniger als NVS_FREE_WARN_ENTRIES freie Einträge, erscheint eine Warnung (der Sync läuft weiter)
-async function checkNvsHeadroom(side) {
+export async function checkNvsHeadroom(side) {
   let answered = false;
   try { answered = await requestDiagAndWait(side); } catch (_) { answered = false; }
   if (!answered) return null;
@@ -356,7 +379,7 @@ async function checkNvsHeadroom(side) {
   if (text) showToast(`⚠️ ${text}`, 10000);
   return text;   // der Aufrufer zeigt sie nach dem Sync erneut: die Erfolgsmeldung ersetzt den Toast
 }
-function requestDiag() {
+export function requestDiag() {
   const side = Dactyl.connectedSide(connectionState());
   const route = Dactyl.routeCommand(side, connectionState());
   if (route === "ble") return sendBleCommand("GET_DIAG");
@@ -388,7 +411,7 @@ function updateSplitLinkUI() {
 // Der Stand stammt nur aus USB zum Master (SPLIT_LINK und DEVICE_INFO.left_link; BLE liefert nur einen
 // Schnappschuss und wird nicht übernommen). Endet diese Verbindung, zeigte der Stand "verbunden", obwohl
 // niemand ihn aktualisiert: vergessen. Eine andere Verbindung (BLE, USB zur Sender-Hälfte) liefert ihn nie.
-function forgetSplitLink() {
+export function forgetSplitLink() {
   if (Dactyl.splitLinkStaysValid(connectionState())) return;
   splitLinkStatus.forget();
   updateSplitLinkUI();
@@ -431,7 +454,7 @@ function updateDmRecUI() {
   const pill = document.getElementById("dmRecPill");
   if (pill) pill.hidden = !dmRecording;
 }
-function forgetDmRec() {
+export function forgetDmRec() {
   if (Dactyl.splitLinkStaysValid(connectionState())) return;
   dmRecording = false;
   updateDmRecUI();
@@ -456,13 +479,13 @@ function updateModeStateUI() {
     if (m && el.dataset.mode === "ll") el.firstElementChild.textContent = m.label;
   }
 }
-function forgetModeState() {
+export function forgetModeState() {
   if (Dactyl.splitLinkStaysValid(connectionState())) return;
   modeState = null;
   updateModeStateUI();
 }
 
-function forgetHostLeds() {
+export function forgetHostLeds() {
   // Der Stand kommt nur über USB vom Master: er bleibt gültig, solange diese Verbindung besteht
   if (Dactyl.splitLinkStaysValid(connectionState())) return;
   hostLedsState = null;
@@ -478,7 +501,7 @@ const splitKeyTracker = Dactyl.createSplitKeyTracker(id => {
 
 // side: Hälfte, von der die Zeile kommt (BLE: aus dem Config-Namen, USB: aus DEVICE_INFO; null = noch unbekannt).
 // Rechts ist der Standard, damit ältere Firmware ohne "side" weiter funktioniert.
-function handleSerialLine(line, side = null, transport = "ble") {
+export function handleSerialLine(line, side = null, transport = "ble") {
   if (!line) return;
 
   // Die Hälfte am USB-Port steht erst nach DEVICE_INFO fest: zuerst erkennen, dann die Zeile zuordnen
@@ -488,7 +511,7 @@ function handleSerialLine(line, side = null, transport = "ble") {
       if (detected) {
         if (transport === "usb") {
           const firstDetection = serialSide === null;
-          serialSide = detected;
+          setSerialSide(detected);
           if (firstDetection) setTimeout(() => checkStaleLayout(detected), 500);
         }
         else resolveBleInfoWaiters(detected);
@@ -568,8 +591,8 @@ function handleSerialLine(line, side = null, transport = "ble") {
     try {
       const am = JSON.parse(line.substring(11));
       // Wie bei DEVICE_INFO: während "Vom ESP32 laden" bleiben Felder und Config unverändert
-      const hold = (typeof deviceLoadSide !== "undefined" && deviceLoadSide === lineSide) ||
-        (typeof deviceSnapshotRead !== "undefined" && !!deviceSnapshotRead && deviceSnapshotRead.withInfo && deviceSnapshotRead.side === lineSide);
+      const hold = (deviceLoadSide === lineSide) ||
+        (!!deviceSnapshotRead && deviceSnapshotRead.withInfo && deviceSnapshotRead.side === lineSide);
       const target = hold ? null : cfg.settings;
       const setField = (id, v) => { if (!isEditSide || hold) return; const el = document.getElementById(id); if (el) el.value = String(v); };
       if (Number.isInteger(am.aml)) {
@@ -638,8 +661,8 @@ function handleSerialLine(line, side = null, transport = "ble") {
       // Felder zeigen immer die bearbeitete Hälfte: Werte der anderen Hälfte nur in deren Config übernehmen
       // "Vom ESP32 laden" (bis zum Schließen des Dialogs): die Einstellungen (Felder und Config) ändern sich erst nach der Bestätigung
       // Auch eine abgelaufene Abfrage hält die Einstellungen zurück, solange sie späte Zeilen verwirft (deviceSnapshotRead)
-      const holdSettings = (typeof deviceLoadSide !== "undefined" && deviceLoadSide === lineSide) ||
-        (typeof deviceSnapshotRead !== "undefined" && !!deviceSnapshotRead && deviceSnapshotRead.withInfo && deviceSnapshotRead.side === lineSide);
+      const holdSettings = (deviceLoadSide === lineSide) ||
+        (!!deviceSnapshotRead && deviceSnapshotRead.withInfo && deviceSnapshotRead.side === lineSide);
       const settingsTarget = holdSettings ? null : cfg.settings;
       const setInput = (id, v) => { if (!isEditSide || holdSettings) return; const el = document.getElementById(id); if (el) el.value = String(v); };
 
@@ -949,7 +972,7 @@ function switchLayerUI(layerIdx) {
       b.classList.remove("active");
     }
   });
-  activeLayerIndex = layerIdx;
+  setActiveLayerIndex(layerIdx);
   updateLayerNameInput();
   renderMatrix();
   if (selectedKey) updateInspector(selectedKey.r, selectedKey.c);

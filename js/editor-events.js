@@ -2,8 +2,24 @@
 // Editor: Event-Listener, Combo löschen, Flashen
 // =============================================================================
 
+import * as Dactyl from "./dactyl.js";
+import { activeProfile, applySettingsToInputs, configFor, discardAllPendingChanges, markPendingSync, pendingFor, renderPendingSyncUI, saveConfigToServer, setConfigFor, setPendingFor, showToast, togglePendingChangesDrawer } from "../app.js";
+import { actionComboDenyText, actionComboKeyPressOnlyText, actionHasOwnComboKeyPressOnlyText } from "./actions.js";
+import { runBleOtaUpdate, waitForSerialSide } from "./ble.js";
+import { bilateralComboBlockReason, bilateralComboFields, comboBilateralChecked, comboKeyLabelOnSide, mirrorBilateralCombo, otherComboSide, removeBilateralMirror, resetComboBilateralUI } from "./combos-ui.js";
+import { ARROW_KEY_DIRECTIONS, COMBO_ALL_LAYERS, COMBO_PRESETS, COMBO_WINDOW_MAX, COMBO_WINDOW_MIN, MAX_COMBOS, MAX_TRI_LAYER_RULES, NUM_COLS, NUM_ROWS, SIDE_PROFILES, TIMING_MIN_HOLDS, appendResolvedPairs, applyComboPreset, applyPerKeyTimingSuggestions, buildDualSideBundle, chordalExHas, chordalExNormalize, chordalExSet, clampSetting, computePerKeyTimingSuggestions, computeTimingRecommendations, createKeyCapture, isPhysicalKey, isValidComboWindow, keyCaptureFeed, keyCaptureStart, keyCaptureStop, keyPairLabel, moveKeySelection, normalizeTriLayers, parseConfigImport, revertPerKeyTimingSuggestions, revertResolvedPairs, sanitizeCommandText } from "./config-model.js";
+import { readConfigFromESP32, writeConfigWithDiff } from "./config-sync.js";
+import { clearKeySelection, clearSelectFilter, optionPlainText, renderCombosTable, renderLayerButtons, renderMatrix, selectKey, setupActionSearch, updateChordalExVisibility, updateInspector } from "./editor.js";
+import { flashStageLabel, openFlashLogDialog, readFlashStream } from "./flash-log.js";
+import { keycodeLabel, renderKeyPairs } from "./key-pairs-ui.js";
+import { isEditableTarget } from "./keyboard-hooks.js";
+import { DEFAULT_LAYER_NAMES, HOLD_FLAVOR_MAX, MAX_KEY_PAIRS, isOneShotOrCapsWordCode, keyToNumericActions, resolveCharPairActions } from "./keycodes.js";
+import { logLayoutLintToFlashLog } from "./layout-lint-ui.js";
+import { connectSerial, disconnectSerial, firmwareVersions, forgetGitHash, requestDiag, saveSupportReport, sendSerialCommand, updateFirmwareVersionUI } from "./serial.js";
+import { activeLayerIndex, bleConfigChar, bleSide, currentConfig, editSide, pendingChanges, selectedKey, serialPort } from "./state.js";
+
 // Öffnet den Combo-Dialog; setupEventListeners setzt die Funktion
-let openComboModal = () => {};
+export let openComboModal = () => {};
 
 // Schnellauswahl-Buttons für häufige Combo-Aktionen (aus COMBO_PRESETS) im Dialog "Neue Combo hinzufügen"; ein Klick
 // setzt nur die Aktion, nicht das Tastenpaar. Baut die Liste einmal beim Start.
@@ -56,7 +72,7 @@ function applyComboPresetFromUI(presetKey) {
   return true;
 }
 
-window.deleteCombo = function(id) {
+export function deleteCombo(id) {
   const deletedCombo = currentConfig.combos ? currentConfig.combos.find(c => c.id === id) : null;
   currentConfig.combos = currentConfig.combos.filter(c => c.id !== id);
   // Eine Hälften-Combo verschwindet auch auf der anderen Hälfte
@@ -81,7 +97,7 @@ window.deleteCombo = function(id) {
       }
     });
   }
-};
+}
 
 // Tastenaufnahme (Combo-Dialog, Leader-Editor): ein Zustandsautomat für beide; nur einer kann aktiv sein.
 // Die Zeilen MATRIX:, KEY_PRESS:, KEY_RELEASE: und SPLIT_KEY: in js/serial.js rufen feedKeyCapture auf.
@@ -106,7 +122,7 @@ function armKeyCaptureIdle() {
   keyCaptureIdleTimer = setTimeout(stopKeyCapture, KEY_CAPTURE_IDLE_MS);
 }
 
-function stopKeyCapture() {
+export function stopKeyCapture() {
   clearTimeout(keyCaptureIdleTimer);
   keyCaptureIdleTimer = null;
   if (!keyCapture.active) return;
@@ -117,7 +133,7 @@ function stopKeyCapture() {
   if (onStop) onStop();
 }
 
-function startKeyCapture(options, onFill, onStop) {
+export function startKeyCapture(options, onFill, onStop) {
   stopKeyCapture();
   keyCaptureStart(keyCapture, { side: editSide, ...options });
   keyCaptureOnFill = onFill;
@@ -126,7 +142,7 @@ function startKeyCapture(options, onFill, onStop) {
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
 }
 
-function feedKeyCapture(side, r, c, pressed) {
+export function feedKeyCapture(side, r, c, pressed) {
   if (!keyCapture.active) return;
   // Wechselt die bearbeitete Hälfte, gelten die Plätze nicht mehr
   if (keyCapture.side !== editSide) { stopKeyCapture(); return; }
@@ -154,7 +170,7 @@ function blockKeysDuringCapture(e) {
   e.stopImmediatePropagation();
 }
 
-function setCaptureButton(button, active) {
+export function setCaptureButton(button, active) {
   if (!button) return;
   button.setAttribute("aria-pressed", active ? "true" : "false");
   button.textContent = active ? "Aufnahme läuft … (Stopp)" : "Auf Tastatur drücken";
@@ -174,7 +190,7 @@ const TIMING_LABELS = {
   requirePriorIdleMs: ["Hold nur nach Tipp-Pause", "priorIdleInput"]
 };
 
-function feedTimingAssistant(side, evt) {
+export function feedTimingAssistant(side, evt) {
   if (!timingAssistant.recording || side !== timingAssistant.side || evt.t === undefined) return;
   if (side !== editSide) { timingAssistant.recording = false; timingAssistant.samples = []; renderTimingAssistant(); return; }
   timingAssistant.samples.push({ r: evt.r, c: evt.c, pressed: evt.pressed, t: evt.t });
@@ -299,7 +315,7 @@ function setupTimingAssistant() {
   });
 }
 
-function setupEventListeners() {
+export function setupEventListeners() {
   setupTimingAssistant();
   window.addEventListener("keydown", blockKeysDuringCapture, true);
   window.addEventListener("keyup", blockKeysDuringCapture, true);
@@ -1002,7 +1018,7 @@ function readTriLayersFromInputs() {
   return rules;
 }
 
-function applyTriLayersToInputs(rules) {
+export function applyTriLayersToInputs(rules) {
   const list = normalizeTriLayers(rules);
   for (let i = 0; i < MAX_TRI_LAYER_RULES; i++) {
     const r = list[i];

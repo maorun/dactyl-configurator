@@ -3,16 +3,19 @@
 // =============================================================================
 // Standard-Config, Grenzen, Validierung, Normalisierung, Matrix-Test und Tipp-Statistik.
 
+import * as Dactyl from "./dactyl.js";
+import { actionComboDenyText, actionIsMasterOnly, actionMasterOnlyText } from "./actions.js";
+import { NUM_COLS, NUM_LAYERS, NUM_ROWS } from "./side-profiles.js";
+import { ACT_KEY_PAIR_BASE, ACT_MACRO_BASE, DEFAULT_LAYER_NAMES, DE_MAC_CHARS, HOLD_FLAVOR_MAX, KEYCODES, KEY_OVERRIDE_MODS, KEY_OVERRIDE_MOD_LABELS, LEADER_MAX_KEYS, MACRO_MAX_PAUSE_MS, MACRO_REPEAT_MAX_COUNT, MACRO_STEP_TYPES, MAX_ALT_REPEATS, MAX_KEY_OVERRIDES, MAX_KEY_PAIRS, MAX_LEADER_SEQS, MAX_MACROS, MAX_MACRO_STEPS, QUICK_TAP_KEY_OFF, actionCodeToNumeric, actionMinFw, actionNeedsFlash, applyMatrixData, charPairIndexFromCode, deMacCharForCode, findDefinitionByCode, findKeyPairIndex, isValidIndex, normalizeHoldCode, isOneShotOrCapsWordCode, keyHoldFlavor, keyQuickTap, keyTapTerm, keyToNumericActions, keyTtapCode, macroIndexFromCode, pairIndexFromCode } from "./keycodes.js";
+
 // Matrix- und Firmware-Grenzen (identisch zu dactyl_right.ino / server.py)
-const NUM_LAYERS = 8;
-const NUM_ROWS = 6;
-const NUM_COLS = 7;
-const MAX_COMBOS = 16;
+export { NUM_LAYERS, NUM_ROWS, NUM_COLS, isValidIndex };
+export const MAX_COMBOS = 16;
 const MAX_NAME_LENGTH = 31;
 const DEFAULT_HOLD_TAP_MODE = 0;
 // Namen der eigenen Hold-Tap-Varianten je Taste (Index = Wert von holdFlavor, 0 = Wert der Hälfte)
 const HOLD_FLAVOR_LABELS = ["Wert der Hälfte", "Sofort bei zweiter Taste", "Permissive Hold", "Tap Preferred"];
-const SETTINGS_RANGES = {
+export const SETTINGS_RANGES = {
   debounceMs: [1, 50, 5],
   debounceMode: [0, 1, 0],
   comboTimeoutMs: [10, 200, 40],
@@ -40,27 +43,27 @@ const SETTINGS_RANGES = {
 };
 const COMBO_BEHAVIORS = ["KEY_PRESS", "MODIFIER_HOLD", "LAYER_TOGGLE"];
 // Ebenenmaske einer Combo: Bit i = die Combo gilt auf Ebene i. Fehlt das Feld, gilt sie auf allen Ebenen.
-const COMBO_ALL_LAYERS = 0xFF;
+export const COMBO_ALL_LAYERS = 0xFF;
 // Eigenes Zeitfenster einer Combo in ms; fehlt das Feld, gilt comboTimeoutMs. Dritte Taste: optionales Feld key3.
-const COMBO_WINDOW_MIN = 10;
-const COMBO_WINDOW_MAX = 500;
-const COMBO_NO_KEY = 0xFF;
+export const COMBO_WINDOW_MIN = 10;
+export const COMBO_WINDOW_MAX = 500;
+export const COMBO_NO_KEY = 0xFF;
 
 function isValidComboLayerMask(v) {
   return Number.isInteger(v) && v >= 1 && v <= COMBO_ALL_LAYERS;
 }
 
 // Maske einer Combo (fehlend oder ungültig = alle Ebenen)
-function comboLayerMask(cb) {
+export function comboLayerMask(cb) {
   return cb && isValidComboLayerMask(cb.layerMask) ? cb.layerMask : COMBO_ALL_LAYERS;
 }
 
-function isValidComboWindow(v) {
+export function isValidComboWindow(v) {
   return Number.isInteger(v) && v >= COMBO_WINDOW_MIN && v <= COMBO_WINDOW_MAX;
 }
 
 // Eigenes Fenster einer Combo in ms (fehlend oder ungültig = 0, also comboTimeoutMs)
-function comboWindowMs(cb) {
+export function comboWindowMs(cb) {
   return cb && isValidComboWindow(cb.windowMs) ? cb.windowMs : 0;
 }
 
@@ -69,24 +72,24 @@ function isValidComboKey(key) {
 }
 
 // Dritte Taste der Combo (fehlend oder ungültig = keine)
-function comboThirdKey(cb) {
+export function comboThirdKey(cb) {
   return cb && isValidComboKey(cb.key3) ? cb.key3 : null;
 }
 
 // Tasten der Combo als Liste: zwei oder drei
-function comboKeys(cb) {
+export function comboKeys(cb) {
   const third = comboThirdKey(cb);
   return third ? [cb.key1, cb.key2, third] : [cb.key1, cb.key2];
 }
 
 // Hälften-Combo: Taste 1 liegt auf side1, Taste 2 auf side2 (beide gesetzt, bekannt und verschieden), ohne dritte Taste
-function comboIsBilateral(cb) {
+export function comboIsBilateral(cb) {
   return !!cb && Dactyl.SIDE_IDS.includes(cb.side1) && Dactyl.SIDE_IDS.includes(cb.side2) && cb.side1 !== cb.side2 &&
     !isValidComboKey(cb.key3);
 }
 
 // Hälfte der Taste i (0 = Taste 1, 1 = Taste 2, 2 = Taste 3) einer Combo; normale Combos liegen ganz auf fallbackSide
-function comboKeySide(cb, i, fallbackSide) {
+export function comboKeySide(cb, i, fallbackSide) {
   if (!comboIsBilateral(cb)) return fallbackSide;
   return i === 0 ? cb.side1 : cb.side2;
 }
@@ -97,18 +100,18 @@ function comboKeysOnSide(cb, side) {
 }
 
 // Reihenfolge wie in der Firmware: normale Combos zuerst, Hälften-Combos dahinter, je Gruppe in der alten Reihenfolge
-function orderedCombos(cfg) {
+export function orderedCombos(cfg) {
   const list = Array.isArray(cfg && cfg.combos) ? cfg.combos : [];
   return [...list.filter(cb => !comboIsBilateral(cb)), ...list.filter(comboIsBilateral)];
 }
 
 // Flag der Firmware für eine Hälfte: 1 = linke Hälfte (ohne HID-Dienst), 0 = Master
-function comboSideFlag(side) {
+export function comboSideFlag(side) {
   return SIDE_PROFILES[side] && !SIDE_PROFILES[side].master ? 1 : 0;
 }
 
 // Ebenen der Maske als aufsteigende Liste, z. B. 0b101 -> [0, 2]
-function comboMaskLayers(mask) {
+export function comboMaskLayers(mask) {
   const out = [];
   for (let l = 0; l < NUM_LAYERS; l++) if ((mask >> l) & 1) out.push(l);
   return out;
@@ -122,7 +125,7 @@ function comboAppliesOnLayer(cb, layer) {
 // Combos, die auf der Ebene gelten (Ebenenmaske) und mindestens eine Taste auf der Hälfte side haben.
 // Eintrag: { index, action, actionLabel, keys: alle Tasten { side, r, c, label }, ownKeys: nur die Tasten auf side }.
 // Bei einer Hälften-Combo trägt keys beide Hälften; ownKeys ist dann die eigene Taste. Rein, ohne DOM.
-function combosForLayer(cfg, layer, side) {
+export function combosForLayer(cfg, layer, side) {
   const list = Array.isArray(cfg && cfg.combos) ? cfg.combos : [];
   const out = [];
   list.forEach((cb, index) => {
@@ -136,25 +139,21 @@ function combosForLayer(cfg, layer, side) {
 }
 
 // Text eines Eintrags von combosForLayer: "L: K11 + R: K12 → Esc" (ohne Pfeil, wenn die Aktion fehlt)
-function comboSummaryText(entry) {
+export function comboSummaryText(entry) {
   const keys = entry.keys.map(k => `${k.side}: ${k.label}`).join(" + ");
   return entry.actionLabel ? `${keys} → ${entry.actionLabel}` : keys;
 }
 
 // Seitenprofile (fehlende Tasten, Daumen, Config-Combo, Leitungen) liegen in js/side-profiles.js
-const SIDE_PROFILES = Dactyl.SIDE_PROFILES;
+export const SIDE_PROFILES = Dactyl.SIDE_PROFILES;
 
 // Physisch vorhandene Position der Hälfte (rechts fehlen R4C0 und R5C5, links R4C5 und R5C0)
-function isPhysicalKey(r, c, profile) {
+export function isPhysicalKey(r, c, profile) {
   return Dactyl.isPhysicalKey(profile, r, c);
 }
 
-function isValidIndex(value, max) {
-  return Number.isInteger(value) && value >= 0 && value < max;
-}
-
 // Tatsächlich verlötete Schalter: Finger 5x6 und Daumenzeile, ohne die fehlenden Positionen der Hälfte
-function isWiredSwitch(r, c, profile) {
+export function isWiredSwitch(r, c, profile) {
   return Dactyl.isWiredSwitch(profile, r, c);
 }
 
@@ -171,7 +170,7 @@ function thumbGridCell(def) {
   return { col: parseInt(def.col, 10), rowStart, rowEnd: rowStart + rowSpan - 1 };
 }
 
-function moveKeySelection(r, c, direction, profile) {
+export function moveKeySelection(r, c, direction, profile) {
   const step = KEY_NAV_STEPS[direction];
   const stay = { r, c, isThumb: r >= FINGER_NAV_ROWS };
   if (!step || !profile) return stay;
@@ -203,17 +202,17 @@ function moveKeySelection(r, c, direction, profile) {
   return candidates.length ? { r: candidates[0].def.r, c: candidates[0].def.c, isThumb: true } : stay;
 }
 
-const ARROW_KEY_DIRECTIONS = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" };
+export const ARROW_KEY_DIRECTIONS = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" };
 
 // Matrix-Test (Löt-Tester) einer Hälfte; Leitungen laut Profil (AGENTS.md / docs/lolin32_lite_wiring.svg)
 // Ein Druck so kurz nach dem Loslassen derselben Taste ist kein Tippen mehr, sondern Prellen des Schalters
-const MATRIX_BOUNCE_MS = 30;
+export const MATRIX_BOUNCE_MS = 30;
 
-function createMatrixTest(profile) {
+export function createMatrixTest(profile) {
   return { tested: new Set(), profile, bounces: new Map(), lastRelease: new Map(), lastT: null };
 }
 
-function markMatrixKeyTested(test, r, c) {
+export function markMatrixKeyTested(test, r, c) {
   if (!isValidIndex(r, NUM_ROWS) || !isValidIndex(c, NUM_COLS) || !isWiredSwitch(r, c, test.profile)) return false;
   const id = `${r}_${c}`;
   if (test.tested.has(id)) return false;
@@ -224,7 +223,7 @@ function markMatrixKeyTested(test, r, c) {
 // MATRIX:-Zeile der Firmware: reines Matrix-Ereignis, auch für Tasten ohne Aktion.
 // Rückgabe { r, c, pressed } oder null; mit der Scan-Zeit "t" (32 Bit, ms) auch { t }. Eine Zeile älterer Firmware
 // hat kein "t", ein ungültiges "t" lässt die Zeile gelten, ohne Zeit (kein Prell-Ergebnis).
-function parseMatrixLine(line) {
+export function parseMatrixLine(line) {
   if (typeof line !== "string" || !line.startsWith("MATRIX:")) return null;
   let evt;
   try {
@@ -244,7 +243,7 @@ function parseMatrixLine(line) {
 // Rückgabe: die Restsekunden (0..180) oder null bei einer ungültigen Zeile.
 const CONFIG_MODE_TIMEOUT_S = 180;
 const CONFIG_COUNTDOWN_WARN_S = 30;
-function parseConfigLeftLine(line) {
+export function parseConfigLeftLine(line) {
   if (typeof line !== "string") return null;
   const m = /^CONFIG_LEFT:(\d{1,3})$/.exec(line.trim());
   if (!m) return null;
@@ -253,12 +252,12 @@ function parseConfigLeftLine(line) {
 }
 
 // Unter 30 s wechselt die Pille die Farbe und die App bietet die Verlängerung an
-function isConfigCountdownLow(seconds) {
+export function isConfigCountdownLow(seconds) {
   return Number.isInteger(seconds) && seconds >= 0 && seconds < CONFIG_COUNTDOWN_WARN_S;
 }
 
 // Kürzeste Restzeit mehrerer Verbindungen ({ seconds, at } je Zeile, at = Empfangszeit in ms); null ohne Eintrag
-function configCountdownLeft(entries, now) {
+export function configCountdownLeft(entries, now) {
   let min = null;
   for (const { seconds, at } of entries) {
     const left = Math.max(0, seconds - Math.floor((now - at) / 1000));
@@ -268,14 +267,14 @@ function configCountdownLeft(entries, now) {
 }
 
 // Anzeige "m:ss" der Restzeit
-function formatConfigCountdown(seconds) {
+export function formatConfigCountdown(seconds) {
   const s = Math.max(0, Math.min(CONFIG_MODE_TIMEOUT_S, Math.floor(seconds)));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
 // Matrix-Diagnose (TEST_MATRIX 1|0): MATRIX_RAW:<Seite>,<Zeile>,<Spalte>,<1|0> je Schalteränderung, nur über USB-Serial.
 // Rückgabe { side, r, c, down } oder null. Die Seite ist die Kennung eines registrierten Profils (R, L).
-function parseMatrixRawLine(line) {
+export function parseMatrixRawLine(line) {
   if (typeof line !== "string") return null;
   const m = /^MATRIX_RAW:([A-Z]),(\d+),(\d+),([01])$/.exec(line.trim());
   if (!m || !Dactyl.SIDE_IDS.includes(m[1])) return null;
@@ -286,7 +285,7 @@ function parseMatrixRawLine(line) {
 }
 
 // Zustand der Matrix-Diagnose: je Hälfte die gedrückten Schalter und die Zahl der Drücke je Schalter
-function createMatrixRawState(sideIds = Dactyl.SIDE_IDS) {
+export function createMatrixRawState(sideIds = Dactyl.SIDE_IDS) {
   const state = { active: false, sides: {} };
   for (const id of sideIds) state.sides[id] = { down: new Set(), presses: new Map(), total: 0 };
   return state;
@@ -295,7 +294,7 @@ function createMatrixRawState(sideIds = Dactyl.SIDE_IDS) {
 // Wendet ein MATRIX_RAW-Ereignis an. Rückgabe: true, wenn sich die Anzeige ändert. Ein Druck zählt nur beim Übergang
 // von losgelassen zu gedrückt; ein doppelt gemeldeter Druck, eine unbekannte Hälfte und ein nicht verlöteter Schalter
 // ändern nichts.
-function applyMatrixRaw(state, evt) {
+export function applyMatrixRaw(state, evt) {
   if (!state || !evt || !state.sides[evt.side]) return false;
   const profile = SIDE_PROFILES[evt.side];
   if (!isWiredSwitch(evt.r, evt.c, profile)) return false;
@@ -312,7 +311,7 @@ function applyMatrixRaw(state, evt) {
 }
 
 // Zähler und gedrückte Schalter leeren (Test stoppt oder neu starten); der Schalter "active" bleibt
-function resetMatrixRawState(state) {
+export function resetMatrixRawState(state) {
   for (const half of Object.values(state.sides)) {
     half.down.clear();
     half.presses.clear();
@@ -325,7 +324,7 @@ function resetMatrixRawState(state) {
 // auf den ohne Loslassen ein zweiter Druck folgt, zählen als unvollständig (incomplete) und fließen nirgends ein.
 // Ein Druck ohne Loslassen am Ende der Aufnahme zählt ebenfalls als unvollständig. Überlappungen, Wiederholungen und
 // Anschlagabstände brauchen je TIMING_MIN_PAIRS Werte, sonst fehlt die Einstellung.
-const TIMING_MIN_HOLDS = 20;
+export const TIMING_MIN_HOLDS = 20;
 const TIMING_MARGIN_MS = 30;
 const TIMING_MIN_PAIRS = 10;          // Mindestzahl je Messgröße außer den Haltezeiten (sonst fehlt der Wert)
 const TIMING_MAX_ROLL_MS = 300;       // eine länger gehaltene Taste (Shift) ist keine Überlappung beim Tippen
@@ -402,7 +401,7 @@ function collectTimingMeasurements(samples) {
   return { holds, holdIds, rolls, presses, sameKeyGaps, incomplete };
 }
 
-function computeTimingRecommendations(samples) {
+export function computeTimingRecommendations(samples) {
   const { holds, rolls, presses, sameKeyGaps, incomplete } = collectTimingMeasurements(samples);
   const stats = {
     holds: holds.length, rolls: rolls.length, incomplete,
@@ -426,9 +425,9 @@ function computeTimingRecommendations(samples) {
 // bis zum letzten Druck. Eine Gruppe mit längerer Spanne als das Maximum von comboTimeoutMs ist eine Tipp-Rolle, kein
 // Akkord, und zählt nicht. Vorschlag = p95 dieser Spannen, geklemmt auf SETTINGS_RANGES.comboTimeoutMs.
 const COMBO_STAGGER_GROUP_GAP_MS = 120;
-const COMBO_STAGGER_MIN_CHORDS = 10;
+export const COMBO_STAGGER_MIN_CHORDS = 10;
 
-function computeComboStaggerSuggestion(timestamps) {
+export function computeComboStaggerSuggestion(timestamps) {
   const times = (Array.isArray(timestamps) ? timestamps : []).filter(t => Number.isFinite(t)).sort((a, b) => a - b);
   const spans = [];
   let first = null;
@@ -458,7 +457,7 @@ function computeComboStaggerSuggestion(timestamps) {
 const TIMING_MIN_KEY_HOLDS = 10;
 const TIMING_PER_KEY_DIFF_MS = 25;
 
-function computePerKeyTimingSuggestions(samples, config, profile) {
+export function computePerKeyTimingSuggestions(samples, config, profile) {
   const layers = config && Array.isArray(config.layers) ? config.layers : [];
   const global = clampSetting("tappingTermMs", config && config.settings && config.settings.tappingTermMs !== undefined ? config.settings.tappingTermMs : 200);
   const byKey = new Map();
@@ -486,7 +485,7 @@ function computePerKeyTimingSuggestions(samples, config, profile) {
 }
 
 // Trägt die Vorschläge als tapTerm in die Tasten ein; Rückgabe: die geänderten Zellen { l, r, c, old } für das Rückgängigmachen
-function applyPerKeyTimingSuggestions(config, suggestions) {
+export function applyPerKeyTimingSuggestions(config, suggestions) {
   const changed = [];
   for (const sug of Array.isArray(suggestions) ? suggestions : []) {
     for (const l of sug.layers || []) {
@@ -499,7 +498,7 @@ function applyPerKeyTimingSuggestions(config, suggestions) {
   return changed;
 }
 
-function revertPerKeyTimingSuggestions(config, changed) {
+export function revertPerKeyTimingSuggestions(config, changed) {
   for (const ch of changed) {
     const cell = config.layers[ch.l] && config.layers[ch.l][ch.r] && config.layers[ch.l][ch.r][ch.c];
     if (!cell) continue;
@@ -513,13 +512,13 @@ function revertPerKeyTimingSuggestions(config, changed) {
 // Ein verlorenes Loslassen (Verbindungsabbruch) sperrt die Taste höchstens KEY_CAPTURE_HELD_MS.
 const KEY_CAPTURE_HELD_MS = 1000;
 
-function createKeyCapture() {
+export function createKeyCapture() {
   return { active: false, side: null, max: 0, allowRepeat: false, resolve: null, slots: [], held: new Map() };
 }
 
 // side: bearbeitete Hälfte; max: Zahl der Plätze; allowRepeat: dieselbe Taste darf nach dem Loslassen nochmal
 // (Leader-Folge); resolve(r, c): Wert für den Platz oder null, wenn die Taste hier nicht verwendbar ist
-function keyCaptureStart(cap, { side, max, allowRepeat = false, resolve }) {
+export function keyCaptureStart(cap, { side, max, allowRepeat = false, resolve }) {
   cap.active = true;
   cap.side = side;
   cap.max = max;
@@ -530,14 +529,14 @@ function keyCaptureStart(cap, { side, max, allowRepeat = false, resolve }) {
   return cap;
 }
 
-function keyCaptureStop(cap) {
+export function keyCaptureStop(cap) {
   cap.active = false;
   cap.held = new Map();
   return cap;
 }
 
 // evt: { side, r, c, pressed, at }; at (ms) ist optional. Rückgabe { accepted, reason, index, value }; reason nennt den Grund einer Ablehnung.
-function keyCaptureFeed(cap, evt) {
+export function keyCaptureFeed(cap, evt) {
   if (!cap.active) return { accepted: false, reason: "inactive" };
   if (evt.side !== cap.side) return { accepted: false, reason: "wrong-side" };
   if (!isValidIndex(evt.r, NUM_ROWS) || !isValidIndex(evt.c, NUM_COLS)) return { accepted: false, reason: "invalid" };
@@ -567,7 +566,7 @@ function keyCaptureFeed(cap, evt) {
 // ersten Ereignis danach; liegt dieses höchstens 30 ms nach der alten Loslass-Zeit derselben Taste, bleibt ein
 // falscher Treffer möglich. Deshalb setzt die App den Zustand zusätzlich bei DEVICE_INFO und MODE: zurück
 // (resetMatrixBounceState).
-function recordMatrixBounce(test, r, c, pressed, t) {
+export function recordMatrixBounce(test, r, c, pressed, t) {
   if (!isValidIndex(r, NUM_ROWS) || !isValidIndex(c, NUM_COLS) || !isWiredSwitch(r, c, test.profile)) return false;
   if (!Number.isInteger(t)) return false;
   if (test.lastT !== null && ((t - test.lastT) >>> 0) > 0x80000000) test.lastRelease.clear();
@@ -586,13 +585,13 @@ function recordMatrixBounce(test, r, c, pressed, t) {
 }
 
 // Vergisst die Loslass-Zeiten (Neustart, neue Verbindung, anderes Board). Die gezählten Treffer bleiben.
-function resetMatrixBounceState(test) {
+export function resetMatrixBounceState(test) {
   test.lastRelease.clear();
   test.lastT = null;
 }
 
 // Fortschritt und verdächtige Leitungen: Zeile/Spalte ohne erkannte Taste, obwohl andere Tasten funktionieren
-function summarizeMatrixTest(test) {
+export function summarizeMatrixTest(test) {
   const rowHits = new Array(NUM_ROWS).fill(0);
   const colHits = new Array(NUM_COLS).fill(0);
   let total = 0;
@@ -618,7 +617,7 @@ function summarizeMatrixTest(test) {
 }
 
 // Entfernt Steuerzeichen (z. B. Zeilenumbrüche = Befehlsinjektion über Serial), Quotes & Backslashes
-function sanitizeCommandText(value, fallback = "") {
+export function sanitizeCommandText(value, fallback = "") {
   const cleaned = String(value ?? "")
     .replace(/[\u0000-\u001f\u007f"\\]/g, "")
     .trim()
@@ -627,8 +626,8 @@ function sanitizeCommandText(value, fallback = "") {
 }
 
 // Tri-Layer-Regeln bereinigen (wie server.py validate_tri_layers): höchstens 2, Ebenen 1..7, a != b, Ziel weder a noch b
-const MAX_TRI_LAYER_RULES = 2;
-function normalizeTriLayers(value) {
+export const MAX_TRI_LAYER_RULES = 2;
+export function normalizeTriLayers(value) {
   if (!Array.isArray(value)) return [];
   const out = [];
   for (const rule of value) {
@@ -642,7 +641,7 @@ function normalizeTriLayers(value) {
   return out;
 }
 
-function clampSetting(field, value) {
+export function clampSetting(field, value) {
   const [lo, hi, def] = SETTINGS_RANGES[field];
   const n = Number(value);
   if (!Number.isInteger(n)) return def;
@@ -654,19 +653,19 @@ function clampSetting(field, value) {
 
 // Chordal-Hold-Ausnahmen (Firmware chordalHoldExclusions): Bit (r * NUM_COLS + c) = Taste ausgenommen. Die Config hält die
 // Maske als 16-stelligen Hex-String (positionsbasiert, gilt für alle Ebenen); Bits außerhalb der Matrix entfallen.
-function chordalExNormalize(value) {
+export function chordalExNormalize(value) {
   const text = typeof value === "string" ? value.trim() : "";
   if (!/^[0-9a-fA-F]{1,16}$/.test(text)) return "0000000000000000";
   const valid = (1n << BigInt(NUM_ROWS * NUM_COLS)) - 1n;
   return (BigInt("0x" + text) & valid).toString(16).toUpperCase().padStart(16, "0");
 }
 
-function chordalExHas(value, r, c) {
+export function chordalExHas(value, r, c) {
   if (!Number.isInteger(r) || !Number.isInteger(c) || r < 0 || r >= NUM_ROWS || c < 0 || c >= NUM_COLS) return false;
   return (BigInt("0x" + chordalExNormalize(value)) >> BigInt(r * NUM_COLS + c) & 1n) === 1n;
 }
 
-function chordalExSet(value, r, c, on) {
+export function chordalExSet(value, r, c, on) {
   if (!Number.isInteger(r) || !Number.isInteger(c) || r < 0 || r >= NUM_ROWS || c < 0 || c >= NUM_COLS) return chordalExNormalize(value);
   const bit = 1n << BigInt(r * NUM_COLS + c);
   const mask = BigInt("0x" + chordalExNormalize(value));
@@ -705,14 +704,14 @@ function isConsumerActionNumber(n) {
 
 // Ein Tastenpaar-Mitglied ist eine normale Taste, ein Modifier, eine Consumer-Taste (Media, Globe, Systemtasten)
 // oder eine Mausaktion (Klick, Rad, Pan)
-function isKeyPairMember(code) {
+export function isKeyPairMember(code) {
   if (typeof code !== "string" || pairIndexFromCode(code) >= 0 || macroIndexFromCode(code) >= 0) return false;
   const n = actionCodeToNumeric(code);
   return (n >= 1 && n <= 0xFF) || isConsumerActionNumber(n) || (n >= 0x130 && n <= 0x134) || n === 0x139 || n === 0x13A;
 }
 
 // Eine Standard-Taste oder ein Modifier (Code 1..255, für Makro-Schritte und Überschreibungen)
-function isStandardKeyOrModifier(code) {
+export function isStandardKeyOrModifier(code) {
   if (typeof code !== "string" || pairIndexFromCode(code) >= 0 || macroIndexFromCode(code) >= 0) return false;
   const n = actionCodeToNumeric(code);
   return n >= 1 && n <= 0xFF;
@@ -725,11 +724,11 @@ function isModifierKeyCode(code) {
   return n >= 0x80 && n <= 0x87;
 }
 
-function isKeyOverrideMember(code) {
+export function isKeyOverrideMember(code) {
   return isStandardKeyOrModifier(code) && !isModifierKeyCode(code);
 }
 
-function isValidKeyOverride(o) {
+export function isValidKeyOverride(o) {
   return !!o && typeof o === "object" && Array.isArray(o.mods) && o.mods.length > 0 &&
     o.mods.every(m => typeof m === "string" && Object.prototype.hasOwnProperty.call(KEY_OVERRIDE_MODS, m)) &&
     new Set(o.mods).size === o.mods.length && isKeyOverrideMember(o.key) && isKeyOverrideMember(o.replacement) &&
@@ -741,7 +740,7 @@ function isValidKeyOverride(o) {
 const KEY_OVERRIDE_STRICT_BIT = 16;
 
 // Wert des mods-Bytes: Modifier-Klassen plus Strict-Bit
-function keyOverrideModsByte(o) {
+export function keyOverrideModsByte(o) {
   return keyOverrideModsValue(o.mods) | (o.strict === true ? KEY_OVERRIDE_STRICT_BIT : 0);
 }
 
@@ -750,7 +749,7 @@ function keyOverrideModsValue(mods) {
   return (mods || []).reduce((v, m) => v | (KEY_OVERRIDE_MODS[m] || 0), 0);
 }
 
-function normalizeKeyOverride(o) {
+export function normalizeKeyOverride(o) {
   const value = keyOverrideModsValue(o.mods);
   const out = {
     mods: Object.keys(KEY_OVERRIDE_MODS).filter(m => value & KEY_OVERRIDE_MODS[m]),
@@ -765,7 +764,7 @@ function normalizeKeyOverride(o) {
 }
 
 // Maske einer Überschreibung (fehlend oder ungültig = alle Ebenen)
-function keyOverrideLayerMask(o) {
+export function keyOverrideLayerMask(o) {
   return o && isValidComboLayerMask(o.layerMask) ? o.layerMask : COMBO_ALL_LAYERS;
 }
 
@@ -778,14 +777,14 @@ function keyOverrideLayerSuffix(mask) {
 }
 
 // Anzeigename, z. B. "Shift + Bksp → Entf"
-function keyOverrideLabel(o, labelFor) {
+export function keyOverrideLabel(o, labelFor) {
   if (!o) return "?";
   return `${o.mods.map(m => KEY_OVERRIDE_MOD_LABELS[m]).join(" + ")}${o.strict === true ? " (nur diese)" : ""} + ${labelFor(o.key)} → ${labelFor(o.replacement)}${keyOverrideLayerSuffix(keyOverrideLayerMask(o))}`;
 }
 
 // Leader-Sequenz { keys: [1..4 Tasten], action }: Tasten 1..255 ohne Modifier; Aktion eine solche Taste, ein Tastenpaar
 // (PAIR_n) oder ein Makro (MACRO_n). Wie server.py und die Firmware.
-function isLeaderKey(code) {
+export function isLeaderKey(code) {
   return isStandardKeyOrModifier(code) && !isModifierKeyCode(code);
 }
 
@@ -794,13 +793,13 @@ function isLeaderAction(code) {
 }
 
 // Alternate-Repeat-Paar { key, alt }: Tastaturcodes 1..255 (Modifier erlaubt), gerichtet, key != alt (wie Firmware und server.py)
-function isValidAltRepeat(e) {
+export function isValidAltRepeat(e) {
   return !!e && typeof e === "object" && isStandardKeyOrModifier(e.key) && isStandardKeyOrModifier(e.alt) &&
     actionCodeToNumeric(e.key) !== actionCodeToNumeric(e.alt);
 }
 
 // true, wenn zwei Paare der Liste denselben Auslöser haben
-function hasDuplicateAltRepeat(list) {
+export function hasDuplicateAltRepeat(list) {
   const seen = new Set();
   for (const e of list) {
     const id = actionCodeToNumeric(e.key);
@@ -810,11 +809,11 @@ function hasDuplicateAltRepeat(list) {
   return false;
 }
 
-function normalizeAltRepeat(e) {
+export function normalizeAltRepeat(e) {
   return { key: e.key, alt: e.alt };
 }
 
-function isValidLeaderSequence(q) {
+export function isValidLeaderSequence(q) {
   return !!q && typeof q === "object" && Array.isArray(q.keys) && q.keys.length >= 1 && q.keys.length <= LEADER_MAX_KEYS &&
     q.keys.every(isLeaderKey) && isLeaderAction(q.action);
 }
@@ -827,7 +826,7 @@ function leaderKeyNumbers(keys) {
 }
 
 // true, wenn zwei Sequenzen der Liste dieselben Tasten haben
-function hasDuplicateLeaderSequence(list) {
+export function hasDuplicateLeaderSequence(list) {
   const seen = new Set();
   for (const q of list) {
     const id = leaderKeyNumbers(q.keys).join(",");
@@ -837,12 +836,12 @@ function hasDuplicateLeaderSequence(list) {
   return false;
 }
 
-function normalizeLeaderSequence(q) {
+export function normalizeLeaderSequence(q) {
   return { keys: q.keys.slice(0, LEADER_MAX_KEYS), action: q.action };
 }
 
 // Anzeigename, z. B. "A, B → Makro 0"
-function leaderSequenceLabel(q, labelFor) {
+export function leaderSequenceLabel(q, labelFor) {
   if (!q) return "?";
   return `${q.keys.map(labelFor).join(", ")} → ${labelFor(q.action)}`;
 }
@@ -877,7 +876,7 @@ function isKeyPairUsed(layers, idx) {
 
 // Löschen eines Tastenpaars als reine Funktion: used = Tasten oder Combos nutzen das Paar (Nachfrage),
 // next = neuer Zustand (removeKeyPairAt), old = Kopie des alten Zustands für den Revert. null = ungültiger Index.
-function planKeyPairDeletion(config, idx) {
+export function planKeyPairDeletion(config, idx) {
   const next = removeKeyPairAt(config, idx);
   if (!next) return null;
   const code = `PAIR_${idx}`;
@@ -911,7 +910,7 @@ function removeKeyPairAt(config, idx) {
 }
 
 // Hängt die beim Übernehmen neu angelegten Paare an pairs an; liefert den Index des ersten neuen Paars
-function appendResolvedPairs(pairs, added) {
+export function appendResolvedPairs(pairs, added) {
   const firstIdx = pairs.length;
   added.forEach(pair => pairs.push({ ...pair }));
   return firstIdx;
@@ -920,7 +919,7 @@ function appendResolvedPairs(pairs, added) {
 // Revert einer Tastenänderung: entfernt die mitangelegten Paare, solange sie am Ende stehen und keine
 // Taste sie nutzt (layers enthält die Taste bereits im alten Zustand). Liefert die Anzahl entfernter Paare.
 // sequences: Leader-Sequenzen; ein Paar, das eine Sequenz ausführt, bleibt ebenfalls stehen.
-function revertResolvedPairs(pairs, layers, firstIdx, count, sequences) {
+export function revertResolvedPairs(pairs, layers, firstIdx, count, sequences) {
   let removed = 0;
   for (let i = firstIdx + count - 1; i >= firstIdx; i--) {
     if (pairs.length !== i + 1 || isKeyPairUsed(layers, i) || isLeaderActionUsed(sequences, `PAIR_${i}`)) break;
@@ -932,7 +931,7 @@ function revertResolvedPairs(pairs, layers, firstIdx, count, sequences) {
 
 // Makro-Schritt wie in server.py/Firmware: tap/down/up mit Tastatur-Code 1..255 oder einer Consumer-Taste (Media, Globe,
 // Systemtasten), pause mit ms 1..MACRO_MAX_PAUSE_MS
-function isValidMacroStep(step) {
+export function isValidMacroStep(step) {
   if (!step || typeof step !== "object" || !Object.prototype.hasOwnProperty.call(MACRO_STEP_TYPES, step.type)) return false;
   if (step.type === "pause") return Number.isInteger(step.ms) && step.ms >= 1 && step.ms <= MACRO_MAX_PAUSE_MS;
   if (step.type === "repeat") {
@@ -943,7 +942,7 @@ function isValidMacroStep(step) {
 }
 
 // Eine Consumer-Taste als Makro-Schritt (kein Pair-, Makro- oder Layer-Code)
-function isMacroConsumerCode(code) {
+export function isMacroConsumerCode(code) {
   if (typeof code !== "string" || pairIndexFromCode(code) >= 0 || macroIndexFromCode(code) >= 0) return false;
   return isConsumerActionNumber(actionCodeToNumeric(code));
 }
@@ -957,7 +956,7 @@ function macroStepTuple(step) {
 }
 
 // USB-Befehl für einen einzelnen Schritt (schrittweiser Test im Makro-Editor): DEBUG_MACRO_STEP <typ> <code> <ms>
-function macroStepCommand(step) {
+export function macroStepCommand(step) {
   // REPEAT sendet nichts: der Test spielt seinen Ausschnitt Schritt für Schritt aus (macroDebugPlan)
   if (step.type === "repeat") throw new Error("DEBUG_MACRO_STEP führt keinen repeat-Schritt aus.");
   return `DEBUG_MACRO_STEP ${macroStepTuple(step).join(" ")}`;
@@ -968,7 +967,7 @@ function macroTupleActionNumber(st) {
   return st[1] === 0 ? st[2] : st[1];
 }
 
-function isValidMacro(macro) {
+export function isValidMacro(macro) {
   return !!macro && typeof macro === "object" && Array.isArray(macro.steps) &&
     macro.steps.length <= MAX_MACRO_STEPS && macro.steps.every(isValidMacroStep) && hasValidMacroRepeats(macro.steps);
 }
@@ -979,13 +978,13 @@ function isValidMacroRepeatSlice(steps, pos, stepsBack) {
   return stepsBack >= 1 && stepsBack <= pos && !steps.slice(pos - stepsBack, pos).some(prev => prev.type === "repeat");
 }
 
-function hasValidMacroRepeats(steps) {
+export function hasValidMacroRepeats(steps) {
   return steps.every((st, pos) => st.type !== "repeat" || isValidMacroRepeatSlice(steps, pos, st.stepsBack));
 }
 
 // Abspielfolge des schrittweisen Tests: die Indizes der Entwurfsschritte, die etwas senden, mit ausgerollten repeat-Schritten.
 // Ein repeat sendet selbst nichts; sein Ausschnitt kommt count weitere Male. Ein ungültiger Ausschnitt wird übersprungen wie in der Firmware.
-function macroDebugPlan(steps) {
+export function macroDebugPlan(steps) {
   const plan = [];
   steps.forEach((st, pos) => {
     if (st.type !== "repeat") { plan.push(pos); return; }
@@ -1020,7 +1019,7 @@ function macroTextKeyFor(ch) {
 }
 
 // Ergebnis: { steps, count, unsupported (eindeutige Zeichen), tooLong (count > maxSteps) }
-function textToMacroSteps(text, maxSteps = MAX_MACRO_STEPS) {
+export function textToMacroSteps(text, maxSteps = MAX_MACRO_STEPS) {
   const steps = [];
   const unsupported = [];
   let shiftDown = false;
@@ -1061,7 +1060,7 @@ function textToMacroSteps(text, maxSteps = MAX_MACRO_STEPS) {
 }
 
 // Schritt in die gespeicherte Form bringen (nur die Felder seines Typs)
-function normalizeMacroStep(step) {
+export function normalizeMacroStep(step) {
   if (step.type === "pause") return { type: "pause", ms: step.ms };
   if (step.type === "repeat") return { type: "repeat", count: step.count, stepsBack: step.stepsBack };
   return { type: step.type, code: step.code };
@@ -1071,7 +1070,7 @@ function normalizeMacroStep(step) {
 const MACRO_EXPORT_FORMAT = "dactyl-macro";
 const MACRO_EXPORT_VERSION = 1;
 
-function buildMacroExport(macro) {
+export function buildMacroExport(macro) {
   const out = { format: MACRO_EXPORT_FORMAT, version: MACRO_EXPORT_VERSION, name: sanitizeCommandText(macro.name, "Makro"),
     steps: macro.steps.map(normalizeMacroStep) };
   if (macro.repeat === true) out.repeat = true;
@@ -1080,7 +1079,7 @@ function buildMacroExport(macro) {
 
 // Prüft eine Makro-Exportdatei und ordnet das Makro dem ersten freien Slot zu (ohne die Liste zu ändern).
 // Ergebnis: { ok: true, index, macro } oder { ok: false, error }
-function parseMacroImport(jsonStr, existingMacros) {
+export function parseMacroImport(jsonStr, existingMacros) {
   let data;
   try {
     data = JSON.parse(jsonStr);
@@ -1108,7 +1107,7 @@ function macroPresetSteps(text, cursorKeys = []) {
   return [...textToMacroSteps(text).steps, ...cursorKeys.map(code => ({ type: "tap", code }))];
 }
 
-const MACRO_PRESETS = {
+export const MACRO_PRESETS = {
   git_status: { name: "git status", build: () => macroPresetSteps("git status") },
   git_commit: { name: "git commit", build: () => macroPresetSteps("git commit -m \"\"", ["KEY_LEFT_ARROW"]) },
   git_push: { name: "git push", build: () => macroPresetSteps("git push") },
@@ -1121,7 +1120,7 @@ const MACRO_PRESETS = {
 // Setzt die Vorlage in Slot slotIndex (0..macros.length; macros.length hängt ein neues Makro an, höchstens MAX_MACROS).
 // Ändert nichts in-place; liefert die neue Makro-Liste oder null bei ungültiger Vorlage, ungültigem Slot oder ungültiger Liste.
 // Ein vorhandenes Makro behält Name und Wiederholen-Flag nicht: die Vorlage ersetzt es ganz.
-function applyMacroPreset(presetKey, slotIndex, macros) {
+export function applyMacroPreset(presetKey, slotIndex, macros) {
   if (typeof presetKey !== "string" || !Object.prototype.hasOwnProperty.call(MACRO_PRESETS, presetKey)) return null;
   if (!Array.isArray(macros) || !Number.isInteger(slotIndex) || slotIndex < 0 || slotIndex > macros.length || slotIndex >= MAX_MACROS) return null;
   const preset = MACRO_PRESETS[presetKey];
@@ -1134,21 +1133,21 @@ function applyMacroPreset(presetKey, slotIndex, macros) {
 
 // Firmware-Befehle eines Makros: ADD_MACRO [1], dann je Schritt ADD_MACRO_STEP <typ> <code> <ms>.
 // Das Argument 1 (Wiederholen, solange die Taste gehalten wird) steht nur bei gesetztem Flag: ältere Firmware kennt es nicht.
-function macroCommands(macro) {
+export function macroCommands(macro) {
   return [macro.repeat === true ? "ADD_MACRO 1" : "ADD_MACRO", ...macro.steps.map(st => `ADD_MACRO_STEP ${macroStepTuple(st).join(" ")}`)];
 }
 
 // Zielindex beim Speichern aus dem Makro-Editor: -1 = neues Makro (wird angehängt), sonst ein vorhandener Index.
 // null = Speichern nicht erlaubt (Liste voll, oder der Index gehört nicht mehr zur Liste, z. B. nach einem Wechsel
 // der Hälfte). Verhindert, dass ein Entwurf ein falsches Makro überschreibt oder Lücken in der Liste erzeugt.
-function macroSaveIndex(macros, editIndex) {
+export function macroSaveIndex(macros, editIndex) {
   const list = Array.isArray(macros) ? macros : [];
   if (editIndex === -1) return list.length < MAX_MACROS ? list.length : null;
   return isValidIndex(editIndex, list.length) ? editIndex : null;
 }
 
 // true, wenn eine Taste einer Ebene MACRO_<idx> als Tap, Halten oder Doppel-Tipp nutzt
-function isMacroUsed(layers, idx, sequences) {
+export function isMacroUsed(layers, idx, sequences) {
   const code = `MACRO_${idx}`;
   if (isLeaderActionUsed(sequences, code)) return true;
   const uses = k => (typeof k === "string" ? k === code : !!k && (k.tap === code || k.hold === code || k.dtap === code || k.ttap === code));
@@ -1170,7 +1169,7 @@ function remapLayerCodes(layers, remap) {
 // Leader-Sequenzen mit dem Makro entfallen (leaderRemoved, für restoreMacroAt), höhere Verweise rücken auf.
 // Ändert nichts in-place; liefert { macros, layers, cleared, leaderSequences, leaderRemoved } oder null bei ungültigem Index.
 // cleared: Positionen, deren Verweis auf das Makro geleert wurde (für restoreMacroAt).
-function removeMacroAt(config, idx) {
+export function removeMacroAt(config, idx) {
   const macros = (config && config.macros) || [];
   if (!isValidIndex(idx, macros.length)) return null;
   const cleared = [];
@@ -1189,7 +1188,7 @@ function removeMacroAt(config, idx) {
 // Rückgängig zu removeMacroAt auf dem aktuellen Stand: fügt das Makro wieder bei idx ein, rückt höhere Verweise
 // zurück und setzt nur die geleerten Positionen wieder, die noch leer sind. Spätere Tastenänderungen bleiben.
 // leaderRemoved: die mit dem Makro entfallenen Leader-Sequenzen ({ index, seq }); sie kommen an ihre Stelle zurück.
-function restoreMacroAt(config, idx, macro, cleared, leaderRemoved) {
+export function restoreMacroAt(config, idx, macro, cleared, leaderRemoved) {
   const macros = JSON.parse(JSON.stringify((config && config.macros) || []));
   if (!Number.isInteger(idx) || idx < 0 || idx > macros.length || macros.length >= MAX_MACROS) return null;
   macros.splice(idx, 0, JSON.parse(JSON.stringify(macro)));
@@ -1211,7 +1210,7 @@ function restoreMacroAt(config, idx, macro, cleared, leaderRemoved) {
 }
 
 // Anzeigename eines Tastenpaars, z. B. "Umschalt (Links) + ."
-function keyPairLabel(pair, labelFor) {
+export function keyPairLabel(pair, labelFor) {
   if (!pair) return "?";
   return `${labelFor(pair.first)} + ${labelFor(pair.second)}`;
 }
@@ -1227,7 +1226,7 @@ function migrateConfig(cfg) {
 
 // Prüft eine importierte oder vom Server geladene Konfiguration und wirft bei ungültiger Struktur.
 // profile: Hälfte, für die die Config bestimmt ist (fehlende Tasten und Combos, wie server.py)
-function validateConfigShape(cfg, profile) {
+export function validateConfigShape(cfg, profile) {
   if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) throw new Error("Konfiguration muss ein Objekt sein.");
   migrateConfig(cfg);
   if (!Array.isArray(cfg.layers) || cfg.layers.length === 0 || cfg.layers.length > NUM_LAYERS) {
@@ -1346,12 +1345,12 @@ function validateConfigShape(cfg, profile) {
 }
 
 // Ebenen-Werkzeuge: Kopieren, Tauschen und Leeren ganzer Ebenen (liefert neue Ebenen-Liste, ändert nichts in-place)
-function transparentLayer() {
+export function transparentLayer() {
   return Array.from({ length: NUM_ROWS }, () =>
     Array.from({ length: NUM_COLS }, () => ({ label: "---", tap: "NONE", hold: "NONE", dtap: "NONE" })));
 }
 
-function applyLayerOperation(layers, op, source, target) {
+export function applyLayerOperation(layers, op, source, target) {
   if (!Array.isArray(layers) || !isValidIndex(source, NUM_LAYERS)) return null;
   const next = JSON.parse(JSON.stringify(layers));
   while (next.length < NUM_LAYERS) next.push(transparentLayer());
@@ -1379,7 +1378,7 @@ function swapMaskBits(mask, a, b) {
 // Tauscht zwei Ebenen samt aller Verweise: Tasten (tap, hold, dtap: MO_n, TG_n, OSL_n, auch mit Präfix ACT_),
 // Combo-Aktionen und -Masken, Masken der Überschreibungen, triLayers, bootLayer, numWordLayer und layerNames.
 // Tri-Layer-Regeln, die auf Ebene 0 fielen, entfallen. Gibt eine neue Konfiguration zurück; null bei ungültigen Ebenen. Die Eingabe bleibt unverändert.
-function swapLayersWithRefs(config, layerA, layerB) {
+export function swapLayersWithRefs(config, layerA, layerB) {
   if (!config || typeof config !== "object" || !isValidIndex(layerA, NUM_LAYERS) ||
       !isValidIndex(layerB, NUM_LAYERS) || layerA === layerB) return null;
   const layers = applyLayerOperation(config.layers, "swap", layerA, layerB);
@@ -1432,7 +1431,7 @@ function swapLayersWithRefs(config, layerA, layerB) {
 
 // Tauscht zwei Zellen einer Ebene (Ziehen einer Taste auf eine andere). Gibt eine neue Ebene zurück;
 // null bei ungültigen Koordinaten oder gleicher Zelle. Die Eingabe bleibt unverändert.
-function swapLayerKeys(layer, r1, c1, r2, c2) {
+export function swapLayerKeys(layer, r1, c1, r2, c2) {
   if (!Array.isArray(layer)) return null;
   if (!isValidIndex(r1, NUM_ROWS) || !isValidIndex(r2, NUM_ROWS)) return null;
   if (!isValidIndex(c1, NUM_COLS) || !isValidIndex(c2, NUM_COLS)) return null;
@@ -1447,13 +1446,13 @@ function swapLayerKeys(layer, r1, c1, r2, c2) {
 }
 
 // Nutzlast eines Tasten-Ziehens ("<Hälfte>:<Zeile>:<Spalte>"); null bei jedem anderen Text
-function parseKeyDragPayload(text) {
+export function parseKeyDragPayload(text) {
   const m = /^([A-Za-z]+):(\d+):(\d+)$/.exec(String(text || ""));
   return m ? { side: m[1], r: Number(m[2]), c: Number(m[3]) } : null;
 }
 
 // Neue Position einer Auswahl, nachdem zwei Zellen getauscht wurden: nur die beiden Zellen wandern
-function swappedSelectionPosition(pos, r1, c1, r2, c2) {
+export function swappedSelectionPosition(pos, r1, c1, r2, c2) {
   if (!pos) return pos;
   if (pos.r === r1 && pos.c === c1) return { ...pos, r: r2, c: c2 };
   if (pos.r === r2 && pos.c === c2) return { ...pos, r: r1, c: c1 };
@@ -1490,7 +1489,7 @@ function mirrorKeyPosition(r, c, srcProfile, dstProfile) {
 // Spiegelt eine Ebene der Hälfte srcProfile auf die andere Hälfte dstProfile. Gibt eine neue Ebene zurück
 // (nicht belegte Zielpositionen transparent); fehlende Tasten beider Hälften werden übersprungen. PAIR_n und MACRO_n
 // entfallen (Listen je Hälfte), ebenso Master-Aktionen (HOST_n, DM_REC, DM_PLAY, DM_SAVE) auf einer Zielhälfte ohne Master.
-function mirrorLayerAcrossSides(layer, srcProfile, dstProfile) {
+export function mirrorLayerAcrossSides(layer, srcProfile, dstProfile) {
   if (!Array.isArray(layer) || !srcProfile || !dstProfile || srcProfile === dstProfile) return null;
   const next = transparentLayer();
   for (let r = 0; r < NUM_ROWS; r++) {
@@ -1522,14 +1521,14 @@ function mirrorLayerAcrossSides(layer, srcProfile, dstProfile) {
 
 // Ein Snapshot (Preset, Import, Ebenen-Werkzeug) ersetzt ganze Bereiche: ältere Änderungen davor und der
 // Snapshot selbst (falls nicht der jüngste) dürfen nicht einzeln rückgängig gemacht werden.
-function isUndoBlocked(changes, idx) {
+export function isUndoBlocked(changes, idx) {
   if (!Array.isArray(changes) || !isValidIndex(idx, changes.length)) return true;
   return changes.slice(idx + 1).some(c => c && c.snapshot) || (!!changes[idx].snapshot && idx !== changes.length - 1);
 }
 
 // Normalisiert importierte oder vom Server geladene Konfigurationen (nach validateConfigShape).
 // profile liefert den Gerätenamen ohne Eintrag ("Dactyl Keyboard" rechts, "Dactyl Links" links).
-function normalizeConfig(cfg, profile) {
+export function normalizeConfig(cfg, profile) {
   if (!cfg || typeof cfg !== "object") cfg = {};
   cfg.layers = Array.isArray(cfg.layers)
     ? cfg.layers.slice(0, NUM_LAYERS).map(layer => Array.isArray(layer)
@@ -1626,7 +1625,7 @@ const WPM_WINDOW_MS = 60000;
 const CHARS_PER_WORD = 5;
 const LIVE_WPM_WINDOW_MS = 10000;
 const LIVE_WPM_MIN_SPAN_MS = 2000;
-const HEAT_LEVELS = 5;
+export const HEAT_LEVELS = 5;
 // Verlauf je Tag (typingHistory): Fenster aktiven Tippens, Mindestanschläge je Fenster, Tage, Grenze der WPM
 const HISTORY_WINDOW_MS = 10000;
 const HISTORY_WINDOW_MIN_KEYS = 10;
@@ -1635,7 +1634,7 @@ const HISTORY_MAX_WPM = 500;
 
 // Finger der Hände von außen nach innen, danach der Daumen (Reihenfolge der Anzeige)
 const FINGER_IDS = ["pinky", "ring", "middle", "index", "thumb"];
-const FINGER_LABELS = { pinky: "Kleiner Finger", ring: "Ringfinger", middle: "Mittelfinger", index: "Zeigefinger", thumb: "Daumen" };
+export const FINGER_LABELS = { pinky: "Kleiner Finger", ring: "Ringfinger", middle: "Mittelfinger", index: "Zeigefinger", thumb: "Daumen" };
 const SAME_FINGER_TOP = 5;
 // Größter Abstand zweier Anschläge, der noch eine Folge ergibt; nach einer längeren Pause beginnt eine neue
 const SAME_FINGER_MAX_GAP_MS = 1000;
@@ -1810,13 +1809,13 @@ function closeHistoryWindow(stats) {
 }
 
 // Schließt ein abgelaufenes offenes Fenster ohne neuen Anschlag (Pause, Speichern); true, wenn der Verlauf wuchs
-function flushHistoryWindow(stats, nowMs) {
+export function flushHistoryWindow(stats, nowMs) {
   if (!stats.windowCount || !(nowMs - stats.windowStartMs >= HISTORY_WINDOW_MS)) return false;
   return closeHistoryWindow(stats);
 }
 
 // Verlauf einer Hälfte, ältester Tag zuerst: [{ day, keys, backspaces, medianWpm }] (medianWpm null ohne Fenster)
-function typingHistoryDays(stats) {
+export function typingHistoryDays(stats) {
   const history = stats && stats.history && typeof stats.history === "object" ? stats.history : {};
   return Object.keys(history).sort().map(day => ({
     day, keys: history[day].keys, backspaces: history[day].backspaces, medianWpm: medianFromHistogram(history[day].wpm)
@@ -1826,7 +1825,7 @@ function typingHistoryDays(stats) {
 // stored: { "r_c": n, layers: { "<ebene>": { "r_c": n } }, sameFinger: { pairs: { "r_c|r_c": n } } }. Die
 // Gesamtzähler bleiben oben, so liest eine ältere App-Version sie weiter (sie verwirft die Schlüssel "layers"
 // und "sameFinger"); die alte Form hat nur "r_c"-Schlüssel, dann sind die Folgen leer.
-function createTypingStats(stored, profile, nowMs = Date.now()) {
+export function createTypingStats(stored, profile, nowMs = Date.now()) {
   const base = sanitizeKeyCounts(stored, profile);
   const same = sanitizeSameFinger(stored, profile);
   const hasCorrections = stored && typeof stored === "object" && !Array.isArray(stored)
@@ -1852,7 +1851,7 @@ function createTypingStats(stored, profile, nowMs = Date.now()) {
 }
 
 // Speicherform für localStorage (createTypingStats liest sie wieder)
-function serializeTypingStats(stats) {
+export function serializeTypingStats(stats) {
   const layers = {};
   stats.layerCounts.forEach((counts, l) => {
     if (Object.keys(counts).length) layers[l] = counts;
@@ -1869,7 +1868,7 @@ function serializeTypingStats(stats) {
 // role (keyPressRole): "backspace" zählt als Korrektur der Taste davor (gleiche Hälfte, höchstens
 // CORRECTION_WINDOW_MS früher); danach gibt es keine Taste davor mehr, ein gehaltener Backspace korrigiert einmal.
 // "silent" (Modifier, Ebenen-Taste, keine Belegung) ändert die Taste davor nicht; sonst gilt die Taste als getippt.
-function recordKeyPress(stats, r, c, nowMs, layer, role = "typed") {
+export function recordKeyPress(stats, r, c, nowMs, layer, role = "typed") {
   if (!isValidIndex(r, NUM_ROWS) || !isValidIndex(c, NUM_COLS) || !isPhysicalKey(r, c, stats.profile)) return false;
   const id = `${r}_${c}`;
   stats.counts[id] = (stats.counts[id] || 0) + 1;
@@ -1921,7 +1920,7 @@ function recordKeyPress(stats, r, c, nowMs, layer, role = "typed") {
 }
 
 // Anschläge und Anteil je Finger der Hälfte (Reihenfolge FINGER_IDS); der Anteil bezieht sich auf die Hälfte
-function fingerLoad(stats) {
+export function fingerLoad(stats) {
   const counts = Object.fromEntries(FINGER_IDS.map(f => [f, 0]));
   for (const [id, n] of Object.entries(stats.counts)) {
     const [r, c] = id.split("_").map(Number);
@@ -1934,13 +1933,13 @@ function fingerLoad(stats) {
 }
 
 // Anteil jeder Hälfte an allen Anschlägen; entries: [{ side, stats }]
-function halfLoad(entries) {
+export function halfLoad(entries) {
   const sum = entries.reduce((acc, e) => acc + e.stats.total, 0);
   return entries.map(e => ({ side: e.side, count: e.stats.total, share: sum ? e.stats.total / sum : 0 }));
 }
 
 // Die häufigsten Folgen zweier Tasten eines Fingers: [{ a, b, count }], absteigend, bei Gleichstand nach Schlüssel
-function topSameFingerPairs(stats, limit = SAME_FINGER_TOP) {
+export function topSameFingerPairs(stats, limit = SAME_FINGER_TOP) {
   return Object.entries(stats.sameFingerPairs)
     .sort((x, y) => (y[1] - x[1]) || (x[0] < y[0] ? -1 : 1))
     .slice(0, limit)
@@ -1960,7 +1959,7 @@ const ERGONOMIC_EASY_FINGERS = ["index", "middle", "ring"];
 // Layer-Tasten, Makros, Paare und fehlende Tasten bleiben unberührt. Jede Position kommt höchstens einmal vor.
 // exclude (Set von "r_c"): Positionen, die schon getauscht wurden; ihre Zähler gehören noch zur alten Taste.
 // Liefert höchstens min(limit, ERGONOMIC_SWAP_LIMIT) Einträge { from, to, fromCount, toCount, reason }, größter Gewinn zuerst.
-function suggestErgonomicSwaps(stats, config, profile, limit = ERGONOMIC_SWAP_LIMIT, exclude = null) {
+export function suggestErgonomicSwaps(stats, config, profile, limit = ERGONOMIC_SWAP_LIMIT, exclude = null) {
   if (!stats || !stats.counts || !config || !profile) return [];
   // Zähler der Ebene 0, sobald es welche gibt (ältere Daten kennen nur die Gesamtzähler)
   const layer0 = Array.isArray(stats.layerCounts) ? stats.layerCounts[0] : null;
@@ -2011,7 +2010,7 @@ function areAdjacentFingerKeys(a, b) {
 // Combo-Vorschläge aus den häufigsten Bigrammen: Paare benachbarter Tasten, die noch keine Combo nutzt (egal
 // welche Ebene, egal ob als Paar einer Drei-Tasten-Combo) und deren Tasten auf Ebene 0 eine Aktion tragen.
 // Liefert höchstens min(limit, COMBO_SUGGESTION_LIMIT) Einträge { a, b, count } mit a, b = { r, c }, häufigste zuerst.
-function suggestCombos(stats, config, profile, limit = COMBO_SUGGESTION_LIMIT) {
+export function suggestCombos(stats, config, profile, limit = COMBO_SUGGESTION_LIMIT) {
   if (!stats || !stats.bigrams || !config || !profile) return [];
   const used = new Set();
   for (const cb of Array.isArray(config.combos) ? config.combos : []) {
@@ -2031,7 +2030,7 @@ function suggestCombos(stats, config, profile, limit = COMBO_SUGGESTION_LIMIT) {
 
 // Combo-Vorlagen: häufige Zwei-Tasten-Combos. Die Tasten stehen als Tap-Aktion der Ebene 0 (nicht als Matrix-Platz),
 // weil die Matrix je Hälfte anders belegt ist; applyComboPreset sucht ihren Platz in der bearbeiteten Hälfte.
-const COMBO_PRESETS = {
+export const COMBO_PRESETS = {
   esc_jk: { name: "J + K → Escape", keys: ["KEY_J", "KEY_K"], action: "KEY_ESC" },
   backspace_ui: { name: "U + I → Backspace", keys: ["KEY_U", "KEY_I"], action: "KEY_BACKSPACE" },
   delete_io: { name: "I + O → Delete", keys: ["KEY_I", "KEY_O"], action: "KEY_DELETE" },
@@ -2041,7 +2040,7 @@ const COMBO_PRESETS = {
 };
 
 // Leader-Vorlagen: Folge von Tasten (nach LEADER) und eine Tasten-Aktion; unabhängig von der Matrix
-const LEADER_PRESETS = {
+export const LEADER_PRESETS = {
   escape_e: { name: "E → Escape", keys: ["KEY_E"], action: "KEY_ESC" },
   backspace_b: { name: "B → Backspace", keys: ["KEY_B"], action: "KEY_BACKSPACE" },
   delete_d: { name: "D → Delete", keys: ["KEY_D"], action: "KEY_DELETE" },
@@ -2068,7 +2067,7 @@ function findPlainKeyPosition(config, code) {
 
 // Fügt die Combo-Vorlage als neue Combo an config.combos an. Ändert config nicht; liefert { combos, combo } mit der neuen
 // Liste oder { error } bei unbekannter Vorlage, voller Liste, fehlender Taste auf Ebene 0 oder vorhandener Combo mit denselben Tasten.
-function applyComboPreset(presetKey, config) {
+export function applyComboPreset(presetKey, config) {
   const preset = presetByKey(COMBO_PRESETS, presetKey);
   if (!preset) return { error: "Die Combo-Vorlage ist ungültig." };
   const combos = Array.isArray(config && config.combos) ? config.combos : [];
@@ -2099,7 +2098,7 @@ function applyComboPreset(presetKey, config) {
 
 // Fügt die Leader-Vorlage als neue Sequenz an. Ändert die Liste nicht; liefert { sequences, sequence } oder { error }
 // bei unbekannter Vorlage, voller Liste oder vorhandener Sequenz mit denselben Tasten.
-function applyLeaderPreset(presetKey, sequences) {
+export function applyLeaderPreset(presetKey, sequences) {
   const preset = presetByKey(LEADER_PRESETS, presetKey);
   if (!preset) return { error: "Die Leader-Vorlage ist ungültig." };
   if (!Array.isArray(sequences)) return { error: "Die Leader-Liste ist ungültig." };
@@ -2114,7 +2113,7 @@ function applyLeaderPreset(presetKey, sequences) {
 // Alt-Repeat-Taste (eines anderen Fingers) die zweite Taste der Folge ersetzt. Tasten kommen aus der Tap-Aktion der
 // Ebene 0 (normale Taste oder Modifier, 1..255). Vorhandene Auslöser, doppelte und ungültige Richtungen entfallen,
 // die Liste bleibt unter MAX_ALT_REPEATS. Ändert cfg nicht; liefert nur die neuen Einträge.
-function altRepeatsFromSameFingerPairs(cfg, pairs) {
+export function altRepeatsFromSameFingerPairs(cfg, pairs) {
   const existing = Array.isArray(cfg && cfg.altRepeats) ? cfg.altRepeats : [];
   const taken = new Set(existing.filter(isValidAltRepeat).map(e => actionCodeToNumeric(e.key)));
   const added = [];
@@ -2137,7 +2136,7 @@ function altRepeatsFromSameFingerPairs(cfg, pairs) {
 }
 
 // Zähler für die Heatmap: alle Ebenen (layer null) oder nur eine Ebene
-function heatmapCounts(stats, layer) {
+export function heatmapCounts(stats, layer) {
   return isValidIndex(layer, NUM_LAYERS) ? stats.layerCounts[layer] : stats.counts;
 }
 
@@ -2148,7 +2147,7 @@ function pruneRecentPresses(stats, nowMs) {
 }
 
 // Wörter pro Minute über das gleitende Fenster der letzten 60 s (5 Anschläge = 1 Wort)
-function computeWpm(stats, nowMs) {
+export function computeWpm(stats, nowMs) {
   pruneRecentPresses(stats, nowMs);
   return Math.round(stats.recent.length / CHARS_PER_WORD * (60000 / WPM_WINDOW_MS));
 }
@@ -2156,7 +2155,7 @@ function computeWpm(stats, nowMs) {
 // Live-WPM für die Kopfzeile: gleitendes Fenster der letzten 10 s über die Anschläge aller übergebenen Hälften.
 // Zeitbasis ist die gelaufene Zeit seit dem ersten Anschlag im Fenster (höchstens das Fenster, mindestens
 // LIVE_WPM_MIN_SPAN_MS, damit ein einzelner Anschlag keinen Ausreißer erzeugt). Ändert die Statistik nicht.
-function computeLiveWpm(statsList, nowMs) {
+export function computeLiveWpm(statsList, nowMs) {
   let count = 0;
   let first = nowMs;
   for (const stats of statsList) {
@@ -2172,12 +2171,12 @@ function computeLiveWpm(statsList, nowMs) {
 }
 
 // Heat-Stufe 0 (nie gedrückt) bis HEAT_LEVELS (häufigste Taste)
-function heatLevel(count, maxCount) {
+export function heatLevel(count, maxCount) {
   if (!count || !maxCount) return 0;
   return Math.max(1, Math.ceil(count / maxCount * HEAT_LEVELS));
 }
 
-function maxKeyCount(stats, layer = null) {
+export function maxKeyCount(stats, layer = null) {
   let max = 0;
   for (const n of Object.values(heatmapCounts(stats, layer))) if (n > max) max = n;
   return max;
@@ -2195,7 +2194,7 @@ function heatmapCsvField(value) {
 // (nur für das Label der Ebene 0). Spalten: half,row,column,label,total,layer_0..layer_7,corrections. Die Datei hat
 // nur Zähler: keinen Text, keine Zeit eines Anschlags und keine Folge von Tasten (kein Bigramm, keine
 // Same-Finger-Paare). Ungültige oder leere Eingabe gibt null zurück; Zeilenende ist CRLF (RFC 4180).
-function buildHeatmapCsv(heatmapData, config) {
+export function buildHeatmapCsv(heatmapData, config) {
   if (!Array.isArray(heatmapData) || !heatmapData.length) return null;
   const header = ["half", "row", "column", "layer_0_label", "total"];
   for (let l = 0; l < NUM_LAYERS; l++) header.push(`layer_${l}`);
@@ -2231,7 +2230,7 @@ function buildHeatmapCsv(heatmapData, config) {
 }
 
 // Leere Statistik einer Hälfte (gleiches Profil): alle Zähler, Folgen und Korrekturen sind null
-function resetKeyPressStats(stats) {
+export function resetKeyPressStats(stats) {
   return createTypingStats(null, stats && stats.profile);
 }
 
@@ -2239,7 +2238,7 @@ function resetKeyPressStats(stats) {
 // mit Zähler > 0; "totals": die Gesamtzähler je Taste (auch Anschläge ohne gültige Ebene). Nur Zähler, kein Text,
 // keine Zeit und keine Tastenfolge; "history": je Hälfte und Tag { side, day, keys, backspaces, medianWpm }
 // (typingHistory, höchstens 60 Tage). Ungültige oder leere Eingabe gibt null zurück.
-function exportKeyPressStatsJson(heatmapData) {
+export function exportKeyPressStatsJson(heatmapData) {
   if (!Array.isArray(heatmapData) || !heatmapData.length) return null;
   const counts = [], totals = [], history = [];
   const positive = n => Number.isSafeInteger(n) && n > 0;
@@ -2272,7 +2271,7 @@ function exportKeyPressStatsJson(heatmapData) {
 
 // Rolle einer Aktion für recordKeyPress: Backspace, ohne Zeichen (keine Belegung, Modifier, Ebenen- und
 // One-Shot-Tasten) oder getippt
-function keyPressRole(tap) {
+export function keyPressRole(tap) {
   if (tap === "KEY_BACKSPACE") return "backspace";
   const n = actionCodeToNumeric(tap);
   const silent = n === 0 || (n >= 0x80 && n <= 0x87) || (n >= 0x100 && n <= 0x119) || (n >= 0x160 && n <= 0x167)
@@ -2282,7 +2281,7 @@ function keyPressRole(tap) {
 
 // Korrekturanteil je Taste: Korrekturen / Anschläge (alle Ebenen); Tasten unter CORRECTION_MIN_PRESSES
 // Anschlägen fehlen. Liefert { shares: { "r_c": anteil }, max }.
-function correctionShares(stats) {
+export function correctionShares(stats) {
   const shares = {};
   let max = 0;
   for (const [id, n] of Object.entries(stats.corrections)) {
@@ -2296,7 +2295,7 @@ function correctionShares(stats) {
 }
 
 // Die Tasten mit dem höchsten Korrekturanteil: [{ id, corrections, presses, share }], absteigend, bei Gleichstand nach Schlüssel
-function topCorrectedKeys(stats, limit = CORRECTION_TOP) {
+export function topCorrectedKeys(stats, limit = CORRECTION_TOP) {
   return Object.entries(correctionShares(stats).shares)
     .sort((x, y) => (y[1] - x[1]) || (x[0] < y[0] ? -1 : 1))
     .slice(0, limit)
@@ -2310,7 +2309,7 @@ function topCorrectedKeys(stats, limit = CORRECTION_TOP) {
 // Firmware vor Stand 5 sendet die drei Listen nicht (Zustand "absent"); fehlt oder bricht eine Zeile (Zustand
 // "incomplete"), vergleicht der Diff sie ebenfalls nicht. Die Listen kommen in kurzen Blöcken mit Offset.
 
-function createDeviceSnapshot() {
+export function createDeviceSnapshot() {
   return {
     names: null, tap: [], hold: [], dtap: [], ttap: [], term: [], flavor: [], qtap: [],
     chordalEx: null, // CHORDAL_EX-Zeile (Firmware vor Stand 53 sendet keine): 16-stelliger Hex-String oder null
@@ -2327,7 +2326,7 @@ const LIST_DATA_PREFIXES = ["COMBO_DATA:", "PAIR_DATA:", "MACRO_DATA:", "OVERRID
 
 // Übernimmt die Zeile "CHORDAL_EX:<hex>" in den Snapshot. Gibt true zurück, wenn die Zeile diese Art ist (auch bei
 // ungültigem Inhalt: verbraucht, der Wert bleibt dann null = nicht verglichen).
-function captureChordalExLine(snapshot, line) {
+export function captureChordalExLine(snapshot, line) {
   if (!line.startsWith("CHORDAL_EX:")) return false;
   const body = line.substring(11).trim();
   snapshot.chordalEx = /^[0-9a-fA-F]{1,16}$/.test(body) ? chordalExNormalize(body) : null;
@@ -2336,7 +2335,7 @@ function captureChordalExLine(snapshot, line) {
 
 // Übernimmt eine Zeile ..._COUNT: oder ..._DATA: in den Snapshot. Gibt true zurück, wenn die Zeile eine dieser
 // Arten ist (auch bei ungültigem Inhalt: verbraucht, der Snapshot gilt dann als unvollständig).
-function captureListLine(snapshot, line) {
+export function captureListLine(snapshot, line) {
   const prefix = line.substring(0, line.indexOf(":") + 1);
   if (!LIST_COUNT_MAX[prefix] && !LIST_DATA_PREFIXES.includes(prefix)) return false;
   const body = line.substring(prefix.length);
@@ -2513,7 +2512,7 @@ function describeMacroSteps(steps) {
 }
 
 // Speichert eine Matrix aus GET_CONFIG als Zahlencodes. Gibt true zurück, wenn übernommen.
-function captureMatrixData(snapshot, field, data) {
+export function captureMatrixData(snapshot, field, data) {
   if (!snapshot || !["tap", "hold", "dtap", "ttap", "term", "flavor", "qtap"].includes(field)) return false;
   if (!data || !isValidIndex(data.l, NUM_LAYERS) || !Array.isArray(data.k)) return false;
   const matrix = [];
@@ -2529,7 +2528,7 @@ function captureMatrixData(snapshot, field, data) {
   return true;
 }
 
-function isDeviceSnapshotComplete(snapshot) {
+export function isDeviceSnapshotComplete(snapshot) {
   if (!snapshot || !Array.isArray(snapshot.names)) return false;
   for (let l = 0; l < NUM_LAYERS; l++) {
     if (!snapshot.tap[l] || !snapshot.hold[l] || !snapshot.dtap[l]) return false;
@@ -2582,13 +2581,13 @@ function snapshotFromConfig(cfg) {
 
 // Diff für "Profil laden": lokale Belegung (cfg) gegen die Belegung des Profils (target, schon normalisiert).
 // Im Ergebnis steht das Profil in den Feldern "device" (die Seite, die beim Laden gilt), cfg in "local".
-function diffConfigs(cfg, target, profile) {
+export function diffConfigs(cfg, target, profile) {
   const diff = diffKeymap(cfg, snapshotFromConfig(target), profile);
   return { diff, settingsRows: diffSettings(target.settings, cfg.settings) };
 }
 
 // Unterschiede pro physischer Taste und pro Ebenen-Name. device/local = { tapCode, holdCode, dtapCode }.
-function diffKeymap(cfg, snapshot, profile) {
+export function diffKeymap(cfg, snapshot, profile) {
   const keys = [];
   const names = [];
   for (let l = 0; l < NUM_LAYERS; l++) {
@@ -2647,7 +2646,7 @@ function diffKeymap(cfg, snapshot, profile) {
 
 // Banner "Gerät weicht ab" nach dem Verbinden: zeigt sich nur ohne vorgemerkte Änderung der Hälfte und bei
 // mindestens einem Unterschied (Taste, Ebenen-Name oder Liste). Rückgabe { show, count }; startet keinen Sync.
-function staleLayoutState(cfg, snapshot, profile, pendingCount) {
+export function staleLayoutState(cfg, snapshot, profile, pendingCount) {
   if (pendingCount > 0 || !snapshot || !isDeviceSnapshotComplete(snapshot)) return { show: false, count: 0 };
   const diff = diffKeymap(cfg, snapshot, profile);
   const lists = diff.lists || {};
@@ -2709,14 +2708,14 @@ function settingsFromDeviceInfo(info, base) {
 
 // Gerätename aus DEVICE_INFO; im Config-Modus meldet das Gerät den Config-Namen ("Dactyl Config"):
 // config_mode entscheidet, sonst der Name. Leer, wenn kein echter Gerätename vorliegt.
-function deviceNameFromInfo(info) {
+export function deviceNameFromInfo(info) {
   if (!info || typeof info.name !== "string" || !info.name) return "";
   const inConfigMode = info.config_mode !== undefined ? !!info.config_mode : info.name.includes("Config");
   return inConfigMode ? "" : info.name;
 }
 
 // Unterschiede der Einstellungen (Gerät gegen lokal) als Zeilen { where, device, local } für den Diff-Dialog
-function diffSettings(deviceSettings, localSettings) {
+export function diffSettings(deviceSettings, localSettings) {
   const rows = [];
   const text = v => typeof v === "object" && v !== null ? JSON.stringify(v) : String(v);
   const keys = new Set([...Object.keys(deviceSettings || {}), ...Object.keys(localSettings || {})]);
@@ -2731,7 +2730,7 @@ function diffSettings(deviceSettings, localSettings) {
 // Baut aus dem GET_CONFIG-Snapshot einer Hälfte eine vollständige Config (Tasten, Ebenen-Namen, Combos,
 // Tastenpaare, Überschreibungen, Makros und Einstellungen aus DEVICE_INFO). baseCfg liefert nur Einstellungen,
 // die das Gerät nicht meldet. Rückgabe: { config } oder { error }; bei jedem Fehler entsteht keine Config.
-function buildConfigFromSnapshot(snapshot, baseCfg, profile) {
+export function buildConfigFromSnapshot(snapshot, baseCfg, profile) {
   if (!isDeviceSnapshotComplete(snapshot)) return { error: "Die Belegung kam unvollständig an." };
   const state = snapshotListsState(snapshot);
   if (state === "absent") return { error: "Die Firmware dieser Hälfte sendet keine Combos, Tastenpaare und Makros: Hälfte flashen." };
@@ -2829,7 +2828,7 @@ function buildConfigFromSnapshot(snapshot, baseCfg, profile) {
 }
 
 // Kurztext einer Tastenbelegung, z. B. "A · Halten: LEFT_CTRL · 2×: B"
-function describeKeyActions(actions) {
+export function describeKeyActions(actions) {
   if (!actions.tapCode) return "—";
   let text = findDefinitionByCode(actions.tapCode).label;
   if (actions.holdCode) text += ` · Halten: ${findDefinitionByCode(actions.holdCode).label}`;
@@ -2844,7 +2843,7 @@ function describeKeyActions(actions) {
 // =============================================================================
 // Layout-Profile: benannte Kopien der Config einer Hälfte (/api/profiles?side=L|R)
 // =============================================================================
-const MAX_LAYOUT_PROFILES = 32;
+export const MAX_LAYOUT_PROFILES = 32;
 
 // Namen ohne Groß-/Kleinschreibung vergleichen wie str.casefold() in server.py: toUpperCase faltet "ß" zu
 // "SS", toLowerCase danach gleicht die übrigen Fälle an ("Straße" = "STRASSE"). Zeichenweise, damit kein
@@ -2858,7 +2857,7 @@ function layoutProfileNameKey(name) {
   }).join("");
 }
 
-function findLayoutProfileIndex(profiles, name) {
+export function findLayoutProfileIndex(profiles, name) {
   const key = layoutProfileNameKey(name);
   return profiles.findIndex(p => layoutProfileNameKey(p.name) === key);
 }
@@ -2866,14 +2865,14 @@ function findLayoutProfileIndex(profiles, name) {
 // Wie sanitize_name in server.py: nur druckbare Zeichen (str.isprintable), ohne Quotes und Backslashes,
 // höchstens 31 Code Points. Erst kürzen, dann trimmen: so bleibt kein Leerzeichen am Ende, und der Server
 // erhält den Namen unverändert. Sonst lehnt er die ganze Liste ab.
-function sanitizeLayoutProfileName(value) {
+export function sanitizeLayoutProfileName(value) {
   const printable = String(value ?? "").replace(/[\p{C}\p{Zl}\p{Zp}"\\]|(?! )\p{Zs}/gu, "").trim();
   return Array.from(printable).slice(0, MAX_NAME_LENGTH).join("").trim();
 }
 
 // Neue Liste mit dem gespeicherten Profil; ein gleichnamiges Profil wird an seiner Stelle ersetzt.
 // Rückgabe { profiles, replaced }. Ohne Namen oder bei voller Liste: Fehler.
-function upsertLayoutProfile(profiles, name, config, savedAt) {
+export function upsertLayoutProfile(profiles, name, config, savedAt) {
   const clean = sanitizeLayoutProfileName(name);
   if (!clean) throw new Error("Profilname fehlt.");
   const entry = { name: clean, savedAt, config: JSON.parse(JSON.stringify(config)) };
@@ -2883,7 +2882,7 @@ function upsertLayoutProfile(profiles, name, config, savedAt) {
   return { profiles: [...profiles, entry], replaced: false };
 }
 
-function removeLayoutProfile(profiles, name) {
+export function removeLayoutProfile(profiles, name) {
   const idx = findLayoutProfileIndex(profiles, name);
   return idx < 0 ? profiles : profiles.filter((_, i) => i !== idx);
 }
@@ -3023,7 +3022,7 @@ function lintLayerHasOwnContent(cfg, profile, layer) {
 // Entfernt die Aktionen einer Taste, die es an der Hälfte nicht gibt, auf den genannten Ebenen (Knopf "Entfernen"
 // in der Layout-Prüfung). Ändert cfg nicht. Rückgabe { layers: neue Ebenen, old: [{ l, cell }] mit den alten Zellen
 // für das Rückgängig } oder null, wenn die Position doch existiert oder ungültig ist (kein Löschen einer echten Taste).
-function clearAbsentKeyActions(cfg, profile, r, c, layerList) {
+export function clearAbsentKeyActions(cfg, profile, r, c, layerList) {
   if (!cfg || !Array.isArray(cfg.layers) || !isValidIndex(r, NUM_ROWS) || !isValidIndex(c, NUM_COLS)) return null;
   if (isWiredSwitch(r, c, profile) || !Array.isArray(layerList)) return null;
   const layers = JSON.parse(JSON.stringify(cfg.layers));
@@ -3085,7 +3084,7 @@ function findActionUsages(config, code, side = null) {
 // Wie findActionUsages für mehrere Hälften: configs = { [side]: config }; Treffer in der Reihenfolge von sides
 // CHAR_PAIR_<i> (Zeichen mit Tastenpaar) steht in keiner Config: es wird je Hälfte zum gleichen gespeicherten
 // Paar PAIR_<n> aufgelöst. Ohne gespeichertes Paar gibt es keinen Treffer.
-function findActionUsagesForSides(configs, code, sides = Object.keys(configs || {})) {
+export function findActionUsagesForSides(configs, code, sides = Object.keys(configs || {})) {
   const charIdx = charPairIndexFromCode(code);
   return sides.flatMap(side => {
     const config = configs && configs[side];
@@ -3102,7 +3101,7 @@ function findActionUsagesForSides(configs, code, sides = Object.keys(configs || 
 // fwVersions: { [side]: Firmware-Version der Hälfte } (fehlt oder null = unbekannt: keine Prüfung auf neue Aktionen).
 // Rückgabe: Liste { level: "warn" | "info", side: Hälfte oder null (beide), code, message }, Warnungen zuerst.
 // Die Prüfung ändert nichts und blockiert nichts.
-function lintLayouts(configs, profiles, labelFor = code => code, fwVersions = {}) {
+export function lintLayouts(configs, profiles, labelFor = code => code, fwVersions = {}) {
   const out = [];
   // extra: Zusatzfelder des Befunds (z. B. Position und Ebenen für den Knopf "Entfernen")
   const add = (level, side, code, message, extra) => out.push({ level, side, code, message, ...extra });
@@ -3375,9 +3374,9 @@ function lintLayouts(configs, profiles, labelFor = code => code, fwVersions = {}
 // Ebenen-Übersicht (DOM-frei): 8 Ebenen nebeneinander mit Transparenz & Konflikten
 // =============================================================================
 
-function buildLayerOverview(cfg, profile) {
+export function buildLayerOverview(cfg, profile) {
   cfg = (cfg && typeof cfg === "object") ? cfg : {};
-  profile = profile || (typeof Dactyl !== "undefined" && Dactyl.SIDE_PROFILES ? Dactyl.SIDE_PROFILES[Dactyl.getMasterSide()] : null);
+  profile = profile || Dactyl.SIDE_PROFILES[Dactyl.getMasterSide()];
   const layers = (cfg && Array.isArray(cfg.layers)) ? cfg.layers : [];
   const layerNames = (cfg && Array.isArray(cfg.layerNames)) ? cfg.layerNames : DEFAULT_LAYER_NAMES;
   const result = [];
@@ -3532,7 +3531,7 @@ function buildLayerOverview(cfg, profile) {
 // Eine Ebene ohne eigene Taste auf jeder Hälfte fehlt; Ebene 0 zählt wie jede andere.
 // name: Ebenenname der ersten Hälfte in sideOrder (beide Hälften teilen die Ebene).
 // Auf einer Ebene > 0 trägt eine Taste ohne eigene Aktion transparent: true und die Beschriftung von Ebene 0.
-function buildLayerSheet(configs, profiles, labelFor, sideOrder) {
+export function buildLayerSheet(configs, profiles, labelFor, sideOrder) {
   const label = typeof labelFor === "function" ? labelFor : (code => code);
   const nice = code => (code && code !== "NONE") ? String(label(code)) : "";
   const sides = (Array.isArray(sideOrder) ? sideOrder : Object.keys(configs || {}))
@@ -3685,7 +3684,7 @@ function practiceFindPairKey(configs, profiles, sides, layer, pair) {
 
 // Text -> Übungsschritte. Whitespace wird zu einem Leerzeichen, der Text auf PRACTICE_MAX_CHARS gekürzt.
 // missing: Zeichen ohne Tastenposition (einmalig, in Reihenfolge); sie sind nicht in steps.
-function buildPracticeSteps(text, configs, profiles, sideOrder) {
+export function buildPracticeSteps(text, configs, profiles, sideOrder) {
   const clean = [...String(text || "").replace(/\s+/g, " ").trim()].slice(0, PRACTICE_MAX_CHARS);
   const cache = new Map();
   const steps = [];
@@ -3699,7 +3698,7 @@ function buildPracticeSteps(text, configs, profiles, sideOrder) {
   return { steps, missing };
 }
 
-function createPracticeSession(steps) {
+export function createPracticeSession(steps) {
   return { steps: steps.slice(), index: 0, correct: 0, errors: {}, errorTotal: 0, startMs: null, lastMs: null, finished: false };
 }
 
@@ -3709,7 +3708,7 @@ function practiceKeyId(side, r, c) {
 
 // Tastendruck der Hardware. Rückgabe: "correct", "error", "helper" (Shift-/Ebenentaste des Schritts) oder "ignored".
 // Ein Fehler zählt auf der erwarteten Taste. layer: Ebene beim Drücken (undefined = unbekannt).
-function practiceKeyPress(session, side, r, c, layer, nowMs) {
+export function practiceKeyPress(session, side, r, c, layer, nowMs) {
   if (session.finished) return "ignored";
   const step = session.steps[session.index];
   if (!step) return "ignored";
@@ -3738,7 +3737,7 @@ function practiceKeyPress(session, side, r, c, layer, nowMs) {
 }
 
 // Tempo in Wörtern pro Minute (5 Zeichen = 1 Wort) von der ersten Taste bis zum letzten richtigen Zeichen, Genauigkeit in %
-function practiceSpeed(session) {
+export function practiceSpeed(session) {
   const elapsedMs = session.startMs !== null && session.lastMs !== null ? session.lastMs - session.startMs : 0;
   const wpm = elapsedMs > 0 ? Math.round(session.correct / CHARS_PER_WORD / (elapsedMs / 60000)) : 0;
   const presses = session.correct + session.errorTotal;
@@ -3759,7 +3758,7 @@ function practiceCharForCode(code) {
 
 // Übungstext aus den häufigsten Tasten der Heatmap. sources: [{ config, stats }]. Zählt je Ebene den Tap der Taste
 // (ohne eigene Belegung gilt Ebene 0). Der Text besteht aus Dreier-Gruppen der häufigsten Zeichen, immer gleich für gleiche Daten.
-function practiceTextFromHeatmap(sources, keyCount = 8, wordCount = 12) {
+export function practiceTextFromHeatmap(sources, keyCount = 8, wordCount = 12) {
   const totals = new Map();
   for (const { config, stats } of sources || []) {
     if (!config || !stats) continue;
@@ -3783,7 +3782,7 @@ function practiceTextFromHeatmap(sources, keyCount = 8, wordCount = 12) {
 }
 
 // Fester Übungstext, wenn die Statistik keine Schwächen zeigt
-const PRACTICE_FIXED_TEXT = "the quick brown fox jumps over the lazy dog";
+export const PRACTICE_FIXED_TEXT = "the quick brown fox jumps over the lazy dog";
 const DRILL_PAIR_LIMIT = 3;
 const DRILL_RANK_STEP = 8;
 
@@ -3799,7 +3798,7 @@ function practiceCharForKeyId(config, id) {
 // kleiner). Dazu kommen die häufigsten Folgen desselben Fingers (topSameFingerPairs) als Wörter
 // "ab ba". Nur Tasten mit Zeichen auf Ebene 0 zählen (die Statistik zählt je Position, nicht je Ebene).
 // Die Paar-Wörter behalten ihren Platz: die Tastenwörter werden als ganze Wörter gekürzt. Ohne Schwächen gilt fallback. Deterministisch.
-function practiceDrillText(sources, fallback = PRACTICE_FIXED_TEXT) {
+export function practiceDrillText(sources, fallback = PRACTICE_FIXED_TEXT) {
   const weak = new Map();
   const pairWords = [];
   for (const { config, stats } of sources || []) {
@@ -3838,7 +3837,7 @@ function practiceDrillText(sources, fallback = PRACTICE_FIXED_TEXT) {
 // jede Hälfte der Profile muss vorhanden sein, sonst ein Fehler (kein halbes Bündel).
 const DUAL_BUNDLE_VERSION = 1;
 
-function buildDualSideBundle(configs, profiles) {
+export function buildDualSideBundle(configs, profiles) {
   const sides = {};
   for (const side of Object.keys(profiles || {})) {
     if (!configs || !configs[side]) throw new Error(`Konfiguration der Hälfte ${side} fehlt.`);
@@ -3851,7 +3850,7 @@ function buildDualSideBundle(configs, profiles) {
 // Liest eine importierte Datei (bereits geparstes JSON): Einzel-Config (für activeSide) oder Bündel beider Hälften.
 // Prüft und normalisiert ALLE Hälften, bevor es etwas zurückgibt; ein Fehler in einer Hälfte wirft für den ganzen
 // Import. Die Eingabe bleibt unverändert. Ergebnis: { kind: "single"|"bundle", configs: { <Hälfte>: normalisiert } }.
-function parseConfigImport(raw, profiles, activeSide) {
+export function parseConfigImport(raw, profiles, activeSide) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("Konfiguration muss ein Objekt sein.");
   const clone = () => JSON.parse(JSON.stringify(raw));
   const check = (cfg, side) => {
@@ -3893,7 +3892,7 @@ const SUPPORT_LINK_NUMBERS = ["up", "ms", "ever", "losses", "rx_dropped", "key_d
 const SUPPORT_DIAG_NUMBERS = ["uptimeS", "heapFree", "heapMin", "loopMaxUs", "sqMax", "sqDrop", "txFail", "txRetry", "txOk"];
 
 // devices: { <Hälfte>: { info, infoAt, diag, diagAt } } (DEVICE_INFO, bereinigtes GET_DIAG, Empfangszeit in ms); fehlende Angaben werden null
-function buildSupportReport({ appVersion = APP_VERSION, now = Date.now(), devices = {} } = {}) {
+export function buildSupportReport({ appVersion = APP_VERSION, now = Date.now(), devices = {} } = {}) {
   const num = v => (typeof v === "number" && Number.isFinite(v) ? v : null);
   const pick = (src, keys) => {
     const out = {};
@@ -3942,7 +3941,7 @@ function layoutPresetBaseLayer(fingerRows) {
 }
 
 const presetKeyRow = codes => codes.map(c => (Array.isArray(c) ? presetKeyCell(c[0], c[1]) : presetKeyCell(c)));
-const LAYOUT_PRESETS = {
+export const LAYOUT_PRESETS = {
   qwertz: {
     kind: "base", name: "QWERTZ (macOS US-Layout)",
     build: () => layoutPresetBaseLayer([
@@ -4006,7 +4005,7 @@ const LAYOUT_PRESETS = {
 
 // Neue Config mit der Vorlage auf der Ebene targetLayer (config bleibt unverändert, so reicht ein Zurücksetzen auf das
 // Original als Undo). null bei unbekannter Vorlage oder Ebene außerhalb von 0..NUM_LAYERS-1.
-function applyLayoutPreset(config, presetKey, targetLayer = 0) {
+export function applyLayoutPreset(config, presetKey, targetLayer = 0) {
   if (!config || typeof config !== "object" || !Array.isArray(config.layers)) return null;
   if (typeof presetKey !== "string" || !Object.prototype.hasOwnProperty.call(LAYOUT_PRESETS, presetKey)) return null;
   if (!isValidIndex(targetLayer, NUM_LAYERS)) return null;

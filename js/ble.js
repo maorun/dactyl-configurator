@@ -2,6 +2,25 @@
 // Web Bluetooth Permission Management & Live-Sync Flow
 // =============================================================================
 
+import * as Dactyl from "./dactyl.js";
+import { activeProfile, dropBleConfigMode, knownBleDevices, pendingFor, renderPendingSyncUI, setPendingFor, showToast, updateConfigModeUI, watchedBleDevices } from "../app.js";
+import { SIDE_PROFILES } from "./config-model.js";
+import { abortDeviceSnapshotReadIfDisconnected, checkStaleLayout, hideStaleLayoutBanner, runAutoSync } from "./config-sync.js";
+import { forgetBleRssi } from "./diagnostics-ui.js";
+import { stopKeyCapture } from "./editor-events.js";
+import { openFlashLogDialog, readFlashStream } from "./flash-log.js";
+import { CONFIG_CHARACTERISTIC_UUID, CONFIG_SERVICE_UUID, OTA_CHAR_UUID } from "./keycodes.js";
+import { logLayoutLintToFlashLog } from "./layout-lint-ui.js";
+import { firmwareVersions, forgetDmRec, forgetGitHash, forgetHostLeds, forgetModeState, forgetSplitLink, handleSerialLine, resetBatteryUI, sendSerialCommand, updateFirmwareVersionUI } from "./serial.js";
+import { bleConfigChar, bleSide, currentConfig, editSide, isAutoSyncing, isConfigModeActive, isConnectingBle, pendingChanges, serialPort, serialSide, setBleConfigChar, setBleSide, setIsAutoSyncing, setIsConnectingBle } from "./state.js";
+
+// Web Bluetooth & Auto-Sync State
+let bleDevice = null;
+let bleServer = null;
+let bleAutoPollTimer = null;
+let lastBleDisconnectTime = 0;
+let bleWriteQueue = Promise.resolve();
+
 let bleOtaChar = null;
 let otaNotificationListeners = [];
 
@@ -33,11 +52,11 @@ function waitForOtaMessage(predicate, timeoutMs = 10000) {
   });
 }
 
-function isBtPermissionVerified() {
+export function isBtPermissionVerified() {
   return localStorage.getItem("dactyl_bt_permission_verified") === "true";
 }
 
-function setBtPermissionUIState(state) {
+export function setBtPermissionUIState(state) {
   // state: 'unverified' | 'denied' | 'granted'
   const btnCheck = document.getElementById("btnCheckBtPermission");
   const btnConfig = document.getElementById("btnOpenBtSettings");
@@ -67,7 +86,7 @@ function setBtPermissionUIState(state) {
   }
 }
 
-async function openMacBluetoothSettings() {
+export async function openMacBluetoothSettings() {
   showToast("⚙️ Öffne macOS Systemeinstellungen...");
   try {
     const res = await fetch("/api/open_bluetooth_settings", { method: "POST" });
@@ -94,7 +113,7 @@ function bleRequestFilters() {
   ];
 }
 
-async function checkBluetoothPermission() {
+export async function checkBluetoothPermission() {
   if (!("bluetooth" in navigator)) {
     alert("Web Bluetooth wird von deinem Browser oder dieser Electron-App nicht unterstützt.");
     return;
@@ -142,7 +161,7 @@ async function checkBluetoothPermission() {
 // Web Bluetooth Live-Sync & Modern Auto-Sync (getDevices + watchAdvertisements)
 // =============================================================================
 
-async function initModernBleAutoSync() {
+export async function initModernBleAutoSync() {
   if (!("bluetooth" in navigator) || typeof navigator.bluetooth.getDevices !== "function") {
     console.log("[BLE Auto-Sync] navigator.bluetooth.getDevices() nicht verfügbar.");
     return;
@@ -209,14 +228,14 @@ function registerPermittedBleDevice(dev) {
 // advName: Name aus dem Advertisement (aktueller als der zwischengespeicherte device.name)
 async function connectToBleDevice(device, isAutoTriggered = false, advName = "") {
   if (!device || bleConfigChar || isConnectingBle) return;
-  isConnectingBle = true;
+  setIsConnectingBle(true);
 
   try {
     bleDevice = device;
     bleDevice.removeEventListener("gattserverdisconnected", onBleDisconnected);
     bleDevice.addEventListener("gattserverdisconnected", onBleDisconnected);
     // Vorläufig aus dem Namen; GET_INFO bestätigt die Hälfte unten über DEVICE_INFO.side
-    bleSide = Dactyl.sideFromBleName(advName || device.name || "");
+    setBleSide(Dactyl.sideFromBleName(advName || device.name || ""));
     const advLabel = advName || device.name || "Dactyl Config";
 
     if (isAutoTriggered) {
@@ -232,7 +251,7 @@ async function connectToBleDevice(device, isAutoTriggered = false, advName = "")
     await char.startNotifications();
     char.removeEventListener("characteristicvaluechanged", handleBleNotification);
     char.addEventListener("characteristicvaluechanged", handleBleNotification);
-    bleConfigChar = char;
+    setBleConfigChar(char);
 
     try {
       bleOtaChar = await service.getCharacteristic(OTA_CHAR_UUID);
@@ -246,7 +265,7 @@ async function connectToBleDevice(device, isAutoTriggered = false, advName = "")
 
     // Hälfte über DEVICE_INFO bestätigen, bevor ein Sync die Config einer Hälfte sendet
     const infoSide = await requestBleDeviceSide(1500);
-    if (infoSide) bleSide = infoSide;
+    if (infoSide) setBleSide(infoSide);
     if (!bleConfigChar) throw new Error("Verbindung während der Erkennung getrennt");
 
     updateBleUI(true, `${advLabel} (${SIDE_PROFILES[bleSide].label})`);
@@ -273,9 +292,9 @@ async function connectToBleDevice(device, isAutoTriggered = false, advName = "")
     }
   } catch (err) {
     console.warn("BLE connection attempt failed:", err);
-    bleConfigChar = null;
+    setBleConfigChar(null);
     bleServer = null;
-    bleSide = null;
+    setBleSide(null);
     if (bleDevice && bleDevice.gatt && bleDevice.gatt.connected) {
       try {
         bleDevice.gatt.disconnect();
@@ -287,7 +306,7 @@ async function connectToBleDevice(device, isAutoTriggered = false, advName = "")
       showToast("Bluetooth-Fehler: " + err.message);
     }
   } finally {
-    isConnectingBle = false;
+    setIsConnectingBle(false);
   }
 }
 
@@ -310,7 +329,7 @@ function requestBleDeviceSide(timeoutMs) {
   });
 }
 
-function resolveBleInfoWaiters(side) {
+export function resolveBleInfoWaiters(side) {
   const waiters = bleInfoWaiters;
   bleInfoWaiters = [];
   for (const w of waiters) {
@@ -319,7 +338,7 @@ function resolveBleInfoWaiters(side) {
   }
 }
 
-async function connectBle() {
+export async function connectBle() {
   if (!("bluetooth" in navigator)) {
     alert("Web Bluetooth wird von deinem Browser nicht unterstützt oder ist nicht aktiviert.\n\nBitte benutze Google Chrome, Microsoft Edge, Arc oder Opera und stelle sicher, dass Bluetooth am Mac aktiviert ist.");
     return;
@@ -364,7 +383,7 @@ async function connectBle() {
 }
 
 // Sendet EXIT_CONFIG und trennt. Rückgabe: true, wenn die Tastatur den Befehl bestätigt hat.
-async function disconnectBle() {
+export async function disconnectBle() {
   lastBleDisconnectTime = Date.now();
   let exitConfirmed = false;
   if (bleConfigChar) {
@@ -393,11 +412,11 @@ function onBleDisconnected() {
     try { bleOtaChar.removeEventListener("characteristicvaluechanged", handleBleNotification); } catch (_) {}
   }
   rejectAllPendingAcks("Bluetooth-Verbindung getrennt", bleSide);
-  bleConfigChar = null;
+  setBleConfigChar(null);
   bleOtaChar = null;
   bleServer = null;
   bleDevice = null;
-  bleSide = null;
+  setBleSide(null);
   forgetSplitLink();
   forgetHostLeds();
   forgetBleRssi();
@@ -450,7 +469,7 @@ function updateBleUI(connected, devName) {
   if (btnWrite) btnWrite.disabled = !isOnline;
 }
 
-function sendBleCommand(cmd) {
+export function sendBleCommand(cmd) {
   if (!bleConfigChar) return Promise.resolve(false);
   const runWrite = async () => {
     if (!bleConfigChar) return false;
@@ -480,13 +499,13 @@ function sendBleCommand(cmd) {
 // Wartende Bestätigungen tragen die Hälfte, von der die Antwort kommen muss (js/side-routing.js)
 const ackRegistry = Dactyl.createAckRegistry();
 // Löst mit true (OK), false (ERR) oder null (Timeout) auf. side: erwartete Hälfte (null = jede Hälfte).
-const waitForAck = (okPrefix, timeoutMs = 2500, side = null, unknownOk = false) =>
+export const waitForAck = (okPrefix, timeoutMs = 2500, side = null, unknownOk = false) =>
   ackRegistry.wait(okPrefix, timeoutMs, side, unknownOk);
-const resolveAcksForLine = (line, side = null) => ackRegistry.resolveLine(line, side);
-const rejectAllPendingAcks = (reason, side = null) => ackRegistry.reject(reason, side);
+export const resolveAcksForLine = (line, side = null) => ackRegistry.resolveLine(line, side);
+export const rejectAllPendingAcks = (reason, side = null) => ackRegistry.reject(reason, side);
 
 // Verbindungszustand für die reinen Routing-Funktionen in js/side-routing.js
-function connectionState() {
+export function connectionState() {
   return {
     bleUp: !!bleConfigChar, bleSide,
     serialUp: !!(serialPort && serialPort.writable), serialSide
@@ -505,13 +524,13 @@ async function sendBleCommandAwait(cmd, okPrefix, timeoutMs) {
 }
 
 // Hälfte der aktiven Verbindung (BLE bevorzugt), null ohne Verbindung oder bei unbekannter USB-Hälfte
-function connectedSide() {
+export function connectedSide() {
   return Dactyl.connectedSide(connectionState());
 }
 
 // Sendet einen Befehl an eine Hälfte (BLE bevorzugt). Rückgabe: true bei erfolgreichem Senden.
 // Ohne Verbindung zu dieser Hälfte wird nichts gesendet: die Änderung bleibt für deren nächsten Sync vorgemerkt.
-async function sendDeviceCommand(cmd, side = editSide) {
+export async function sendDeviceCommand(cmd, side = editSide) {
   const route = Dactyl.routeCommand(side, connectionState());
   if (route === "ble") return sendBleCommand(cmd);
   if (route === "usb") return sendSerialCommand(cmd);
@@ -519,7 +538,7 @@ async function sendDeviceCommand(cmd, side = editSide) {
 }
 
 // Wartet, bis DEVICE_INFO die Hälfte am USB-Port gemeldet hat. Rückgabe: true, wenn es die erwartete Hälfte ist.
-async function waitForSerialSide(side, timeoutMs) {
+export async function waitForSerialSide(side, timeoutMs) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     if (!serialPort) return false;
@@ -545,11 +564,11 @@ function handleBleNotification(event) {
   }
 }
 
-async function runBleOtaUpdate(side) {
+export async function runBleOtaUpdate(side) {
   const profile = SIDE_PROFILES[side];
   const cfg = currentConfig;
   const syncedChangeIds = new Set(pendingChanges.map(c => c.id));
-  isAutoSyncing = true;
+  setIsAutoSyncing(true);
   const dialog = openFlashLogDialog(profile, `Bluetooth-OTA-Flash: ${profile.label}`);
   logLayoutLintToFlashLog(dialog);
 
@@ -685,6 +704,6 @@ async function runBleOtaUpdate(side) {
     dialog.finish(false, err.message || "OTA-Update fehlgeschlagen.");
     showToast(`❌ OTA-Fehler: ${err.message}`, 8000);
   } finally {
-    isAutoSyncing = false;
+    setIsAutoSyncing(false);
   }
 }

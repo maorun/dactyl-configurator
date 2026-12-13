@@ -5,7 +5,11 @@ const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
 
-const read = rel => fs.readFileSync(path.join(__dirname, "..", rel), "utf8");
+const { readModule, installSetters, reachableModules, globalWrites } = require("./module_loader");
+const readRaw = rel => fs.readFileSync(path.join(__dirname, "..", rel), "utf8");
+// js/*.js und app.js sind ES-Module; readModule macht daraus vm-Skripte (tests/module_loader.js)
+const read = rel => readModule(rel, readRaw);
+installSetters(vm, readRaw);
 
 // Die Logik liegt in DactylLogic.h; der Befehlsparser (Tabelle und Handler) in DactylConfigCommands.h
 const readLogicSources = () => read("firmware/dactyl_right/DactylLogic.h") + "\n" + read("firmware/dactyl_right/DactylConfigCommands.h");
@@ -23,7 +27,7 @@ function section(file, startMarker, endMarker) {
 const code = [
   ...["js/matrix-constants.js", "js/side-profiles.js", "js/side-right.js", "js/side-left.js", "js/side-state.js", "js/actions.js", "js/keycodes.js",
       "js/config-model.js", "js/flash-log.js"].map(read),
-  section("js/editor.js", "// Alte Configs speichern Modifier-Halte-Aktionen", "function appendOptionGroup"),
+  section("js/editor.js", "// Kurze Unterbeschriftung der Halte-Aktion", "function appendOptionGroup"),
   section("js/editor.js", "// Sichtbarkeit der Optionen bei einer Suche", "// Auswahl-IDs, deren Suche"),
   section("js/editor.js", "// Firmware-Version der bearbeiteten Hälfte", "function populateKeycodeSelects"),
   section("js/keyboard-hooks.js", "const ACTION_CODE_TO_EVENT_CODES", "// Gehaltene MO_x-Ebene einer Hälfte"),
@@ -1144,6 +1148,7 @@ test("markPendingSync: nur ein Revert mit sideRevert bleibt für die nicht bearb
   vm.createContext(sandbox);
   vm.runInContext(`${src.slice(start, end)}}
     function pendingFor() { return store; }
+    function hideStaleLayoutBanner() {}
     function requestLiveSync(side) { synced.push(side); }`, sandbox);
   const closure = () => {};
   vm.runInContext("markPendingSync", sandbox)({ type: "layer_mirror", snapshot: true, sideRevert: true, revert: closure }, "L");
@@ -3076,6 +3081,7 @@ function pendingHarness() {
     function pendingFor(side) { return side === editSide ? pendingChanges : otherPending; }
     function setPendingFor(side, list) { if (side === editSide) pendingChanges = list; else otherPending = list; }
     function renderPendingSyncUI() {}
+    function hideStaleLayoutBanner() {}
     function isUndoBlocked() { return false; }
     function showToast(t) { toasts.push(t); }
     function activeProfile() { return { comboLabel: "C", label: "rechte Hälfte" }; }
@@ -3377,7 +3383,7 @@ test("Makros: Editor schließt beim Wechsel der Hälfte und bei geänderter List
   const editor = read("js/editor.js");
   const sw = editor.slice(editor.indexOf("function switchEditSide"), editor.indexOf("function updateSideLabels"));
   assert.ok(/closeMacroEditor\(\)/.test(sw), "switchEditSide schließt den Makro-Editor nicht");
-  assert.ok(sw.indexOf("closeMacroEditor()") < sw.indexOf("editSide = side"), "Editor muss vor dem Wechsel schließen");
+  assert.ok(sw.indexOf("closeMacroEditor()") < sw.indexOf("setEditSide(side)"), "Editor muss vor dem Wechsel schließen");
   const ui = read("js/macros-ui.js");
   const render = ui.slice(ui.indexOf("function renderMacros"), ui.indexOf("function renderMacroDraftSteps"));
   assert.ok(/macroSaveIndex\(currentConfig\.macros, macroEditIndex\) === null/.test(render));
@@ -5195,6 +5201,7 @@ var editSide = "R", activeLayerIndex = 0, selectedKey = null;
 var currentConfig = normalizeConfig(JSON.parse(JSON.stringify(SIDE_PROFILES.R.defaultConfig)), SIDE_PROFILES.R);
 var pendingBySide = { R: [], L: [] };
 var diffFlowActive = false;
+var serialPort = null; async function disconnectSerial() {} async function connectSerial() {} function openOnScreenPickerForSelect() {}
 function activeProfile() { return SIDE_PROFILES[editSide]; }
 function markPendingSync(change, side = editSide) { change.id = pendingBySide[side].length + 1; pendingBySide[side].push(change); log.pending.push(change); }
 function pendingFor(side) { return pendingBySide[side]; }
@@ -7139,6 +7146,7 @@ function lintUiHarness(rightCfg, leftCfg) {
 var configsBySide = {};
 function configFor(side) { return configsBySide[side]; }
 function keycodeLabel(c) { return c; }
+var firmwareVersions = { status: () => ({ versions: {} }) };
 ${read("js/layout-lint-ui.js")}`, w);
   w.configsBySide = { R: rightCfg, L: leftCfg };
   return { w, dom };
@@ -7679,10 +7687,9 @@ test("Layout-Prüfung: renderMatrix, Diff-Dialog und Flashen rufen die Anzeige a
   const open = flash.indexOf("openFlashLogDialog(profile)");
   const lint = flash.indexOf("logLayoutLintToFlashLog(flashLog)");
   assert.ok(open >= 0 && lint > open, "saveAndFlashToDactyl schreibt die Warnungen nicht ins Flash-Protokoll");
-  // Der Index.html lädt das Modul vor app.js, und der Server liefert es aus
+  // app.js erreicht das Modul über import, und der Server liefert es aus
   const html = read("index.html");
-  assert.ok(html.indexOf("js/layout-lint-ui.js") > html.indexOf("js/matrix-test.js") &&
-    html.indexOf("js/layout-lint-ui.js") < html.indexOf('src="app.js'), "Skript-Tag fehlt oder steht an der falschen Stelle");
+  assert.ok(reachableModules(readRaw).has("js/layout-lint-ui.js"), "app.js erreicht js/layout-lint-ui.js nicht über import");
   for (const id of ["layoutLintPanel", "layoutLintSummary", "layoutLintList", "syncDiffLintSection", "syncDiffLint"]) {
     assert.ok(html.includes(`id="${id}"`), `index.html ohne ${id}`);
   }
@@ -7752,6 +7759,7 @@ function removeButtonHarness(rightCfg, leftCfg, editSide = "R") {
 var configsBySide = {}, editSide = ${JSON.stringify(editSide)};
 function configFor(side) { return configsBySide[side]; }
 function keycodeLabel(c) { return c; }
+var firmwareVersions = { status: () => ({ versions: {} }) };
 function showToast(t) { log.toasts.push(t); }
 function renderMatrix() { log.matrix++; }
 function saveConfigToServer(side) { log.saved.push(side); }
@@ -8528,7 +8536,7 @@ test("Spickzettel: Druck-CSS gilt nur bei geöffnetem Dialog", () => {
 test("Spickzettel: Knopf, Dialog, Skript-Tag, APP_MODULES und Druck-CSS sind verdrahtet", () => {
   const html = read("index.html");
   assert.ok(html.includes('id="btnLayerSheet"') && html.includes('id="layerSheetModal"') && html.includes('id="layerSheetContent"'));
-  assert.ok(html.indexOf("js/layer-sheet-ui.js") > html.indexOf("js/config-model.js") && html.indexOf("js/layer-sheet-ui.js") < html.indexOf('src="app.js'));
+  assert.ok(reachableModules(readRaw).has("js/layer-sheet-ui.js"));
   assert.ok(read("server.py").includes('"layer-sheet-ui"'), "APP_MODULES braucht layer-sheet-ui");
   assert.ok(read("app.js").includes("initLayerSheetUI()"));
   const ui = read("js/layer-sheet-ui.js");
@@ -8745,7 +8753,7 @@ test("Übungsmodus: KEY_PRESS und SPLIT_KEY melden Hälfte, Position und Ebene",
 test("Übungsmodus: Dialog, Skript-Tag, APP_MODULES und Tasten-Anbindung sind verdrahtet", () => {
   const html = read("index.html");
   assert.ok(html.includes('id="btnPractice"') && html.includes('id="practiceModal"'));
-  assert.ok(html.indexOf("js/practice-ui.js") > html.indexOf("js/layer-sheet-ui.js") && html.indexOf("js/practice-ui.js") < html.indexOf('src="app.js'));
+  assert.ok(reachableModules(readRaw).has("js/practice-ui.js"));
   assert.ok(read("server.py").includes('"practice-ui"'), "APP_MODULES braucht practice-ui");
   assert.ok(read("app.js").includes("initPracticeUI()"));
   const serial = read("js/serial.js");
@@ -9362,7 +9370,7 @@ test("Tastenaufnahme: Wechsel der bearbeiteten Hälfte beendet die Aufnahme", ()
   assert.deepStrictEqual(filled, []);
   assert.strictEqual(g.active(), false);
   assert.strictEqual(stops, 1);
-  assert.ok(section("js/editor.js", "function switchEditSide", "editSide = side;").includes("stopKeyCapture();"));
+  assert.ok(section("js/editor.js", "function switchEditSide", "setEditSide(side);").includes("stopKeyCapture();"));
 });
 
 function timingGlueHarness() {
@@ -10372,7 +10380,7 @@ test("Leader-Vorlage in der UI: Einfügen mit Undo, Fehler ändern nichts", () =
 
 test("Combo-Vorlage in der UI: Einfügen mit Undo, volle Liste ändert nichts", () => {
   const cfg = presetConfig(PRESET_ALPHABET);
-  const u = presetUiContext("js/editor-events.js", "// Legt eine Vorlage als neue Combo an", "window.deleteCombo", { config: cfg });
+  const u = presetUiContext("js/editor-events.js", "// Legt eine Vorlage als neue Combo an", "function deleteCombo", { config: cfg });
   assert.strictEqual(u.applyComboPresetFromUI("esc_jk"), true);
   assert.strictEqual(u.currentConfig.combos.length, 1);
   assert.strictEqual(u.calls.pending[0].snapshot, true);
@@ -10737,7 +10745,7 @@ test("index.html, Server und serial.js binden den Matrix-Test (Löttester) ein",
   const html = read("index.html");
   for (const id of ["btnMatrixTest", "matrixRawHalves", "btnMatrixTestClear"]) assert.ok(html.includes(`id="${id}"`), id);
   assert.ok(html.includes("Matrix-Test (Löttester)"));
-  assert.ok(html.indexOf("js/diagnostics-ui.js") > html.indexOf("js/serial.js") && html.indexOf("js/diagnostics-ui.js") < html.indexOf('src="app.js'));
+  assert.ok(reachableModules(readRaw).has("js/diagnostics-ui.js"));
   assert.ok(read("server.py").includes('"diagnostics-ui"'));
   assert.ok(read("app.js").includes("initDiagnosticsUI()"));
   // serial.js stoppt den Test beim Trennen der USB-Verbindung
@@ -11325,7 +11333,7 @@ test("Aktionstabelle: js/actions.js entspricht einem neuen Lauf des Generators",
   // Der Generator meldet eine veraltete Datei mit Code 1 (Gegenprobe über die Ausgabe der Funktion)
   const generated = execFileSync("python3", ["-c", "import importlib.util,sys;s=importlib.util.spec_from_file_location('g','scripts/generate-actions.py');m=importlib.util.module_from_spec(s);s.loader.exec_module(m);sys.stdout.write(m.render_all()[m.OUT_JS])"],
     { cwd: path.join(__dirname, ".."), encoding: "utf-8" });
-  assert.strictEqual(read("js/actions.js"), generated);
+  assert.strictEqual(readRaw("js/actions.js"), generated);
 });
 
 test("Aktionstabelle: jeder Code ist eindeutig und ACTION_TO_NUMERIC trägt alle Namen der Tabelle", () => {
@@ -11402,3 +11410,48 @@ asyncTests.push(["NVS-Füllstand: bei einem Fehler im Sync bleibt die Warnung in
   assert.strictEqual(err.length, 1);
   assert.ok(err[0].includes("⚠️ WARNTEXT"));
 }]);
+
+// ---- ES-Module: kein Modul legt eine Eigenschaft von window oder globalThis an ----
+test("ES-Module: keine Datei in js/ und app.js schreibt eine Eigenschaft von window oder globalThis", () => {
+  const files = ["app.js", ...fs.readdirSync(path.join(__dirname, "..", "js")).filter(f => f.endsWith(".js")).map(f => "js/" + f)];
+  const hits = files.flatMap(f => globalWrites(f, readRaw(f)));
+  assert.deepStrictEqual(hits, [], `Schreibzugriff auf window/globalThis:\n${hits.join("\n")}`);
+});
+
+test("ES-Module: die Prüfung erkennt Schreibzugriffe auf window und globalThis und erlaubt Lesen", () => {
+  const bad = [
+    "window.deleteCombo = function () {};", "globalThis.Dactyl = {};", "window['x'] = 1;", "Object.assign(window, { a: 1 });",
+    "Object.defineProperty(globalThis, \"a\", {});", "delete window.foo;", "self.foo ||= 1;", "window.count++;", "--globalThis.count;",
+    "Reflect.set(window, \"a\", 1);", "const w = window;", "let g = globalThis;", "window\n  .foo\n  = 1;", "window.a += 1;",
+    "const u = \"http://x\"; window.x = 1;", "Object.setPrototypeOf(window, p);", "Reflect.defineProperty(globalThis, \"a\", {});"
+  ];
+  for (const line of bad) assert.strictEqual(globalWrites("x.js", line).length, 1, line);
+  const good = [
+    "window.addEventListener(\"keydown\", f);", "window.print();", "window.open(url);", "if (window.foo == 1) {}",
+    "// window.x = 1;", "/* window.x = 1; */", "const note = \"window.x = 1\";", "const el = windowFrame;", "const n = window.innerWidth;"
+  ];
+  for (const line of good) assert.deepStrictEqual(globalWrites("x.js", line), [], line);
+  // Anführungszeichen in Regex-Literalen und Template-Strings dürfen den Scanner nicht aus dem Takt bringen
+  const desync = [
+    'const re = /[",;]/; window.x = 1;', 'const r = /[\\u0000-\\u001f\\u007f"\\\\]/g; window.q = 1;',
+    'const t = `a ${ "x" } b`; window.y = 2;', 'const t = `${ `n${1}` }`; globalThis.z = 1;',
+    "const { a } = window;", "helper(globalThis);", "f(1, window);"
+  ];
+  for (const line of desync) assert.strictEqual(globalWrites("x.js", line).length, 1, line);
+  for (const line of ['const re = /[",;]/; const n = 1;', "const t = `a ${ x } window.x = 1`;", 'if (typeof window !== "undefined") {}', "a = b / c / d;"]) {
+    assert.deepStrictEqual(globalWrites("x.js", line), [], line);
+  }
+  // Zeilennummer eines mehrzeiligen Funds ist die Zeile des Ziels
+  assert.deepStrictEqual(globalWrites("x.js", "a();\nwindow.x = 1;"), ["x.js:2: window.x = 1;"]);
+});
+
+test("ES-Module: jede Datei in js/ ist ein Modul (import oder export) und app.js lädt als einziges Skript", () => {
+  const jsDir = path.join(__dirname, "..", "js");
+  for (const f of fs.readdirSync(jsDir).filter(n => n.endsWith(".js"))) {
+    assert.ok(/^(import|export)\b/m.test(readRaw("js/" + f)), `js/${f} hat weder import noch export`);
+    assert.ok(!/\bmodule\.exports\b|\(function \(root/.test(readRaw("js/" + f)), `js/${f} enthält noch ein UMD- oder IIFE-Gerüst`);
+  }
+  const reachable = reachableModules(readRaw);
+  for (const f of fs.readdirSync(jsDir).filter(n => n.endsWith(".js"))) assert.ok(reachable.has("js/" + f), `app.js erreicht js/${f} nicht über import`);
+  assert.deepStrictEqual(readRaw("index.html").match(/<script\b[^>]*>/g).map(t => t.replace(/\?v=\d+/, "")), ['<script type="module" src="app.js">']);
+});

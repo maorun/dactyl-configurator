@@ -366,8 +366,8 @@ STATIC_ALLOWLIST = {
     "/js/side-routing.js": "js/side-routing.js",
     "/js/side-right.js": "js/side-right.js", "/js/side-left.js": "js/side-left.js",
 }
-# Module der Web-App (Reihenfolge in index.html)
-APP_MODULES = ("matrix-constants", "actions", "keycodes", "config-model", "editor", "key-pairs-ui", "key-overrides-ui", "leader-ui", "combos-ui", "alt-repeats-ui", "macros-ui", "layout-profiles-ui", "flash-log", "editor-events", "ble", "serial",
+# Module der Web-App (ES-Module; app.js importiert sie, index.html lädt nur app.js)
+APP_MODULES = ("matrix-constants", "dactyl", "state", "actions", "keycodes", "config-model", "editor", "key-pairs-ui", "key-overrides-ui", "leader-ui", "combos-ui", "alt-repeats-ui", "macros-ui", "layout-profiles-ui", "flash-log", "editor-events", "ble", "serial",
                "live-monitor", "heatmap", "matrix-test", "diagnostics-ui", "layout-lint-ui", "layer-sheet-ui", "practice-ui", "keyboard-hooks", "config-sync")
 STATIC_ALLOWLIST.update({f"/js/{name}.js": f"js/{name}.js" for name in APP_MODULES})
 

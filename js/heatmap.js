@@ -2,7 +2,18 @@
 // Tasten-Heatmap & WPM-Anzeige
 // =============================================================================
 
-function loadStoredHeatmap(storageKey) {
+import * as Dactyl from "./dactyl.js";
+import { activeProfile, configFor, showToast, sideStore, typingStatsFor } from "../app.js";
+import { FINGER_LABELS, HEAT_LEVELS, SIDE_PROFILES, buildHeatmapCsv, computeLiveWpm, computeWpm, correctionShares, exportKeyPressStatsJson, fingerLoad, flushHistoryWindow, halfLoad, heatLevel, heatmapCounts, maxKeyCount, resetKeyPressStats, serializeTypingStats, suggestCombos, suggestErgonomicSwaps, topCorrectedKeys, topSameFingerPairs, typingHistoryDays } from "./config-model.js";
+import { openComboModal } from "./editor-events.js";
+import { swapKeysByDrag } from "./editor.js";
+import { activeLayerIndex, currentConfig, editSide, heatmapEnabled, setHeatmapEnabled } from "./state.js";
+
+let heatmapPerLayer = false;
+let heatmapErrors = false;
+let heatmapSaveTimer = null;
+
+export function loadStoredHeatmap(storageKey) {
   try {
     const raw = localStorage.getItem(storageKey);
     return raw ? JSON.parse(raw) : null;
@@ -57,7 +68,7 @@ function applyErrorClass(keyEl, shares, maxShare) {
 
 // Jede Hälfte färbt nach ihrer eigenen Statistik (alle Ebenen oder nur die angezeigte); im Modus
 // Korrekturen nach dem Korrekturanteil (immer über alle Ebenen)
-function applyHeatmap() {
+export function applyHeatmap() {
   const layer = heatmapLayer();
   for (const side of Dactyl.SIDE_IDS) {
     const stats = typingStatsFor(side);
@@ -88,7 +99,7 @@ function updateLiveWpmPill(nowMs = Date.now()) {
 }
 
 // WPM und Anschläge der bearbeiteten Hälfte
-function updateTypingStatsUI() {
+export function updateTypingStatsUI() {
   // Ein abgelaufenes Tippfenster zählt auch ohne weiteren Anschlag; danach speichern
   if (Dactyl.SIDE_IDS.map(side => flushHistoryWindow(typingStatsFor(side), Date.now())).some(Boolean)) saveHeatmapSoon();
   const stats = typingStatsFor(editSide);
@@ -257,7 +268,7 @@ function updateComboSuggestionsUI(stats) {
   }
 }
 
-function onTypingStatsChanged(side = editSide) {
+export function onTypingStatsChanged(side = editSide) {
   saveHeatmapSoon();
   // Die Live-WPM-Pille zählt beide Hälften, auch einen Anschlag der nicht bearbeiteten Hälfte
   if (side === editSide) updateTypingStatsUI();
@@ -298,7 +309,7 @@ function downloadKeyPressStatsJson() {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function initHeatmapUI() {
+export function initHeatmapUI() {
   const toggle = document.getElementById("btnToggleHeatmap");
   const reset = document.getElementById("btnResetHeatmap");
   const layerBtn = document.getElementById("btnHeatmapLayer");
@@ -325,7 +336,7 @@ function initHeatmapUI() {
   if (jsonBtn) jsonBtn.addEventListener("click", downloadKeyPressStatsJson);
   if (toggle) {
     toggle.addEventListener("click", () => {
-      heatmapEnabled = !heatmapEnabled;
+      setHeatmapEnabled(!heatmapEnabled);
       toggle.classList.toggle("active", heatmapEnabled);
       document.getElementById("matrixGrid").classList.toggle("heatmap-on", heatmapEnabled);
       applyHeatmap();

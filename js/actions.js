@@ -2,7 +2,7 @@
 // Aktionstabelle der Web-App: Codes, Flags und Gruppen (Quelle: firmware/dactyl_right/actions.json).
 
 // Name -> Code; die Aliase ACT_<Name> gibt es nur fuer die Maus-Aktionen (wie im Server)
-const GENERATED_ACTION_CODES = {
+export const GENERATED_ACTION_CODES = {
   "MO_0": 0x100,
   "MO_1": 0x101,
   "MO_2": 0x102,
@@ -211,80 +211,80 @@ const ACTION_META = {
 };
 
 // Eintrag zu einem Namen (auch mit dem Praefix ACT_); undefined fuer jeden anderen Wert
-function actionMeta(code) {
+export function actionMeta(code) {
   const name = String(code || "").replace(/^ACT_/, "");
   return Object.prototype.hasOwnProperty.call(ACTION_META, name) ? ACTION_META[name] : undefined;
 }
 
-function actionInGroup(code, group) {
+export function actionInGroup(code, group) {
   const m = actionMeta(code);
   return !!m && m.groups.includes(group);
 }
 
 // Combo-Aktion erlaubt? Unbekannte Namen (Tasten, Zeichen) sind erlaubt
-function actionComboAllowed(code) {
+export function actionComboAllowed(code) {
   const m = actionMeta(code);
   return !m || m.comboAllowed;
 }
 
 // Begruendung, warum eine Aktion kein Combo-Ziel ist ("keine Mausbewegung"), sonst ""
-function actionComboDenyText(code) {
+export function actionComboDenyText(code) {
   const m = actionMeta(code);
   return m && !m.comboAllowed ? m.comboDenyText : "";
 }
 
 // Text fuer eine Aktion, die nur der Master hat ("BLE-Host-Slots (HOST_1 .. HOST_3) gelten"), sonst ""
-function actionMasterOnlyText(code) {
+export function actionMasterOnlyText(code) {
   const m = actionMeta(code);
   return m && m.masterOnly ? m.masterOnlyText : "";
 }
 
-function actionIsMasterOnly(code) {
+export function actionIsMasterOnly(code) {
   const m = actionMeta(code);
   return !!m && m.masterOnly;
 }
 
-function actionComboKeyPressOnly(code) {
+export function actionComboKeyPressOnly(code) {
   const m = actionMeta(code);
   return !!m && m.comboKeyPressOnly;
 }
 
 // true, wenn die Aktion eine eigene Meldung fuer "nur KEY_PRESS" hat (Layer Lock)
-function actionHasOwnComboKeyPressOnlyText(code) {
+export function actionHasOwnComboKeyPressOnlyText(code) {
   const m = actionMeta(code);
   return !!m && m.comboKeyPressOnly && !!m.comboKeyPressOnlyText;
 }
 
 // Meldung, wenn die Aktion nur mit KEY_PRESS als Combo geht und ein anderes Verhalten gewaehlt ist
-function actionComboKeyPressOnlyText(code) {
+export function actionComboKeyPressOnlyText(code) {
   const m = actionMeta(code);
   return m && m.comboKeyPressOnly ? (m.comboKeyPressOnlyText || "Diese Aktion funktioniert nur mit dem Verhalten \"Einzeltaste senden\".") : "";
 }
 
-function actionComboNoModifierHold(code) {
+export function actionComboNoModifierHold(code) {
   const m = actionMeta(code);
   return !!m && m.comboNoModifierHold;
 }
 
-function isMediaCode(code) { return actionInGroup(code, "Media"); }
-function isMouseKeyCode(code) { return actionInGroup(code, "MouseKey"); }
-function isWheelCode(code) { return actionInGroup(code, "Wheel"); }
-function isMouseMoveCode(code) { return actionInGroup(code, "MouseMove"); }
-function isWheelPanCode(code) { return actionInGroup(code, "WheelPan"); }
-function isMouseSpeedCode(code) { return actionInGroup(code, "MouseSpeed"); }
-function isUmlautCode(code) { return actionInGroup(code, "Umlaut"); }
-function isOneShotCode(code) { return actionInGroup(code, "OneShot"); }
-function isTextToggleCode(code) { return actionInGroup(code, "TextToggle"); }
-function isRepeatKeyCode(code) { return actionInGroup(code, "RepeatKey"); }
-function isDynamicMacroCode(code) { return actionInGroup(code, "DynamicMacro"); }
-function isLeaderCode(code) { return actionInGroup(code, "Leader"); }
-function isKeyLockCode(code) { return actionInGroup(code, "KeyLock"); }
-function isOslCode(code) { return actionInGroup(code, "Osl"); }
-function isBleHostCode(code) { return actionInGroup(code, "BleHost"); }
-function isSwapHandsCode(code) { return actionInGroup(code, "SwapHands"); }
-function isNumWordCode(code) { return actionInGroup(code, "NumWord"); }
-function isTtCode(code) { return actionInGroup(code, "Tt"); }
-function isKeepAwakeCode(code) { return actionInGroup(code, "KeepAwake"); }
-function isDeepSleepCode(code) { return actionInGroup(code, "DeepSleep"); }
-function isClearStateCode(code) { return actionInGroup(code, "ClearState"); }
-function isTapToggleCode(code) { return actionInGroup(code, "TapToggle"); }
+export function isMediaCode(code) { return actionInGroup(code, "Media"); }
+export function isMouseKeyCode(code) { return actionInGroup(code, "MouseKey"); }
+export function isWheelCode(code) { return actionInGroup(code, "Wheel"); }
+export function isMouseMoveCode(code) { return actionInGroup(code, "MouseMove"); }
+export function isWheelPanCode(code) { return actionInGroup(code, "WheelPan"); }
+export function isMouseSpeedCode(code) { return actionInGroup(code, "MouseSpeed"); }
+export function isUmlautCode(code) { return actionInGroup(code, "Umlaut"); }
+export function isOneShotCode(code) { return actionInGroup(code, "OneShot"); }
+export function isTextToggleCode(code) { return actionInGroup(code, "TextToggle"); }
+export function isRepeatKeyCode(code) { return actionInGroup(code, "RepeatKey"); }
+export function isDynamicMacroCode(code) { return actionInGroup(code, "DynamicMacro"); }
+export function isLeaderCode(code) { return actionInGroup(code, "Leader"); }
+export function isKeyLockCode(code) { return actionInGroup(code, "KeyLock"); }
+export function isOslCode(code) { return actionInGroup(code, "Osl"); }
+export function isBleHostCode(code) { return actionInGroup(code, "BleHost"); }
+export function isSwapHandsCode(code) { return actionInGroup(code, "SwapHands"); }
+export function isNumWordCode(code) { return actionInGroup(code, "NumWord"); }
+export function isTtCode(code) { return actionInGroup(code, "Tt"); }
+export function isKeepAwakeCode(code) { return actionInGroup(code, "KeepAwake"); }
+export function isDeepSleepCode(code) { return actionInGroup(code, "DeepSleep"); }
+export function isClearStateCode(code) { return actionInGroup(code, "ClearState"); }
+export function isTapToggleCode(code) { return actionInGroup(code, "TapToggle"); }

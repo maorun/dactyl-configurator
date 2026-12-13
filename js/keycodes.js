@@ -3,7 +3,24 @@
 // =============================================================================
 // Keycode-Liste, Layout-Presets, Action-Code-Tabellen, Tastenpaare und Sonderzeichen (macOS US).
 
-const KEYCODES = [
+import { GENERATED_ACTION_CODES, isOslCode, isTapToggleCode } from "./actions.js";
+import { NUM_COLS, NUM_LAYERS, NUM_ROWS } from "./side-profiles.js";
+
+export function isValidIndex(value, max) {
+  return Number.isInteger(value) && value >= 0 && value < max;
+}
+
+// Alte Configs speichern Modifier-Halte-Aktionen als MOD_*; im Dropdown entsprechen sie den KEY_*-Modifiern
+const LEGACY_HOLD_CODES = {
+  MOD_LCTRL: "KEY_LEFT_CTRL", MOD_LSHIFT: "KEY_LEFT_SHIFT", MOD_LALT: "KEY_LEFT_ALT", MOD_LGUI: "KEY_LEFT_GUI",
+  MOD_RCTRL: "KEY_RIGHT_CTRL", MOD_RSHIFT: "KEY_RIGHT_SHIFT", MOD_RALT: "KEY_RIGHT_ALT", MOD_RGUI: "KEY_RIGHT_GUI"
+};
+
+export function normalizeHoldCode(code) {
+  return LEGACY_HOLD_CODES[code] || code || "NONE";
+}
+
+export const KEYCODES = [
   { group: "Buchstaben", keys: [
     { code: "KEY_A", label: "A", char: "a" }, { code: "KEY_B", label: "B", char: "b" },
     { code: "KEY_C", label: "C", char: "c" }, { code: "KEY_D", label: "D", char: "d" },
@@ -191,15 +208,15 @@ const KEYCODES = [
 ];
 
 // Standard Layer-Namen (Layer 0 bis 7)
-const DEFAULT_LAYER_NAMES = [
+export const DEFAULT_LAYER_NAMES = [
   "Base", "Nav & Pfeile", "Symbole", "Numpad",
   "Function", "Media", "Shortcuts", "Custom"
 ];
 
 // BLE GATT Service & Characteristic UUIDs
-const CONFIG_SERVICE_UUID = "4fafc201-1fb5-459e-8fcc-c5c9c331914b";
-const CONFIG_CHARACTERISTIC_UUID = "beb5483e-36e1-4688-b7f5-ea07361b26a8";
-const OTA_CHAR_UUID = "beb5483e-36e1-4688-b7f5-ea07361b26a9";
+export const CONFIG_SERVICE_UUID = "4fafc201-1fb5-459e-8fcc-c5c9c331914b";
+export const CONFIG_CHARACTERISTIC_UUID = "beb5483e-36e1-4688-b7f5-ea07361b26a8";
+export const OTA_CHAR_UUID = "beb5483e-36e1-4688-b7f5-ea07361b26a9";
 
 // Action Code to Numeric uint16 mapping for Firmware NVS
 const ACTION_TO_NUMERIC = {
@@ -351,24 +368,24 @@ for (const [version, names] of Object.entries(ACTION_MIN_FW_GROUPS)) {
 }
 
 // Mindest-Firmware einer Aktion (auch als Firmware-Name ACT_...); 0 = unbekannter Code (z. B. Tastenpaar, Makro, Zeichen)
-function actionMinFw(code) {
+export function actionMinFw(code) {
   const name = String(code || "").replace(/^ACT_/, "");
   return Object.prototype.hasOwnProperty.call(ACTION_MIN_FW, name) ? ACTION_MIN_FW[name] : 0;
 }
 
 // true, wenn die Firmware der Hälfte (fw: Versionsnummer > 0) die Aktion noch nicht kennt. Ohne bekannte Version
 // (null, 0 = Firmware ohne Versionsfeld, ungültig) gibt es keine Aussage: false.
-function actionNeedsFlash(code, fw) {
+export function actionNeedsFlash(code, fw) {
   return Number.isInteger(fw) && fw > 0 && actionMinFw(code) > fw;
 }
 
 // Beschriftung der Umlaut-Aktionen (Keycap, GET_CONFIG-Rückweg)
-const UMLAUT_LABELS = {
+export const UMLAUT_LABELS = {
   UMLAUT_AE: "ä", UMLAUT_OE: "ö", UMLAUT_UE: "ü", UMLAUT_AE_UPPER: "Ä", UMLAUT_OE_UPPER: "Ö", UMLAUT_UE_UPPER: "Ü", UMLAUT_SZ: "ß"
 };
 
 // Kurze Beschriftung der One-Shot-, Caps-Word- und Repeat-Aktionen (Keycap, GET_CONFIG-Rückweg, Halte-Unterzeile)
-const ONE_SHOT_LABELS = {
+export const ONE_SHOT_LABELS = {
   OSM_LCTRL: "OS Ctrl", OSM_LSHIFT: "OS Shift", OSM_LALT: "OS Alt", OSM_LGUI: "OS Cmd",
   OSM_RCTRL: "OS RCtl", OSM_RSHIFT: "OS RSft", OSM_RALT: "OS RAlt", OSM_RGUI: "OS RCmd",
   CAPS_WORD: "CapsWd", SENTENCE_CASE: "Sentence", REPEAT: "Repeat", ALT_REPEAT: "AltRep", LAYER_LOCK: "Lock",
@@ -379,47 +396,47 @@ const ONE_SHOT_LABELS = {
 // true für One-Shot-, Caps-Word- und Repeat-Codes (Combos nur mit KEY_PRESS, nicht mit MODIFIER_HOLD)
 // Die Liste enthält auch Aktionen, die gar kein Combo-Ziel sind; für die Combo-Regel gilt das Flag comboNoModifierHold
 // (js/actions.js). Ein Test hält beide gleich. Die is<Gruppe>Code-Helfer (isLeaderCode, isTtCode, ...) stehen ebenfalls dort.
-function isOneShotOrCapsWordCode(code) {
+export function isOneShotOrCapsWordCode(code) {
   // Der Server akzeptiert auch den Firmware-Namen (ACT_OSM_LSHIFT, ACT_CAPS_WORD)
   const name = String(code || "").replace(/^ACT_/, "");
   return Object.prototype.hasOwnProperty.call(ONE_SHOT_LABELS, name);
 }
 
 // Tastenpaar PAIR_<n>: eine Taste drückt zwei Tasten gleichzeitig (Index in currentConfig.keyPairs)
-const ACT_KEY_PAIR_BASE = 0x140;
-const MAX_KEY_PAIRS = 16;
+export const ACT_KEY_PAIR_BASE = 0x140;
+export const MAX_KEY_PAIRS = 16;
 
 // Tasten-Überschreibung (nur der Master): Modifier + Taste ergibt eine andere Taste (Index in currentConfig.keyOverrides)
-const MAX_KEY_OVERRIDES = 16;
+export const MAX_KEY_OVERRIDES = 16;
 // Modifier-Klassen wie KEY_OVERRIDE_MOD_* in DactylKeyOverride.h (Bit pro Klasse, links und rechts zählen gleich)
-const KEY_OVERRIDE_MODS = { ctrl: 1, shift: 2, alt: 4, gui: 8 };
-const KEY_OVERRIDE_MOD_LABELS = { ctrl: "Ctrl", shift: "Shift", alt: "Alt", gui: "Cmd" };
+export const KEY_OVERRIDE_MODS = { ctrl: 1, shift: 2, alt: 4, gui: 8 };
+export const KEY_OVERRIDE_MOD_LABELS = { ctrl: "Ctrl", shift: "Shift", alt: "Alt", gui: "Cmd" };
 
 // Leader-Sequenzen (Index in currentConfig.leaderSequences): bis zu 4 Tasten nach LEADER lösen eine Aktion aus
-const MAX_LEADER_SEQS = 16;
-const LEADER_MAX_KEYS = 4;
+export const MAX_LEADER_SEQS = 16;
+export const LEADER_MAX_KEYS = 4;
 
 // Eigene Alternate-Repeat-Paare (currentConfig.altRepeats): { key, alt } vor der festen Tabelle der Firmware
-const MAX_ALT_REPEATS = 16;
+export const MAX_ALT_REPEATS = 16;
 
 // Makro MACRO_<n>: Folge aus Tippen, Drücken, Loslassen und Pausen (Index in currentConfig.macros)
-const ACT_MACRO_BASE = 0x170;
-const MAX_MACROS = 16;
-const MAX_MACRO_STEPS = 32;
-const MACRO_MAX_PAUSE_MS = 5000;
+export const ACT_MACRO_BASE = 0x170;
+export const MAX_MACROS = 16;
+export const MAX_MACRO_STEPS = 32;
+export const MACRO_MAX_PAUSE_MS = 5000;
 // Schritt-Typen wie MACRO_STEP_* in DactylCommon.h
-const MACRO_STEP_TYPES = { tap: 1, down: 2, up: 3, pause: 4, repeat: 5 };
+export const MACRO_STEP_TYPES = { tap: 1, down: 2, up: 3, pause: 4, repeat: 5 };
 // REPEAT: count 1..MACRO_REPEAT_MAX_COUNT weitere Läufe der letzten stepsBack Schritte (1..MAX_MACRO_STEPS - 1)
-const MACRO_REPEAT_MAX_COUNT = 10;
+export const MACRO_REPEAT_MAX_COUNT = 10;
 
-function macroIndexFromCode(code) {
+export function macroIndexFromCode(code) {
   const m = /^MACRO_(\d{1,2})$/.exec(String(code || ""));
   if (!m) return -1;
   const idx = Number(m[1]);
   return idx < MAX_MACROS ? idx : -1;
 }
 
-function pairIndexFromCode(code) {
+export function pairIndexFromCode(code) {
   const m = /^PAIR_(\d{1,2})$/.exec(String(code || ""));
   if (!m) return -1;
   const idx = Number(m[1]);
@@ -429,7 +446,7 @@ function pairIndexFromCode(code) {
 // Sonderzeichen für das macOS-Layout "U.S.". Die Firmware sendet US-HID-Codes, macOS gibt sie unverändert aus.
 // code = ASCII-Zeichen (Shift implizit, dactylAsciiToHid) oder Tastencode,
 // pair = Option-Zeichen als Tastenpaar (die App legt das Paar beim Übernehmen an oder nutzt ein gleiches).
-const DE_MAC_CHARS = [
+export const DE_MAC_CHARS = [
   { char: "!", name: "Ausrufezeichen", hint: "Shift + 1", code: "!" },
   { char: "@", name: "At-Zeichen", hint: "Shift + 2", code: "@" },
   { char: "#", name: "Raute", hint: "Shift + 3", code: "#" },
@@ -458,11 +475,11 @@ const DE_MAC_CHARS = [
 ];
 
 // Auswahlwert eines Option-Zeichens; wird beim Übernehmen in PAIR_<n> aufgelöst und nie gespeichert
-function charPairCode(index) {
+export function charPairCode(index) {
   return `CHAR_PAIR_${index}`;
 }
 
-function charPairIndexFromCode(code) {
+export function charPairIndexFromCode(code) {
   const m = /^CHAR_PAIR_(\d{1,2})$/.exec(String(code || ""));
   if (!m) return -1;
   const idx = Number(m[1]);
@@ -470,21 +487,21 @@ function charPairIndexFromCode(code) {
 }
 
 // Index eines gleichen Tastenpaars (gleiche Zahlencodes, gleiche Reihenfolge) oder -1
-function findKeyPairIndex(pairs, pair) {
+export function findKeyPairIndex(pairs, pair) {
   const first = actionCodeToNumeric(pair.first);
   const second = actionCodeToNumeric(pair.second);
   return (pairs || []).findIndex(p => p && actionCodeToNumeric(p.first) === first && actionCodeToNumeric(p.second) === second);
 }
 
 // Deutsches Zeichen zu einem Einzelcode (z. B. ">" -> ":"), sonst null
-function deMacCharForCode(code) {
+export function deMacCharForCode(code) {
   const entry = DE_MAC_CHARS.find(e => e.code === code);
   return entry ? entry.char : null;
 }
 
 // Löst CHAR_PAIR_<i> in Tap/Halten/Doppel-Tipp zu PAIR_<n> auf: ein gleiches Paar wird wiederverwendet,
 // sonst angehängt. Ändert pairs nicht; added = neu anzuhängende Paare in Reihenfolge. null = kein Platz.
-function resolveCharPairActions(actions, pairs, max = MAX_KEY_PAIRS) {
+export function resolveCharPairActions(actions, pairs, max = MAX_KEY_PAIRS) {
   const all = [...(pairs || [])];
   const added = [];
   const resolved = {};
@@ -508,12 +525,12 @@ function resolveCharPairActions(actions, pairs, max = MAX_KEY_PAIRS) {
 }
 
 // Suchfeld der Aktions-Auswahl: Teilstring ohne Groß-/Kleinschreibung, leere Suche trifft alles
-function keycodeOptionMatches(text, query) {
+export function keycodeOptionMatches(text, query) {
   const q = String(query || "").trim().toLowerCase();
   return q === "" || String(text || "").toLowerCase().includes(q);
 }
 
-function actionCodeToNumeric(code) {
+export function actionCodeToNumeric(code) {
   if (!code || code === "NONE") return 0;
   if (ACTION_TO_NUMERIC[code] !== undefined) {
     return ACTION_TO_NUMERIC[code];
@@ -563,7 +580,7 @@ const actionToNumeric = actionCodeToNumeric;
 
 // Tap-, Halte- und Doppel-Tipp-Code einer Taste für SET_K/SET_KEY. Hold ohne Tap wirkt wie eine normale
 // Taste, Doppel-Tipp ohne Tap bleibt ohne Wirkung (wie in Firmware und server.py).
-function keyToNumericActions(k) {
+export function keyToNumericActions(k) {
   const tap = (k && k.tap && k.tap !== "NONE") ? k.tap : "NONE";
   const hold = (k && k.hold && k.hold !== "NONE") ? k.hold : "NONE";
   const dtap = (k && k.dtap && k.dtap !== "NONE") ? k.dtap : "NONE";
@@ -573,7 +590,7 @@ function keyToNumericActions(k) {
 
 // Dreifach-Tipp-Code einer Taste für SET_KTT (TTAPMAP). Er wirkt nur mit Tap- und Doppel-Tipp-Aktion (wie in
 // Firmware und server.py): sonst 0.
-function keyTtapCode(k) {
+export function keyTtapCode(k) {
   if (!k || typeof k !== "object") return 0;
   const a = keyToNumericActions(k);
   if (!a.tapCode || !a.dtapCode) return 0;
@@ -582,7 +599,7 @@ function keyTtapCode(k) {
 
 // Eigener Tapping-Term einer Taste in ms: 0 = Wert der Hälfte. Wirkt nur bei einer Halte- oder Doppel-Tipp-Aktion
 // mit Tap (wie in Firmware und server.py): sonst 0.
-function keyTapTerm(k) {
+export function keyTapTerm(k) {
   const a = keyToNumericActions(k);
   if (!a.holdCode && !a.dtapCode) return 0;
   const v = k && typeof k === "object" ? k.tapTerm : 0;
@@ -591,8 +608,8 @@ function keyTapTerm(k) {
 
 // Eigene Hold-Tap-Variante einer Taste: 0 = holdTapMode der Hälfte, 1..3 = fester Modus (Modus + 1). Wirkt nur bei einer
 // Halte- oder Doppel-Tipp-Aktion mit Tap (wie in Firmware und server.py): sonst 0.
-const HOLD_FLAVOR_MAX = 3;
-function keyHoldFlavor(k) {
+export const HOLD_FLAVOR_MAX = 3;
+export function keyHoldFlavor(k) {
   const a = keyToNumericActions(k);
   if (!a.holdCode && !a.dtapCode) return 0;
   const v = k && typeof k === "object" ? k.holdFlavor : 0;
@@ -601,8 +618,8 @@ function keyHoldFlavor(k) {
 
 // Eigener Quick-Tap-Term einer Taste als Firmwarewert: 0 = Wert der Hälfte, 1 = aus, 10..500 = ms. Im Tastenfeld
 // quickTap steht 0 für "aus" und 10..500 für ms. Wirkt nur mit Halte-Aktion ohne Doppel-Tipp-Aktion (wie in der Firmware).
-const QUICK_TAP_KEY_OFF = 1;
-function keyQuickTap(k) {
+export const QUICK_TAP_KEY_OFF = 1;
+export function keyQuickTap(k) {
   const a = keyToNumericActions(k);
   if (!a.holdCode || a.dtapCode || !a.tapCode) return 0;
   const v = k && typeof k === "object" ? k.quickTap : undefined;
@@ -612,12 +629,12 @@ function keyQuickTap(k) {
 
 // GET_CONFIG sendet pro Ebene LAYER_DATA (Tap), HOLD_DATA (Halten), DTAP_DATA (Doppel-Tipp), TTAP_DATA (Dreifach-Tipp) und
 // TERM_DATA (eigener Tapping-Term in ms) und FLAVOR_DATA (eigene Hold-Tap-Variante)
-const MATRIX_DATA_FIELDS = { "LAYER_DATA:": "tap", "HOLD_DATA:": "hold", "DTAP_DATA:": "dtap", "TTAP_DATA:": "ttap", "TERM_DATA:": "term", "FLAVOR_DATA:": "flavor", "QTAP_DATA:": "qtap" };
+export const MATRIX_DATA_FIELDS = { "LAYER_DATA:": "tap", "HOLD_DATA:": "hold", "DTAP_DATA:": "dtap", "TTAP_DATA:": "ttap", "TERM_DATA:": "term", "FLAVOR_DATA:": "flavor", "QTAP_DATA:": "qtap" };
 
 // Übernimmt eine Matrix aus GET_CONFIG in layers. LAYER_DATA setzt die Taste neu (Halten und
 // Doppel-Tipp folgen danach), HOLD_DATA/DTAP_DATA setzen nur ihr Feld. Gerätedaten nur innerhalb der
 // Matrixgrenzen übernehmen (kein "__proto__", keine Sparse-Arrays). Gibt true zurück, wenn übernommen.
-function applyMatrixData(layers, field, data) {
+export function applyMatrixData(layers, field, data) {
   if (!field || !data || !isValidIndex(data.l, NUM_LAYERS) || !Array.isArray(data.k)) return false;
   while (layers.length <= data.l) layers.push([]);
   const layer = layers[data.l];
@@ -665,7 +682,7 @@ function applyMatrixData(layers, field, data) {
   return true;
 }
 
-function findDefinitionByCode(numericCode) {
+export function findDefinitionByCode(numericCode) {
   if (!numericCode || numericCode === 0) return { label: "---", tap: "NONE" };
   if (numericCode >= ACT_MACRO_BASE && numericCode < ACT_MACRO_BASE + MAX_MACROS) {
     const idx = numericCode - ACT_MACRO_BASE;

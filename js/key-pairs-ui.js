@@ -2,7 +2,14 @@
 // Tastenpaare (1 Taste = 2 Tasten gleichzeitig)
 // =============================================================================
 
-function keycodeLabel(code) {
+import { markPendingSync, saveConfigToServer, showToast } from "../app.js";
+import { isKeyPairMember, keyPairLabel, planKeyPairDeletion } from "./config-model.js";
+import { OPTIONAL_ACTION_PREFIX, appendDeMacCharGroup, applySelectFilter, renderCombosTable, renderMatrix, updateInspector } from "./editor.js";
+import { KEYCODES, MAX_KEY_PAIRS, deMacCharForCode } from "./keycodes.js";
+import { renderLeaderSequences } from "./leader-ui.js";
+import { currentConfig, selectedKey } from "./state.js";
+
+export function keycodeLabel(code) {
   for (const group of KEYCODES) {
     const k = group.keys.find(key => key.code === code);
     if (k) return k.label;
@@ -34,7 +41,7 @@ function refreshKeyPairOptions() {
   });
 }
 
-function renderKeyPairs() {
+export function renderKeyPairs() {
   const tbody = document.getElementById("keyPairsTableBody");
   const empty = document.getElementById("emptyKeyPairsState");
   if (!tbody || !empty) return;
@@ -117,7 +124,7 @@ function deleteKeyPair(idx) {
   });
 }
 
-function initKeyPairsUI() {
+export function initKeyPairsUI() {
   const firstSel = document.getElementById("keyPairFirstSelect");
   const secondSel = document.getElementById("keyPairSecondSelect");
   if (!firstSel || !secondSel) return;

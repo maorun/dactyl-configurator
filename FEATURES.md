@@ -1242,12 +1242,21 @@ Rules for this file:
 - Local use: `arduino-cli compile ... > out.txt` for each half, then run the script on the files. Run `bash scripts/generate-split-key.sh --if-missing` before the compile.
 - Tests: `FirmwareSizeCheckTests` in `tests/test_server.py`.
 
+### ES modules for the web app
+
+- Each file in `js/` and `app.js` is an ES module with explicit `import` and `export`. `index.html` has one `<script type="module" src="app.js">` tag; the order of the other files follows from the `import` statements. Zero runtime dependencies and no build step stay. Keep the URL `app.js` without a query: the modules import `../app.js` without one, and a different URL would load `app.js` twice (two `sideStore` objects, two start runs). `server.py` sends `no-cache` headers, so no version query is needed.
+- `js/state.js` holds the variables that more than one module reads (`editSide`, `currentConfig`, `pendingChanges`, `activeLayerIndex`, `selectedKey`, the connection state). An importing module cannot assign an imported name, so each variable has a setter in the module that owns it (`setCurrentConfig(value)`). A variable that only one file uses stays in that file; `js/ble.js`, `js/serial.js`, `js/heatmap.js` and `js/config-sync.js` keep their own state and export a setter for it only when another file writes it.
+- `js/dactyl.js` bundles the side modules (`side-profiles.js`, `side-state.js`, `side-routing.js`; `side-right.js` and `side-left.js` register their profiles when it loads) in the namespace `Dactyl` (`import * as Dactyl from "./dactyl.js"`). `js/matrix-constants.js` exports `DACTYL_MATRIX_CONSTANTS`; `server.py` still reads the JSON block between its two markers.
+- No file in `js/` writes a property of `window` or `globalThis`. `deleteCombo` is an export of `js/editor-events.js`, not `window.deleteCombo`.
+- Import cycles exist between the UI modules (for example `js/editor.js` and `js/config-sync.js`). They work, because each module uses an imported name only inside a function and runs no import at load time. `js/keycodes.js` and `js/config-model.js` import no UI module, so they load without a DOM. Keep it so.
+- Tests: `tests/module_loader.js` turns a module into a script for `vm.runInContext` (it removes `import` and `export`; the side modules get an IIFE that fills `Dactyl`). `tests/test_app_logic.js` checks that no file writes `window` or `globalThis` (`globalWrites`), that each file is a module, and that `app.js` reaches each file through `import`. `tests/test_server.py` checks that `server.py` serves each file that `app.js` reaches. `tests/test_ui_smoke.py` starts the page in headless Chrome.
+
 ### App start smoke test in headless Chrome (`tests/test_ui_smoke.py`)
 
 - The test starts `server.py` on a free port (`DACTYL_PORT`, default 8088) with a temporary `DACTYL_DATA_DIR`. `ALLOWED_HOSTS` and `ALLOWED_ORIGINS` follow `PORT`.
 - Headless Chrome loads `index.html` (`--headless=new --dump-dom --enable-logging=stderr`, no npm package, no WebSocket client). Chrome comes from `CHROME_BIN`, the `PATH` or the macOS app path. The runner `ubuntu-latest` has Chrome. Without Chrome the test is skipped locally and fails when `CI` is set.
 - The test fails on each console error or uncaught exception (`ERROR:CONSOLE`, `Uncaught`) and on each request that `server.py` answers with 4xx/5xx (`/favicon.ico` excepted). It checks that the layer button 0 is active and that the matrix shows keys of the right half and no key of the left half.
-- Two tests copy the app to a temporary directory and break it: one `<script>` tag removed from `index.html` (`editor.js`), and one name removed from `APP_MODULES` (`serial`). Each must make the smoke check fail.
+- Two tests copy the app to a temporary directory and break it: `js/editor.js` removed (the page must not start, the server must answer 404 for it), and one name removed from `APP_MODULES` (`serial`). Each must make the smoke check fail. A third test checks that `index.html` has exactly one `<script>` tag (`app.js` with `type="module"`).
 - CI runs the test in the job `unit-tests` (step "Run App Start Smoke Test"). Local use: `python3 tests/test_ui_smoke.py`.
 
 ### Single app instance (`requestSingleInstanceLock`)

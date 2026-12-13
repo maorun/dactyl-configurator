@@ -2,7 +2,28 @@
 // Editor: Ebenen, Keycode-Auswahl, Matrix, Inspektor, Combos
 // =============================================================================
 
-function renderLayerButtons() {
+import { deleteCombo } from "./editor-events.js";
+import * as Dactyl from "./dactyl.js";
+import { activePressedKeys, activeProfile, applySettingsToInputs, configFor, markPendingSync, renderPendingSyncUI, saveConfigToServer, setConfigFor, showToast, sideStore } from "../app.js";
+import { renderAltRepeats } from "./alt-repeats-ui.js";
+import { checkBluetoothPermission, connectBle, disconnectBle, isBtPermissionVerified, openMacBluetoothSettings, resolveAcksForLine, sendBleCommand, setBtPermissionUIState, waitForAck } from "./ble.js";
+import { comboKeyBadgeText } from "./combos-ui.js";
+import { COMBO_ALL_LAYERS, LAYOUT_PRESETS, NUM_LAYERS, SIDE_PROFILES, applyLayerOperation, applyLayoutPreset, buildLayerOverview, chordalExHas, comboLayerMask, comboMaskLayers, comboSummaryText, comboThirdKey, comboWindowMs, combosForLayer, findActionUsagesForSides, isPhysicalKey, isValidIndex, mirrorLayerAcrossSides, parseKeyDragPayload, sanitizeCommandText, swapLayerKeys, swapLayersWithRefs, swappedSelectionPosition, transparentLayer } from "./config-model.js";
+import { stopComboStagger } from "./diagnostics-ui.js";
+import { stopKeyCapture } from "./editor-events.js";
+import { applyHeatmap, updateTypingStatsUI } from "./heatmap.js";
+import { renderKeyOverrides } from "./key-overrides-ui.js";
+import { renderKeyPairs } from "./key-pairs-ui.js";
+import { DEFAULT_LAYER_NAMES, DE_MAC_CHARS, HOLD_FLAVOR_MAX, KEYCODES, ONE_SHOT_LABELS, UMLAUT_LABELS, actionMinFw, actionNeedsFlash, charPairCode, keycodeOptionMatches, normalizeHoldCode } from "./keycodes.js";
+import { renderLayoutLint } from "./layout-lint-ui.js";
+import { renderLeaderSequences } from "./leader-ui.js";
+import { checkActiveCombos } from "./live-monitor.js";
+import { MACRO_STEP_LABELS, closeMacroEditor, renderMacros } from "./macros-ui.js";
+import { renderMatrixTest } from "./matrix-test.js";
+import { connectSerial, disconnectSerial, firmwareVersions, sendSerialCommand } from "./serial.js";
+import { activeHandView, activeLayerIndex, bleConfigChar, currentConfig, editSide, heatmapEnabled, pendingChanges, selectedKey, serialPort, setActiveHandView, setActiveLayerIndex, setCurrentConfig, setEditSide, setPendingChanges, setSelectedKey } from "./state.js";
+
+export function renderLayerButtons() {
   const container = document.getElementById("layerButtons");
   if (!container) return;
   container.innerHTML = "";
@@ -17,7 +38,7 @@ function renderLayerButtons() {
     btn.addEventListener("click", () => {
       document.querySelectorAll(".layer-btn").forEach(b => b.classList.remove("active"));
       btn.classList.add("active");
-      activeLayerIndex = i;
+      setActiveLayerIndex(i);
       updateLayerNameInput();
       renderMatrix();
       if (selectedKey) updateInspector(selectedKey.r, selectedKey.c);
@@ -69,7 +90,7 @@ function applyLayerToolFromUI() {
   if (!confirm(texts[0])) return;
 
   const oldConfig = JSON.parse(JSON.stringify(currentConfig));
-  if (swappedConfig) currentConfig = swappedConfig;
+  if (swappedConfig) setCurrentConfig(swappedConfig);
   else currentConfig.layers = next;
   const rerender = () => {
     applySettingsToInputs(currentConfig.settings);
@@ -87,7 +108,7 @@ function applyLayerToolFromUI() {
     title: texts[1],
     description: texts[2],
     revert: () => {
-      if (swappedConfig) currentConfig = oldConfig;
+      if (swappedConfig) setCurrentConfig(oldConfig);
       else currentConfig.layers = oldConfig.layers;
       rerender();
     }
@@ -209,13 +230,13 @@ function mirrorActiveLayerToOtherSide() {
 
 // Ziehen einer Taste auf eine andere derselben Hälfte und Ebene: tauscht beide Zellen
 // Gibt true zurück, wenn getauscht wurde; onRevert läuft nach dem Rückgängig-Machen
-function swapKeysByDrag(fromR, fromC, toR, toC, layer = activeLayerIndex, onRevert = null) {
+export function swapKeysByDrag(fromR, fromC, toR, toC, layer = activeLayerIndex, onRevert = null) {
   const targetLayer = layer;
   if (!currentConfig.layers[targetLayer]) return false;
   const next = swapLayerKeys(currentConfig.layers[targetLayer], fromR, fromC, toR, toC);
   if (!next) return false;
   currentConfig.layers[targetLayer] = next;
-  if (targetLayer === activeLayerIndex && selectedKey && selectedKey.side === editSide) selectedKey = swappedSelectionPosition(selectedKey, fromR, fromC, toR, toC);
+  if (targetLayer === activeLayerIndex && selectedKey && selectedKey.side === editSide) setSelectedKey(swappedSelectionPosition(selectedKey, fromR, fromC, toR, toC));
   renderMatrix();
   if (selectedKey) updateInspector(selectedKey.r, selectedKey.c);
   saveConfigToServer();
@@ -236,7 +257,7 @@ function swapKeysByDrag(fromR, fromC, toR, toC, layer = activeLayerIndex, onReve
   return true;
 }
 
-function updateLayerNameInput() {
+export function updateLayerNameInput() {
   updateLayerToolTargets();
   const input = document.getElementById("layerNameInput");
   if (!input) return;
@@ -280,7 +301,7 @@ async function renameActiveLayer() {
   saveConfigToServer(side);
 }
 
-function initUI() {
+export function initUI() {
   // Tab Buttons
   document.querySelectorAll(".tab-btn").forEach(btn => {
     btn.addEventListener("click", () => {
@@ -296,7 +317,7 @@ function initUI() {
     btn.addEventListener("click", () => {
       document.querySelectorAll(".hand-btn[data-hand]").forEach(b => b.classList.remove("active"));
       btn.classList.add("active");
-      activeHandView = btn.dataset.hand;
+      setActiveHandView(btn.dataset.hand);
       const viewSide = Dactyl.sideFromHandView(activeHandView);
       if (viewSide) switchEditSide(viewSide);
       else renderMatrix();
@@ -456,16 +477,6 @@ function initUI() {
   }
 }
 
-// Alte Configs speichern Modifier-Halte-Aktionen als MOD_*; im Dropdown entsprechen sie den KEY_*-Modifiern
-const LEGACY_HOLD_CODES = {
-  MOD_LCTRL: "KEY_LEFT_CTRL", MOD_LSHIFT: "KEY_LEFT_SHIFT", MOD_LALT: "KEY_LEFT_ALT", MOD_LGUI: "KEY_LEFT_GUI",
-  MOD_RCTRL: "KEY_RIGHT_CTRL", MOD_RSHIFT: "KEY_RIGHT_SHIFT", MOD_RALT: "KEY_RIGHT_ALT", MOD_RGUI: "KEY_RIGHT_GUI"
-};
-
-function normalizeHoldCode(code) {
-  return LEGACY_HOLD_CODES[code] || code || "NONE";
-}
-
 // Kurze Unterbeschriftung der Halte-Aktion auf der Keycap (max. 6 Zeichen)
 const HOLD_SUBLABEL_SHORT = {
   KEY_LEFT_CTRL: "Ctrl", KEY_RIGHT_CTRL: "Ctrl", KEY_LEFT_SHIFT: "Shift", KEY_RIGHT_SHIFT: "Shift",
@@ -488,7 +499,7 @@ function holdSublabel(code) {
 }
 
 // Präfix der Optionen in den Auswahllisten für Halte- und Doppel-Tipp-Aktion
-const OPTIONAL_ACTION_PREFIX = { holdActionSelect: "Halten = ", dtapActionSelect: "2× Tippen = ", ttapActionSelect: "3× Tippen = " };
+export const OPTIONAL_ACTION_PREFIX = { holdActionSelect: "Halten = ", dtapActionSelect: "2× Tippen = ", ttapActionSelect: "3× Tippen = " };
 
 // Gruppe "Sonderzeichen (macOS US)" als Daten; charPairs = auch Option-Zeichen, die ein Tastenpaar brauchen
 function deMacCharGroup({ charPairs = false, prefix = "" } = {}) {
@@ -766,7 +777,7 @@ function appendOptionGroup(select, group) {
   select.appendChild(optgroup);
 }
 
-function appendDeMacCharGroup(select, options = {}) {
+export function appendDeMacCharGroup(select, options = {}) {
   appendOptionGroup(select, deMacCharGroup(options));
 }
 
@@ -847,13 +858,13 @@ function gotoActionUsage(hit) {
   if (!sideStore.has(hit.side)) return;
   switchEditSide(hit.side);
   if (hit.kind !== "key") return;
-  activeLayerIndex = hit.layer;
+  setActiveLayerIndex(hit.layer);
   renderLayerButtons();
   const isThumb = (SIDE_PROFILES[hit.side].thumbDefs || []).some(def => def.r === hit.r && def.c === hit.c);
   selectKey(hit.r, hit.c, hit.side, isThumb);
 }
 
-function setupActionSearch() {
+export function setupActionSearch() {
   const select = document.getElementById("actionSearchSelect");
   if (!select) return;
   fillKeycodeSelect(select, { holdMode: true, prefix: "", charPairs: true });
@@ -866,7 +877,6 @@ function setupActionSearch() {
 
 // Firmware-Version der bearbeiteten Hälfte; null = unbekannt (noch nicht gemeldet)
 function editSideFirmware() {
-  if (typeof firmwareVersions === "undefined") return null;
   const v = firmwareVersions.status().versions[editSide];
   return Number.isInteger(v) ? v : null;
 }
@@ -880,7 +890,7 @@ function firmwareOptionText(baseText, code, fw) {
 
 // Markiert die Aktionen im Keycode-Select, die die Firmware der bearbeiteten Hälfte nicht kennt (Hälfte flashen).
 // Ändert weder die Auswahl noch die Sichtbarkeit; ohne bekannte Version bleibt der Text unverändert.
-function refreshFirmwareMarks() {
+export function refreshFirmwareMarks() {
   const fw = editSideFirmware();
   for (const id of FIRMWARE_MARK_SELECTS) {
     const select = document.getElementById(id);
@@ -893,7 +903,7 @@ function refreshFirmwareMarks() {
   }
 }
 
-function populateKeycodeSelects() {
+export function populateKeycodeSelects() {
   fillKeycodeSelect(document.getElementById("primaryActionSelect"), { charPairs: true });
   // Combo-Aktionen unterstützen keine Tastenpaare: nur Zeichen mit Einzelcode
   fillKeycodeSelect(document.getElementById("comboActionSelect"));
@@ -929,7 +939,7 @@ function filterOptionNodes(nodes, query, prefix = "") {
 }
 
 // Text einer Option ohne den Firmware-Hinweis (Suche, Hinweis zur Auswahl, Combo-Name)
-function optionPlainText(opt) {
+export function optionPlainText(opt) {
   if (!opt) return "";
   if (opt.dataset && opt.dataset.baseText !== undefined) return opt.dataset.baseText;
   return opt.textContent !== undefined ? opt.textContent : (opt.text || "");
@@ -953,7 +963,7 @@ const FILTER_BLOCKS_BUTTON = {
 
 // Suchfeld über einer Aktions-Auswahl: blendet nicht passende Optionen und leere Gruppen aus.
 // Die gewählte Option bleibt gewählt, auch wenn sie ausgeblendet ist (nur eine explizite Wahl ändert sie).
-function applySelectFilter(selectId) {
+export function applySelectFilter(selectId) {
   const select = document.getElementById(selectId);
   const input = document.querySelector(`[data-filter-for="${selectId}"]`);
   if (!select || !input) return;
@@ -1001,7 +1011,7 @@ function updateFilterBlockedButton(buttonId) {
   btn.title = blocked ? "Eine Suche hat keine Treffer. Suche ändern oder leeren." : "";
 }
 
-function clearSelectFilter(selectId) {
+export function clearSelectFilter(selectId) {
   const input = document.querySelector(`[data-filter-for="${selectId}"]`);
   if (!input) return;
   input.value = "";
@@ -1009,7 +1019,7 @@ function clearSelectFilter(selectId) {
 }
 
 // Wechselt die bearbeitete Hälfte: Zustand der bisherigen Hälfte sichern, den der neuen laden
-function switchEditSide(side) {
+export function switchEditSide(side) {
   if (!sideStore.has(side)) return;
   if (side !== editSide) {
     sideStore.save(editSide, { config: currentConfig, pendingChanges });
@@ -1017,11 +1027,11 @@ function switchEditSide(side) {
     closeMacroEditor();
     stopKeyCapture();
     stopComboStagger();
-    editSide = side;
+    setEditSide(side);
     const state = sideStore.get(side);
-    currentConfig = state.config;
-    pendingChanges = state.pendingChanges;
-    selectedKey = null;
+    setCurrentConfig(state.config);
+    setPendingChanges(state.pendingChanges);
+    setSelectedKey(null);
     document.getElementById("inspectorBody").style.display = "none";
     document.getElementById("inspectorPlaceholder").style.display = "";
     document.getElementById("selectedKeyCoords").textContent = "Keine Taste gewählt";
@@ -1040,7 +1050,7 @@ function switchEditSide(side) {
 }
 
 // Texte mit Combo, Hälfte und Diodenrichtung an die bearbeitete Hälfte anpassen
-function updateSideLabels() {
+export function updateSideLabels() {
   const profile = activeProfile();
   const comboBadge = document.getElementById("configComboBadge");
   if (comboBadge) comboBadge.textContent = `${profile.label} · Combo: ${profile.comboLabel} (0,5s)`;
@@ -1062,7 +1072,7 @@ function updateSideLabels() {
   }
 }
 
-function renderMatrix() {
+export function renderMatrix() {
   const container = document.getElementById("matrixGrid");
   container.innerHTML = "";
 
@@ -1209,7 +1219,7 @@ function renderLayerOverview() {
 
     cardHeader.addEventListener("click", () => {
       if (activeLayerIndex !== data.layer) {
-        activeLayerIndex = data.layer;
+        setActiveLayerIndex(data.layer);
         document.querySelectorAll(".layer-btn").forEach(b => b.classList.toggle("active", Number(b.dataset.layer) === data.layer));
         updateLayerNameInput();
         renderMatrix();
@@ -1309,7 +1319,7 @@ function createOverviewKeyElement(key, layerIdx, profile) {
   keyEl.addEventListener("click", (e) => {
     e.stopPropagation();
     if (activeLayerIndex !== layerIdx) {
-      activeLayerIndex = layerIdx;
+      setActiveLayerIndex(layerIdx);
       document.querySelectorAll(".layer-btn").forEach(b => b.classList.toggle("active", Number(b.dataset.layer) === layerIdx));
       updateLayerNameInput();
     }
@@ -1514,16 +1524,16 @@ function createKeycapElement(r, c, side, keyData, isThumb = false) {
   return keyEl;
 }
 
-function selectKey(r, c, side = editSide, isThumb = false) {
-  selectedKey = { r, c, side, isThumb };
+export function selectKey(r, c, side = editSide, isThumb = false) {
+  setSelectedKey({ r, c, side, isThumb });
   renderMatrix();
   updateInspector(r, c);
 }
 
 // Setzt den Tasten-Inspektor in den Ausgangszustand zurück (keine Taste gewählt, keine Markierung)
-function clearKeySelection() {
+export function clearKeySelection() {
   if (!selectedKey) return;
-  selectedKey = null;
+  setSelectedKey(null);
   renderMatrix();
   document.getElementById("inspectorBody").style.display = "none";
   document.getElementById("inspectorPlaceholder").style.display = "";
@@ -1532,7 +1542,7 @@ function clearKeySelection() {
   if (btnClear) btnClear.style.display = "none";
 }
 
-function updateInspector(r, c) {
+export function updateInspector(r, c) {
   const inspectorBody = document.getElementById("inspectorBody");
   const inspectorPlaceholder = document.getElementById("inspectorPlaceholder");
   const coordsBadge = document.getElementById("selectedKeyCoords");
@@ -1569,7 +1579,7 @@ function updateInspector(r, c) {
 }
 
 // Die Checkbox "Chordal-Hold-Ausnahme" erscheint nur bei einer Mod-Tap-/Halte-Aktion der gewählten Taste
-function updateChordalExVisibility() {
+export function updateChordalExVisibility() {
   const group = document.getElementById("keyChordalExGroup");
   const holdSelect = document.getElementById("holdActionSelect");
   if (!group || !holdSelect) return;
@@ -1606,7 +1616,7 @@ function comboWindowText(combo) {
   return ms ? `${ms} ms` : "Global";
 }
 
-function renderCombosTable() {
+export function renderCombosTable() {
   // Tastenpaare, Überschreibungen und Makros liegen im selben Tab und ändern sich bei Laden, Import und Undo zusammen mit den Combos
   renderKeyPairs();
   renderKeyOverrides();
@@ -1717,7 +1727,7 @@ function markActiveOnScreenKey(code) {
   });
 }
 
-function openOnScreenPickerForSelect(selectEl) {
+export function openOnScreenPickerForSelect(selectEl) {
   if (!selectEl || typeof document === "undefined") return;
   activePickerTargetSelect = selectEl;
   const modal = document.getElementById("onScreenPickerModal");
@@ -1790,7 +1800,7 @@ function renderOnScreenPicker(activeCode) {
   });
 }
 
-function initOnScreenKeyboardPicker() {
+export function initOnScreenKeyboardPicker() {
   if (typeof document === "undefined") return;
   document.querySelectorAll(".action-picker-trigger").forEach(btn => {
     btn.addEventListener("click", () => {

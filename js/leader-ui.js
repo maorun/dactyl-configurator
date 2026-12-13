@@ -2,6 +2,13 @@
 // Leader-Sequenzen: nach der Taste LEADER lösen bis zu vier Tasten eine Aktion aus (beide Hälften)
 // =============================================================================
 
+import { markPendingSync, saveConfigToServer, showToast } from "../app.js";
+import { LEADER_PRESETS, applyLeaderPreset, hasDuplicateLeaderSequence, isLeaderKey, isValidLeaderSequence, keyPairLabel, leaderSequenceLabel, normalizeLeaderSequence } from "./config-model.js";
+import { setCaptureButton, startKeyCapture, stopKeyCapture } from "./editor-events.js";
+import { keycodeLabel } from "./key-pairs-ui.js";
+import { KEYCODES, LEADER_MAX_KEYS, MAX_LEADER_SEQS, macroIndexFromCode, pairIndexFromCode } from "./keycodes.js";
+import { currentConfig } from "./state.js";
+
 // Anzeigename einer Taste oder Aktion einer Sequenz: Paare und Makros mit ihrem Inhalt
 function leaderCodeLabel(code) {
   const pairIdx = pairIndexFromCode(code);
@@ -64,7 +71,7 @@ function fillLeaderActionOptions() {
   if (keep && [...select.options].some(o => o.value === keep)) select.value = keep;
 }
 
-function renderLeaderSequences() {
+export function renderLeaderSequences() {
   const tbody = document.getElementById("leaderTableBody");
   const empty = document.getElementById("emptyLeaderState");
   if (!tbody || !empty) return;
@@ -192,7 +199,7 @@ function toggleLeaderCapture() {
   setCaptureButton(button, true);
 }
 
-function initLeaderUI() {
+export function initLeaderUI() {
   for (let i = 0; i < LEADER_MAX_KEYS; i++) {
     const select = document.getElementById(`leaderKeySelect${i}`);
     if (!select) return;

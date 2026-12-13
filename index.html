@@ -1374,38 +1374,7 @@
     <div class="toast" id="toastNotification"></div>
   </div>
 
-  <script src="js/matrix-constants.js"></script>
-  <script src="js/side-profiles.js?v=3"></script>
-  <!-- Profile der Hälften: registrieren sich bei js/side-profiles.js; die erste Datei legt den Start fest -->
-  <script src="js/side-right.js?v=3"></script>
-  <script src="js/side-left.js?v=3"></script>
-  <script src="js/side-state.js?v=1"></script>
-  <script src="js/side-routing.js?v=6"></script>
-  <!-- Klassische Skripte mit gemeinsamem globalem Scope; app.js lädt zuletzt und startet die App -->
-  <script src="js/actions.js?v=1"></script>
-  <script src="js/keycodes.js?v=4"></script>
-  <script src="js/config-model.js?v=17"></script>
-  <script src="js/editor.js?v=7"></script>
-  <script src="js/key-pairs-ui.js?v=1"></script>
-  <script src="js/key-overrides-ui.js?v=2"></script>
-  <script src="js/leader-ui.js?v=2"></script>
-  <script src="js/combos-ui.js?v=1"></script>
-  <script src="js/alt-repeats-ui.js?v=1"></script>
-  <script src="js/macros-ui.js?v=5"></script>
-  <script src="js/layout-profiles-ui.js?v=2"></script>
-  <script src="js/flash-log.js?v=1"></script>
-  <script src="js/editor-events.js?v=9"></script>
-  <script src="js/ble.js?v=2"></script>
-  <script src="js/serial.js?v=11"></script>
-  <script src="js/live-monitor.js?v=2"></script>
-  <script src="js/heatmap.js?v=6"></script>
-  <script src="js/matrix-test.js?v=1"></script>
-  <script src="js/diagnostics-ui.js?v=1"></script>
-  <script src="js/layout-lint-ui.js?v=1"></script>
-  <script src="js/layer-sheet-ui.js?v=1"></script>
-  <script src="js/practice-ui.js?v=2"></script>
-  <script src="js/keyboard-hooks.js?v=3"></script>
-  <script src="js/config-sync.js?v=4"></script>
-  <script src="app.js?v=43"></script>
+  <!-- Nur app.js lädt als Modul; es importiert alle Module aus js/ (kein Build-Schritt); ohne ?v=, weil die Module app.js ohne Query importieren und der Browser sonst zwei Instanzen lädt -->
+  <script type="module" src="app.js"></script>
 </body>
 </html>

@@ -2,14 +2,31 @@
 // Dactyl Keyboard Configurator — Client Application
 // =============================================================================
 // Einstieg: globaler Zustand, Initialisierung, Config-Mode-Anzeige, vorgemerkte Änderungen und
-// Server-Speicherung. Die übrigen Teile liegen in js/ und laden vorher (Reihenfolge in index.html).
-// Alle Dateien sind klassische Skripte mit gemeinsamem globalem Scope; app.js lädt zuletzt.
+// Server-Speicherung. Die übrigen Teile liegen in js/; der gemeinsame Zustand steht in js/state.js.
+// Alle Dateien sind ES-Module mit expliziten Imports; index.html lädt nur app.js.
 
-// State
-// Bearbeitete Hälfte ("R" oder "L"). currentConfig und pendingChanges gehören immer zu dieser Hälfte;
-// der Zustand der anderen Hälfte liegt in sideStore (js/side-state.js).
-let editSide = Dactyl.getMasterSide();
-function activeProfile() {
+import * as Dactyl from "./js/dactyl.js";
+import { initAltRepeatUI } from "./js/alt-repeats-ui.js";
+import { initModernBleAutoSync } from "./js/ble.js";
+import { initCombosUI } from "./js/combos-ui.js";
+import { SIDE_PROFILES, configCountdownLeft, createMatrixTest, createTypingStats, formatConfigCountdown, isConfigCountdownLow, isUndoBlocked, normalizeConfig, validateConfigShape } from "./js/config-model.js";
+import { hideStaleLayoutBanner, requestLiveSync, setupStaleLayoutBanner } from "./js/config-sync.js";
+import { initDiagnosticsUI } from "./js/diagnostics-ui.js";
+import { applyTriLayersToInputs, setupEventListeners } from "./js/editor-events.js";
+import { initOnScreenKeyboardPicker, initUI, populateKeycodeSelects, renderCombosTable, renderLayerButtons, renderMatrix, updateSideLabels } from "./js/editor.js";
+import { initHeatmapUI, loadStoredHeatmap } from "./js/heatmap.js";
+import { initKeyOverridesUI } from "./js/key-overrides-ui.js";
+import { initKeyPairsUI } from "./js/key-pairs-ui.js";
+import { setupBrowserKeyboardHooks } from "./js/keyboard-hooks.js";
+import { initLayerSheetUI } from "./js/layer-sheet-ui.js";
+import { initLayoutProfilesUI } from "./js/layout-profiles-ui.js";
+import { initLeaderUI } from "./js/leader-ui.js";
+import { initMacrosUI } from "./js/macros-ui.js";
+import { initMatrixTestUI } from "./js/matrix-test.js";
+import { initPracticeUI } from "./js/practice-ui.js";
+import { currentConfig, editSide, isAutoSyncing, isConfigModeActive, pendingChanges, setActiveHandView, setCurrentConfig, setIsAutoSyncing, setIsConfigModeActive, setPendingChanges } from "./js/state.js";
+
+export function activeProfile() {
   return SIDE_PROFILES[editSide];
 }
 
@@ -18,85 +35,55 @@ function defaultConfigFor(side) {
   return normalizeConfig(JSON.parse(JSON.stringify(profile.defaultConfig)), profile);
 }
 
-const sideStore = Dactyl.createSideStore(Dactyl.SIDE_IDS, side => ({
+export const sideStore = Dactyl.createSideStore(Dactyl.SIDE_IDS, side => ({
   config: defaultConfigFor(side),
   typingStats: createTypingStats(loadStoredHeatmap(SIDE_PROFILES[side].heatmapStorageKey), SIDE_PROFILES[side]),
   matrixTest: createMatrixTest(SIDE_PROFILES[side])
 }));
-let currentConfig = sideStore.get(editSide).config;
-let pendingChanges = sideStore.get(editSide).pendingChanges;
 
-function configFor(side) {
+// Startwerte der bearbeiteten Hälfte (js/state.js legt sie neutral an, weil sideStore erst hier entsteht)
+setCurrentConfig(sideStore.get(editSide).config);
+setPendingChanges(sideStore.get(editSide).pendingChanges);
+setActiveHandView(SIDE_PROFILES[editSide].handView);
+
+export function configFor(side) {
   return side === editSide ? currentConfig : sideStore.get(side).config;
 }
 
-function setConfigFor(side, cfg) {
-  if (side === editSide) currentConfig = cfg;
+export function setConfigFor(side, cfg) {
+  if (side === editSide) setCurrentConfig(cfg);
   else sideStore.save(side, { config: cfg });
 }
 
-function pendingFor(side) {
+export function pendingFor(side) {
   return side === editSide ? pendingChanges : sideStore.get(side).pendingChanges;
 }
 
-function setPendingFor(side, list) {
-  if (side === editSide) pendingChanges = list;
+export function setPendingFor(side, list) {
+  if (side === editSide) setPendingChanges(list);
   else sideStore.save(side, { pendingChanges: list });
 }
 
-function typingStatsFor(side) {
+export function typingStatsFor(side) {
   return sideStore.get(side).typingStats;
 }
 
-function matrixTestFor(side) {
+export function matrixTestFor(side) {
   return sideStore.get(side).matrixTest;
 }
 
-let activeLayerIndex = 0;
-let activeHandView = SIDE_PROFILES[editSide].handView; // handView eines Profils oder "both"
 let thumbClusterFormat = "2x3"; // "2x3" or "3x2"
-let selectedKey = null; // { r, c, side, isThumb }
-let serialPort = null;
-let serialReader = null;
-let serialReadPromise = null;
-let keepReading = true;
 
-// Hälfte am USB-Port: kommt aus DEVICE_INFO.side (null bis zur ersten Antwort auf GET_INFO)
-let serialSide = null;
-// Bricht die GET_INFO-Wiederholung nach dem Öffnen des USB-Ports ab
-let stopSerialInfoRetry = null;
-
-// Web Bluetooth & Auto-Sync State
-let bleDevice = null;
-let bleServer = null;
-let bleConfigChar = null;
-// Hälfte der BLE-Verbindung: kommt aus dem Config-Mode-Namen ("Dactyl Config L" = links)
-let bleSide = null;
-let isConfigModeActive = false;
 // Restzeit des Config-Modus je Verbindung ("ble", "usb"): { seconds, at }; kommt aus "CONFIG_LEFT:<s>" (js/serial.js).
 // Jede Hälfte hat ihren eigenen Timer; die Pille zeigt die kürzeste Restzeit.
 const configCountdowns = new Map();
 let configCountdownTimer = null;
-let isAutoSyncing = false;
-let isConnectingBle = false;
 let pendingSyncCount = 0;
-const watchedBleDevices = new Set();
-const knownBleDevices = [];
-let bleAutoPollTimer = null;
-
-let lastBleDisconnectTime = 0;
-let bleWriteQueue = Promise.resolve();
+export const watchedBleDevices = new Set();
+export const knownBleDevices = [];
 
 // Active pressed keys set: stores strings like "R_2_1"
-const activePressedKeys = new Set();
-
-// Heatmap & WPM: Zähler bleiben lokal in diesem Browser-Profil (ein Schlüssel pro Hälfte, siehe Profil).
-// Annahme: genau ein App-Fenster (main.js); ein zweites Fenster überschreibt den gespeicherten Stand.
-// Matrix-Test: pro Hälfte, nur für die laufende Sitzung, nicht gespeichert.
-let heatmapEnabled = false;
-let heatmapPerLayer = false;
-let heatmapErrors = false; // Heatmap nach Korrekturanteil statt nach Anschlägen
-let heatmapSaveTimer = null;
+export const activePressedKeys = new Set();
 
 // Initialisierung
 document.addEventListener("DOMContentLoaded", () => {
@@ -131,21 +118,21 @@ function currentConfigCountdown() {
   return configCountdownLeft(configCountdowns.values(), Date.now());
 }
 
-function setConfigCountdown(seconds, source = "ble") {
+export function setConfigCountdown(seconds, source = "ble") {
   configCountdowns.set(source, { seconds, at: Date.now() });
   if (!configCountdownTimer) configCountdownTimer = setInterval(renderConfigCountdown, 1000);
   renderConfigCountdown();
 }
 
 // Eine Verbindung ist weg: ihre Restzeit zählt nicht mehr
-function forgetConfigCountdown(source) {
+export function forgetConfigCountdown(source) {
   configCountdowns.delete(source);
   if (configCountdowns.size === 0) stopConfigCountdown();
   else renderConfigCountdown();
 }
 
 // Die BLE-Verbindung endet: ohne USB-Hälfte im Config-Modus endet auch die Anzeige
-function dropBleConfigMode() {
+export function dropBleConfigMode() {
   forgetConfigCountdown("ble");
   if (!configCountdowns.has("usb")) updateConfigModeUI(false, false);
 }
@@ -167,9 +154,9 @@ function renderConfigCountdown() {
   if (btn) btn.style.display = low ? "inline-flex" : "none";
 }
 
-function updateConfigModeUI(active, syncing = false) {
-  isConfigModeActive = active;
-  isAutoSyncing = syncing;
+export function updateConfigModeUI(active, syncing = false) {
+  setIsConfigModeActive(active);
+  setIsAutoSyncing(syncing);
   if (!active) stopConfigCountdown();
 
   const pill = document.getElementById("configModeStatusPill");
@@ -213,7 +200,7 @@ function updateConfigModeUI(active, syncing = false) {
   renderConfigCountdown();
 }
 
-function renderPendingSyncUI() {
+export function renderPendingSyncUI() {
   pendingSyncCount = pendingChanges.length;
   const badge = document.getElementById("pendingSyncBadge");
   const card = document.getElementById("configModeGuideCard");
@@ -331,7 +318,7 @@ function renderPendingSyncUI() {
   }
 }
 
-function togglePendingChangesDrawer() {
+export function togglePendingChangesDrawer() {
   const drawer = document.getElementById("pendingChangesDrawer");
   const toggleBtn = document.getElementById("btnTogglePendingDrawer");
   if (!drawer) return;
@@ -370,7 +357,7 @@ function undoPendingChange(id) {
   requestLiveSync(editSide, true);
 }
 
-function discardAllPendingChanges() {
+export function discardAllPendingChanges() {
   if (pendingChanges.length === 0) return;
   const count = pendingChanges.length;
   if (!confirm(`Möchtest du wirklich alle ${count} vorgemerkten Änderungen verwerfen und rückgängig machen?`)) {
@@ -393,8 +380,8 @@ function discardAllPendingChanges() {
 
 // side: Hälfte, zu der die Änderung gehört. Asynchrone Aufrufer übergeben die beim Start erfasste Hälfte,
 // damit ein Wechsel der Hälfte während des Wartens die Änderung nicht der falschen Hälfte zuordnet.
-function markPendingSync(changeOrSummary = "", side = editSide) {
-  if (typeof hideStaleLayoutBanner === "function") hideStaleLayoutBanner(side);
+export function markPendingSync(changeOrSummary = "", side = editSide) {
+  hideStaleLayoutBanner(side);
   if (side !== editSide) {
     if (changeOrSummary && typeof changeOrSummary === "object") {
       pendingFor(side).push({
@@ -452,7 +439,7 @@ function markPendingSync(changeOrSummary = "", side = editSide) {
 }
 
 // Verwirft die vorgemerkten Änderungen einer Hälfte (Standard: bearbeitete Hälfte)
-function clearPendingSync(side = editSide) {
+export function clearPendingSync(side = editSide) {
   setPendingFor(side, []);
   if (side !== editSide) return;
   pendingSyncCount = 0;
@@ -494,7 +481,7 @@ async function loadSavedConfigFromServer() {
   }
 }
 
-function applySettingsToInputs(settings) {
+export function applySettingsToInputs(settings) {
   if (!settings) return;
   const setVal = (id, v) => { const el = document.getElementById(id); if (el && v !== undefined) el.value = String(v); };
   setVal("deviceNameInput", settings.deviceName);
@@ -532,7 +519,7 @@ function applySettingsToInputs(settings) {
 // Saves werden seriell ausgeführt: ein später eintreffender älterer POST kann neuere Daten nicht überschreiben.
 // Jede Hälfte speichert in ihre eigene Datei (POST /api/config?side=L|R).
 let serverSaveQueue = Promise.resolve(true);
-function saveConfigToServer(side = editSide) {
+export function saveConfigToServer(side = editSide) {
   const snapshot = JSON.stringify(configFor(side));
   const run = async () => {
     try {
@@ -558,9 +545,8 @@ function saveConfigToServer(side = editSide) {
   return serverSaveQueue;
 }
 
-
 let toastTimer = null;
-function showToast(msg, durationMs = 2800) {
+export function showToast(msg, durationMs = 2800) {
   const toast = document.getElementById("toastNotification");
   if (!toast) return;
   toast.textContent = msg;

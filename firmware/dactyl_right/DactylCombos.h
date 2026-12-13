@@ -1,6 +1,7 @@
 #pragma once
 /*
- * DactylCombos.h — Hälften-Combos: Zustand der gemeldeten linken Tasten (ComboRemoteState) und Logik.
+ * DactylCombos.h — Hälften-Combos: Zustand der gemeldeten linken Tasten (ComboRemoteState, Master) und Meldezustand
+ * der linken Hälfte (ComboReportState) und Logik.
  *
  * Kein eigenständiger Header: DactylLogic.h bindet ihn an der Stelle der früheren Logik ein.
  * Details: FEATURES.md, Abschnitt "Cross-half combos".
@@ -24,6 +25,22 @@ ComboRemoteState comboRemote;
 // Zentraler Rücksetzpfad (oslClearAll: RELEASE_ALL, CLEAR_STATE, Link-Ausfall, Host-Verlust, Config Mode; Standby) und
 // RELEASE_ALL der linken Hälfte (onSplitComboKey)
 void comboRemoteClear() { comboRemote.reset(); }
+
+// Linke Hälfte: die Taste (r, c) ist Teil einer Hälften-Combo und wurde dem Master gemeldet (sent: Druck gesendet, Loslassen offen;
+// refreshAt: letzte Meldung einer gehaltenen Taste, comboRemoteRefresh). Der Master meldet nichts und lässt sie leer.
+struct ComboReportState {
+  bool sent[NUM_ROWS][NUM_COLS] = {};
+  unsigned long refreshAt[NUM_ROWS][NUM_COLS] = {};
+
+  void reset() { *this = ComboReportState(); }
+  bool operator==(const ComboReportState &o) const {
+    return memcmp(sent, o.sent, sizeof(sent)) == 0 && memcmp(refreshAt, o.refreshAt, sizeof(refreshAt)) == 0;
+  }
+};
+ComboReportState comboReport;
+
+// Bewusst kein Teil von oslClearAll(): die Auffrischung (comboRemoteRefresh) meldet eine gehaltene Taste nach einem
+// RELEASE_ALL, CLEAR_STATE oder Link-Ausfall erneut, und das spätere Loslassen sendet nur bei sent = true. Nur Tests setzen den Zustand zurück.
 
 // refreshAge: 0 = neuer Druck, sonst Auffrischung einer gehaltenen Taste (1 + Alter in 100 ms, splitComboKeyRefreshAge).
 // Eine Auffrischung ändert die Zeit einer gehaltenen Taste nie. Hat der Master den Zustand gelöscht, stempelt sie mit dem

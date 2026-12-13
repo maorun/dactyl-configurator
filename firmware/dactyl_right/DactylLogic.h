@@ -431,10 +431,6 @@ bool comboLocalPressed(uint8_t i) {
   return true;
 }
 
-// Linke Hälfte: die Taste (r, c) ist Teil einer Hälften-Combo und wurde dem Master gemeldet (Druck gesendet, Loslassen offen)
-bool comboRemoteSent[NUM_ROWS][NUM_COLS] = {};
-unsigned long comboRemoteRefreshAt[NUM_ROWS][NUM_COLS] = {};   // letzte Meldung einer gehaltenen Taste (comboRemoteRefresh)
-
 // true, wenn (r, c) eine lokale Taste einer Hälften-Combo ist, die auf der Ebene des Drucks gilt (layer < 8) bzw. auf irgendeiner (layer = 0xFF)
 bool comboIsBilateralKey(uint8_t r, uint8_t c, uint8_t layer) {
   for (uint8_t i = 0; i < numCombos; i++) {
@@ -449,11 +445,11 @@ void comboRemoteNoteKey(uint8_t r, uint8_t c, bool pressed, uint8_t layer) {
   if (!DEVICE_IS_LEFT) return;
   if (pressed) {
     if (!comboIsBilateralKey(r, c, layer)) return;
-    comboRemoteSent[r][c] = true;
-    comboRemoteRefreshAt[r][c] = millis();
+    comboReport.sent[r][c] = true;
+    comboReport.refreshAt[r][c] = millis();
     COMBO_REMOTE_KEY_SEND(r, c, true, layer, 0);
-  } else if (comboRemoteSent[r][c]) {
-    comboRemoteSent[r][c] = false;
+  } else if (comboReport.sent[r][c]) {
+    comboReport.sent[r][c] = false;
     COMBO_REMOTE_KEY_SEND(r, c, false, 0, 0);
   }
 }
@@ -4882,10 +4878,10 @@ void comboRemoteRefresh(unsigned long now) {
   if (!DEVICE_IS_LEFT) return;
   for (int r = 0; r < NUM_ROWS; r++) {
     for (int c = 0; c < NUM_COLS; c++) {
-      if (!comboRemoteSent[r][c]) continue;
-      if (!keyState[r][c]) { comboRemoteSent[r][c] = false; continue; }
-      if ((unsigned long)(now - comboRemoteRefreshAt[r][c]) < COMBO_REMOTE_REFRESH_MS) continue;
-      comboRemoteRefreshAt[r][c] = now;
+      if (!comboReport.sent[r][c]) continue;
+      if (!keyState[r][c]) { comboReport.sent[r][c] = false; continue; }
+      if ((unsigned long)(now - comboReport.refreshAt[r][c]) < COMBO_REMOTE_REFRESH_MS) continue;
+      comboReport.refreshAt[r][c] = now;
       unsigned long heldMs = (unsigned long)(now - keyPressTime[r][c]);
       uint8_t ageSteps = heldMs >= 100UL * SPLIT_COMBO_KEY_AGE_MAX ? SPLIT_COMBO_KEY_AGE_MAX : (uint8_t)(heldMs / 100UL);
       COMBO_REMOTE_KEY_SEND(r, c, true, comboLayerForKey(r, c), (uint8_t)(1 + ageSteps));

@@ -626,8 +626,7 @@ static void cfgCmd_ADD_COMBO([[maybe_unused]] String &cmd, [[maybe_unused]] bool
     userCombos[numCombos].c3 = (uint8_t)c3;
     userCombos[numCombos].windowMs = (uint16_t)windowMs;
     userCombos[numCombos].sideFlags = (uint8_t)sideFlags;
-    comboRuntime[numCombos].active = false;
-    comboRuntime[numCombos].lastReleaseTime = 0;
+    comboRuntime[numCombos] = ComboRuntime();
     numCombos++;
     sendConfigNotification("OK ADD_COMBO " + String(numCombos - 1));
   } else {

@@ -143,8 +143,6 @@ uint32_t standbyTimeoutMinutes = 5;    // Stufe 1: 5 Min bis Standby (80 MHz, ge
 uint32_t deepSleepTimeoutMinutes = 60; // Stufe 2: 60 Min (1h) bis Deep Sleep (~10 µA)
 // [[[END_SETTINGS]]]
 
-ComboRuntime comboRuntime[MAX_COMBOS];
-
 // [[[START_COMBOS]]]
 uint8_t numCombos = 2;
 KeyCombo userCombos[MAX_COMBOS] = {
@@ -1253,8 +1251,8 @@ void loop() {
         pressedAction[4][5] = 0;
         keyState[0][0] = false;
         keyState[4][5] = false;
-        comboPressLayer1[0][0] = 0;
-        comboPressLayer1[4][5] = 0;
+        comboPress.layer1[0][0] = 0;
+        comboPress.layer1[4][5] = 0;
         rawKeyState[0][0] = false;
         rawKeyState[4][5] = false;
         resetMatrixDebounceKey(0, 0);

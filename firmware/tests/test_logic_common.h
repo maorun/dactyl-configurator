@@ -26,8 +26,6 @@
 static uint32_t testDefaultsId = 0;
 #define KEYMAP_DEFAULTS_ID testDefaultsId
 
-static ComboRuntime comboRuntime[MAX_COMBOS];
-
 static uint16_t KEYMAP[NUM_LAYERS][NUM_ROWS][NUM_COLS] = {{{0}}};
 static uint16_t HOLDMAP[NUM_LAYERS][NUM_ROWS][NUM_COLS] = {{{0}}};
 static uint16_t DTAPMAP[NUM_LAYERS][NUM_ROWS][NUM_COLS] = {{{0}}};
@@ -210,10 +208,7 @@ void resetState() {
       }
     }
   }
-  for (int i = 0; i < MAX_COMBOS; i++) {
-    comboRuntime[i].active = false;
-    comboRuntime[i].lastReleaseTime = 0;
-  }
+  comboRuntime.reset();
   for (int l = 0; l < NUM_LAYERS; l++)
     for (int r = 0; r < NUM_ROWS; r++)
       for (int c = 0; c < NUM_COLS; c++) { HOLDMAP[l][r][c] = 0; DTAPMAP[l][r][c] = 0; TTAPMAP[l][r][c] = 0; TAPTERMMAP[l][r][c] = 0; HOLDFLAVORMAP[l][r][c] = 0; QUICKTAPMAP[l][r][c] = 0; }
@@ -222,7 +217,7 @@ void resetState() {
   resetDoubleTap();
   for (int r = 0; r < NUM_ROWS; r++) for (int c = 0; c < NUM_COLS; c++) capsWordBuffered[r][c] = false;
   numCombos = 0;
-  for (int r = 0; r < NUM_ROWS; r++) for (int c = 0; c < NUM_COLS; c++) comboPressLayer1[r][c] = 0;
+  comboPress.reset();
   numKeyPairs = 0;
   for (int i = 0; i < MAX_KEY_PAIRS; i++) userKeyPairs[i] = { 0, 0 };
   numAltRepeats = 0;

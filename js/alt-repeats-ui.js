@@ -3,7 +3,9 @@
 // =============================================================================
 
 import { markPendingSync, saveConfigToServer, showToast, typingStatsFor } from "../app.js";
-import { altRepeatsFromSameFingerPairs, hasDuplicateAltRepeat, isStandardKeyOrModifier, isValidAltRepeat, normalizeAltRepeat, topSameFingerPairs } from "./config-model.js";
+import { hasDuplicateAltRepeat, isStandardKeyOrModifier, isValidAltRepeat, normalizeAltRepeat } from "./key-model.js";
+import { altRepeatsFromSameFingerPairs } from "./presets.js";
+import { topSameFingerPairs } from "./typing-stats.js";
 import { keycodeLabel } from "./key-pairs-ui.js";
 import { KEYCODES, MAX_ALT_REPEATS } from "./keycodes.js";
 import { currentConfig, editSide } from "./state.js";

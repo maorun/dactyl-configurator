@@ -8,7 +8,9 @@ const vm = require("vm");
 const { readModule, installSetters, reachableModules, globalWrites } = require("./module_loader");
 const readRaw = rel => fs.readFileSync(path.join(__dirname, "..", rel), "utf8");
 // js/*.js und app.js sind ES-Module; readModule macht daraus vm-Skripte (tests/module_loader.js)
-const read = rel => readModule(rel, readRaw);
+// Der Editor liegt in js/editor.js und drei Teilmodulen; Tests, die den Quelltext des Editors lesen, sehen alle Teile
+const EDITOR_PARTS = ["js/layer-overview-ui.js", "js/combos-table-ui.js", "js/on-screen-picker-ui.js"];
+const read = rel => readModule(rel, readRaw) + (rel === "js/editor.js" ? EDITOR_PARTS.map(p => "\n" + readModule(p, readRaw)).join("") : "");
 installSetters(vm, readRaw);
 
 // Die Logik liegt in DactylLogic.h; der Befehlsparser (Tabelle und Handler) in DactylConfigCommands.h
@@ -26,7 +28,7 @@ function section(file, startMarker, endMarker) {
 // Reihenfolge wie im Browser (index.html); keycodes.js und config-model.js sind ganz DOM-frei
 const code = [
   ...["js/matrix-constants.js", "js/side-profiles.js", "js/side-right.js", "js/side-left.js", "js/side-state.js", "js/actions.js", "js/keycodes.js",
-      "js/config-model.js", "js/flash-log.js"].map(read),
+      ...["js/config-limits.js", "js/combo-model.js", "js/key-model.js", "js/macro-model.js", "js/config-model.js", "js/device-lines.js", "js/timing-advisor.js", "js/layer-ops.js", "js/layout-lint.js", "js/typing-stats.js", "js/presets.js", "js/layout-diff.js", "js/layout-profiles.js", "js/layer-overview.js", "js/cheat-sheet.js", "js/practice.js", "js/config-io.js"], "js/flash-log.js"].map(read),
   section("js/editor.js", "// Kurze Unterbeschriftung der Halte-Aktion", "function appendOptionGroup"),
   section("js/editor.js", "// Sichtbarkeit der Optionen bei einer Suche", "// Auswahl-IDs, deren Suche"),
   section("js/editor.js", "// Firmware-Version der bearbeiteten Hälfte", "function populateKeycodeSelects"),
@@ -6234,7 +6236,7 @@ test("Flash-Protokoll: Phasen-Namen", () => {
 });
 
 // =============================================================================
-// Layout-Prüfung (lintLayouts, js/config-model.js)
+// Layout-Prüfung (lintLayouts, js/layout-lint.js)
 // =============================================================================
 // Leere Konfiguration mit transparenten Ebenen; set() belegt eine Taste, combo() fügt eine Combo hinzu
 function lintCfg() {

@@ -5,8 +5,14 @@
 import * as Dactyl from "./dactyl.js";
 import { activeProfile, applySettingsToInputs, clearPendingSync, configFor, markPendingSync, pendingFor, renderPendingSyncUI, saveConfigToServer, setPendingFor, showToast, updateConfigModeUI } from "../app.js";
 import { connectedSide, connectionState, disconnectBle, rejectAllPendingAcks, resolveAcksForLine, sendBleCommand, sendDeviceCommand, waitForAck } from "./ble.js";
-import { COMBO_ALL_LAYERS, COMBO_NO_KEY, MAX_COMBOS, NUM_COLS, NUM_LAYERS, NUM_ROWS, SIDE_PROFILES, buildConfigFromSnapshot, captureChordalExLine, captureListLine, captureMatrixData, chordalExNormalize, clampSetting, comboIsBilateral, comboLayerMask, comboSideFlag, comboThirdKey, comboWindowMs, createDeviceSnapshot, describeKeyActions, diffKeymap, diffSettings, isDeviceSnapshotComplete, keyOverrideLayerMask, keyOverrideModsByte, macroCommands, normalizeTriLayers, orderedCombos, sanitizeCommandText, staleLayoutState } from "./config-model.js";
-import { renderCombosTable, renderLayerButtons, renderMatrix, updateInspector } from "./editor.js";
+import { COMBO_ALL_LAYERS, COMBO_NO_KEY, comboIsBilateral, comboLayerMask, comboSideFlag, comboThirdKey, comboWindowMs, orderedCombos } from "./combo-model.js";
+import { MAX_COMBOS, SIDE_PROFILES } from "./config-limits.js";
+import { NUM_COLS, NUM_LAYERS, NUM_ROWS } from "./config-model.js";
+import { chordalExNormalize, clampSetting, keyOverrideLayerMask, keyOverrideModsByte, normalizeTriLayers, sanitizeCommandText } from "./key-model.js";
+import { buildConfigFromSnapshot, captureChordalExLine, captureListLine, captureMatrixData, createDeviceSnapshot, describeKeyActions, diffKeymap, diffSettings, isDeviceSnapshotComplete, staleLayoutState } from "./layout-diff.js";
+import { macroCommands } from "./macro-model.js";
+import { renderLayerButtons, renderMatrix, updateInspector } from "./editor.js";
+import { renderCombosTable } from "./combos-table-ui.js";
 import { DEFAULT_LAYER_NAMES, MATRIX_DATA_FIELDS, MAX_ALT_REPEATS, MAX_KEY_OVERRIDES, MAX_KEY_PAIRS, MAX_LEADER_SEQS, MAX_MACROS, actionCodeToNumeric, keyHoldFlavor, keyQuickTap, keyTapTerm, keyToNumericActions, keyTtapCode } from "./keycodes.js";
 import { renderSyncDiffLint } from "./layout-lint-ui.js";
 import { checkNvsHeadroom, sendSerialCommand } from "./serial.js";

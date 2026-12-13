@@ -4,7 +4,9 @@
 
 import * as Dactyl from "./dactyl.js";
 import { configFor, markPendingSync, saveConfigToServer } from "../app.js";
-import { MAX_COMBOS, NUM_COLS, NUM_ROWS, SIDE_PROFILES, comboIsBilateral, isPhysicalKey } from "./config-model.js";
+import { comboIsBilateral } from "./combo-model.js";
+import { isPhysicalKey, MAX_COMBOS, SIDE_PROFILES } from "./config-limits.js";
+import { NUM_COLS, NUM_ROWS } from "./config-model.js";
 import { stopKeyCapture } from "./editor-events.js";
 import { editSide } from "./state.js";
 

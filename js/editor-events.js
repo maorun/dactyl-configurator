@@ -7,9 +7,16 @@ import { activeProfile, applySettingsToInputs, configFor, discardAllPendingChang
 import { actionComboDenyText, actionComboKeyPressOnlyText, actionHasOwnComboKeyPressOnlyText } from "./actions.js";
 import { runBleOtaUpdate, waitForSerialSide } from "./ble.js";
 import { bilateralComboBlockReason, bilateralComboFields, comboBilateralChecked, comboKeyLabelOnSide, mirrorBilateralCombo, otherComboSide, removeBilateralMirror, resetComboBilateralUI } from "./combos-ui.js";
-import { ARROW_KEY_DIRECTIONS, COMBO_ALL_LAYERS, COMBO_PRESETS, COMBO_WINDOW_MAX, COMBO_WINDOW_MIN, MAX_COMBOS, MAX_TRI_LAYER_RULES, NUM_COLS, NUM_ROWS, SIDE_PROFILES, TIMING_MIN_HOLDS, appendResolvedPairs, applyComboPreset, applyPerKeyTimingSuggestions, buildDualSideBundle, chordalExHas, chordalExNormalize, chordalExSet, clampSetting, computePerKeyTimingSuggestions, computeTimingRecommendations, createKeyCapture, isPhysicalKey, isValidComboWindow, keyCaptureFeed, keyCaptureStart, keyCaptureStop, keyPairLabel, moveKeySelection, normalizeTriLayers, parseConfigImport, revertPerKeyTimingSuggestions, revertResolvedPairs, sanitizeCommandText } from "./config-model.js";
+import { COMBO_ALL_LAYERS, COMBO_WINDOW_MAX, COMBO_WINDOW_MIN, isValidComboWindow } from "./combo-model.js";
+import { buildDualSideBundle, parseConfigImport } from "./config-io.js";
+import { ARROW_KEY_DIRECTIONS, isPhysicalKey, MAX_COMBOS, moveKeySelection, SIDE_PROFILES } from "./config-limits.js";
+import { NUM_COLS, NUM_ROWS } from "./config-model.js";
+import { appendResolvedPairs, chordalExHas, chordalExNormalize, chordalExSet, clampSetting, keyPairLabel, MAX_TRI_LAYER_RULES, normalizeTriLayers, revertResolvedPairs, sanitizeCommandText } from "./key-model.js";
+import { applyComboPreset, COMBO_PRESETS } from "./presets.js";
+import { applyPerKeyTimingSuggestions, computePerKeyTimingSuggestions, computeTimingRecommendations, createKeyCapture, keyCaptureFeed, keyCaptureStart, keyCaptureStop, revertPerKeyTimingSuggestions, TIMING_MIN_HOLDS } from "./timing-advisor.js";
 import { readConfigFromESP32, writeConfigWithDiff } from "./config-sync.js";
-import { clearKeySelection, clearSelectFilter, optionPlainText, renderCombosTable, renderLayerButtons, renderMatrix, selectKey, setupActionSearch, updateChordalExVisibility, updateInspector } from "./editor.js";
+import { clearKeySelection, clearSelectFilter, optionPlainText, renderLayerButtons, renderMatrix, selectKey, setupActionSearch, updateChordalExVisibility, updateInspector } from "./editor.js";
+import { renderCombosTable } from "./combos-table-ui.js";
 import { flashStageLabel, openFlashLogDialog, readFlashStream } from "./flash-log.js";
 import { keycodeLabel, renderKeyPairs } from "./key-pairs-ui.js";
 import { isEditableTarget } from "./keyboard-hooks.js";

@@ -4,8 +4,10 @@
 
 import { markPendingSync, saveConfigToServer, showToast } from "../app.js";
 import { connectionState, resolveAcksForLine, waitForAck } from "./ble.js";
-import { MACRO_PRESETS, applyMacroPreset, buildMacroExport, hasValidMacroRepeats, isMacroConsumerCode, isMacroUsed, isStandardKeyOrModifier, isValidMacro, isValidMacroStep, macroDebugPlan, macroSaveIndex, macroStepCommand, normalizeMacroStep, parseMacroImport, removeMacroAt, restoreMacroAt, sanitizeCommandText, textToMacroSteps } from "./config-model.js";
-import { OPTIONAL_ACTION_PREFIX, appendDeMacCharGroup, applySelectFilter, clearSelectFilter, openOnScreenPickerForSelect, renderMatrix, updateInspector } from "./editor.js";
+import { isStandardKeyOrModifier, sanitizeCommandText } from "./key-model.js";
+import { applyMacroPreset, buildMacroExport, hasValidMacroRepeats, isMacroConsumerCode, isMacroUsed, isValidMacro, isValidMacroStep, MACRO_PRESETS, macroDebugPlan, macroSaveIndex, macroStepCommand, normalizeMacroStep, parseMacroImport, removeMacroAt, restoreMacroAt, textToMacroSteps } from "./macro-model.js";
+import { OPTIONAL_ACTION_PREFIX, appendDeMacCharGroup, applySelectFilter, clearSelectFilter, renderMatrix, updateInspector } from "./editor.js";
+import { openOnScreenPickerForSelect } from "./on-screen-picker-ui.js";
 import { keycodeLabel } from "./key-pairs-ui.js";
 import { KEYCODES, MACRO_MAX_PAUSE_MS, MACRO_REPEAT_MAX_COUNT, MAX_MACROS, MAX_MACRO_STEPS } from "./keycodes.js";
 import { renderLeaderSequences } from "./leader-ui.js";
@@ -269,7 +271,7 @@ export function closeMacroEditor() {
 }
 
 // -----------------------------------------------------------------------------
-// Schrittweise testen: ein Schritt pro Klick über USB-Serial (DEBUG_MACRO_STEP, js/config-model.js macroStepCommand)
+// Schrittweise testen: ein Schritt pro Klick über USB-Serial (DEBUG_MACRO_STEP, js/macro-model.js macroStepCommand)
 // -----------------------------------------------------------------------------
 function macroDebugSignature() {
   return JSON.stringify(macroDraftSteps.map(normalizeMacroStep));

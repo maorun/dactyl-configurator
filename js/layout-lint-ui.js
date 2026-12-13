@@ -1,11 +1,12 @@
 // =============================================================================
 // Layout-Prüfung: Liste im Tab "Tasten-Matrix & Ebenen", Warnungen im Layout-Diff und beim Flashen
 // =============================================================================
-// Die Prüfung selbst (lintLayouts) liegt DOM-frei in js/config-model.js. Sie blockiert nichts.
+// Die Prüfung selbst (lintLayouts) liegt DOM-frei in js/layout-lint.js. Sie blockiert nichts.
 
 import * as Dactyl from "./dactyl.js";
 import { configFor, markPendingSync, saveConfigToServer, showToast } from "../app.js";
-import { SIDE_PROFILES, clearAbsentKeyActions, lintLayouts } from "./config-model.js";
+import { SIDE_PROFILES } from "./config-limits.js";
+import { clearAbsentKeyActions, lintLayouts } from "./layout-lint.js";
 import { renderMatrix, switchEditSide } from "./editor.js";
 import { keycodeLabel } from "./key-pairs-ui.js";
 import { firmwareVersions } from "./serial.js";

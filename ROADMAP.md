@@ -25,7 +25,7 @@ Rules for this file:
 
 - **Rank:** Feature model. Total 30/40 (typing 6, configuration 7, harmony 8, safety 9). Effort S. Estimate.
 - **Area:** feature, app, keymap.
-- **Code:** `js/macros-ui.js` (step editor), `js/keycodes.js` (`DE_MAC_CHARS`, ASCII helpers), `js/config-model.js` (macro validation, `MAX_MACRO_STEPS`), `tests/test_app_logic.js`.
+- **Code:** `js/macros-ui.js` (step editor), `js/keycodes.js` (`DE_MAC_CHARS`, ASCII helpers), `js/macro-model.js` (macro validation, `MAX_MACRO_STEPS`), `tests/test_app_logic.js`.
 - **Problem:** A macro that types a word or a command needs one `tap` step for each character. For a shifted character, the user must add `down Shift`, `tap` and `up Shift` by hand. A text of 10 characters takes many clicks, and an error in one step is hard to find.
 - **Goal:** Add a field "Text einfügen" to the step editor. A pure function `textToMacroSteps(text)` converts each printable ASCII character into steps for the macOS layout "U.S.". It also converts the characters of `DE_MAC_CHARS` (umlauts, `ß`, `°`) into their dead-key or `Alt` steps. The function returns the steps and a list of characters it cannot convert. The editor adds the steps only when the result fits into `MAX_MACRO_STEPS`, and else shows the number of missing slots. The change is a pending change with undo.
 - **Acceptance test:** `tests/test_app_logic.js` checks `textToMacroSteps("ls -la")`, a text with `A`, `ä` and `ß`, a text with a character outside the table and a text that is longer than `MAX_MACRO_STEPS`.
@@ -34,7 +34,7 @@ Rules for this file:
 
 - **Rank:** Feature model. Total 27/40 (typing 3, configuration 6, harmony 8, safety 10). Effort S. Estimate.
 - **Area:** app, keymap.
-- **Code:** `js/config-model.js` (`lintLayouts`), `js/layout-lint-ui.js`, `firmware/dactyl_right/DactylLeader.h` (`leaderHasLonger`, `LEADER_WAIT`), `tests/test_app_logic.js`.
+- **Code:** `js/layout-lint.js` (`lintLayouts`), `js/layout-lint-ui.js`, `firmware/dactyl_right/DactylLeader.h` (`leaderHasLonger`, `LEADER_WAIT`), `tests/test_app_logic.js`.
 - **Problem:** When a Leader sequence is the start of a longer sequence, the firmware waits for `leaderTimeoutMs` before it runs the short sequence. The user sees a delay of up to 5 s and thinks that the sequence does not work. The layout check does not report this case.
 - **Goal:** Add the finding `leader-prefix-wait` (level `info`) to `lintLayouts`. It names the short sequence, the longer sequence and the wait time of that half. The check uses the same prefix rule as `leaderHasLonger`.
 - **Acceptance test:** `tests/test_app_logic.js` checks a prefix pair on the same half (one finding with the time), the same pair on two halves (no finding) and two sequences without a common prefix (no finding). A firmware case file shared with `test_leader.cpp` gives the same prefix result in both suites.
@@ -43,7 +43,7 @@ Rules for this file:
 
 - **Rank:** Feature model. Total 27/40 (typing 3, configuration 9, harmony 8, safety 7). Effort M. Estimate.
 - **Area:** feature, firmware, app, keymap.
-- **Code:** `firmware/dactyl_right/DactylLogic.h` (hold resolution, `effectiveTapTerm`, chordal hold, retro tap, `requirePriorIdleMs`), `js/serial.js` (`handleSerialLine`), `js/config-model.js` (`computeTimingRecommendations`), `index.html` (timing assistant).
+- **Code:** `firmware/dactyl_right/DactylLogic.h` (hold resolution, `effectiveTapTerm`, chordal hold, retro tap, `requirePriorIdleMs`), `js/serial.js` (`handleSerialLine`), `js/timing-advisor.js` (`computeTimingRecommendations`), `index.html` (timing assistant).
 - **Problem:** A Mod-Tap key that sends the wrong action gives no information about the cause. The user cannot see if the tapping term, another key, chordal hold, retro tap or the prior idle time decided the key. The timing assistant only uses press and release times.
 - **Goal:** The firmware prints `TAPHOLD:{"r":n,"c":n,"res":"tap"|"hold","ms":n,"by":"term"|"key"|"chordal"|"retro"|"idle"|"release"}` for each decided Mod-Tap or Layer-Tap key. The line goes only over USB serial, never over BLE, like `MATRIX:`. The line carries no keycode. The app shows the last 20 decisions in the timing assistant and counts the causes per key.
 - **Acceptance test:** `firmware/tests/test_tap_hold.cpp` checks the `by` value for each cause and that no BLE notification carries the line. `tests/test_app_logic.js` checks the parser with valid, malformed and unknown `by` values.
@@ -52,16 +52,16 @@ Rules for this file:
 
 - **Rank:** Feature model. Total 26/40 (typing 2, configuration 6, harmony 8, safety 10). Effort S. Estimate.
 - **Area:** app, split.
-- **Code:** `js/config-model.js` (`lintLayouts`, `SETTINGS_RANGES`), `js/layout-lint-ui.js`, `FEATURES.md` ("Boot layer"), `tests/test_app_logic.js`.
+- **Code:** `js/layout-lint.js` (`lintLayouts`), `js/config-limits.js` (`SETTINGS_RANGES`), `js/layout-lint-ui.js`, `FEATURES.md` ("Boot layer"), `tests/test_app_logic.js`.
 - **Problem:** Some settings must have the same value on both halves. `FEATURES.md` tells the user to set the same `bootLayer` on both halves, because the layer sync can drop or switch off a boot layer of one half. Different values of `tappingTermMs`, `holdTapMode` or `oneShotTimeoutMs` give keys that act differently on each half. The layout check compares no settings.
-- **Goal:** Add the finding `setting-differs` with `side: null` to `lintLayouts`. Use level `warn` for `bootLayer` and level `info` for the timing settings. Keep the list of compared settings in one table in `js/config-model.js`. The finding names the setting and both values.
+- **Goal:** Add the finding `setting-differs` with `side: null` to `lintLayouts`. Use level `warn` for `bootLayer` and level `info` for the timing settings. Keep the list of compared settings in one table in `js/layout-lint.js`. The finding names the setting and both values.
 - **Acceptance test:** `tests/test_app_logic.js` checks a different `bootLayer` (warning), a different `tappingTermMs` (info), equal values (no finding) and a setting that only the master has (no finding).
 
 ### Rejected split packets per reason (`splitRxReject`)
 
 - **Rank:** Feature model. Total 26/40 (typing 2, configuration 8, harmony 8, safety 8). Effort S. Estimate.
 - **Area:** split, firmware, app.
-- **Code:** `firmware/dactyl_right/DactylSplitHid.h` (`parseSplitHidPacket`, `splitPacketAuth`, `SPLIT_LINK` line), `js/side-routing.js` (`describeSplitLink`), `js/config-model.js` (`SUPPORT_LINK_NUMBERS`).
+- **Code:** `firmware/dactyl_right/DactylSplitHid.h` (`parseSplitHidPacket`, `splitPacketAuth`, `SPLIT_LINK` line), `js/side-routing.js` (`describeSplitLink`), `js/config-io.js` (`SUPPORT_LINK_NUMBERS`).
 - **Problem:** The master drops a packet with a wrong MAC, length, value range, tag or counter without a count. `SPLIT_LINK` shows only `rx_dropped` for a full ring. A user cannot see a replay, a spoofed sender or a key mismatch between the halves. The open hardware check for unencrypted frames has no measurement value.
 - **Goal:** Let `parseSplitHidPacket` return a reason. Count the rejected packets per reason on the master (`rej_len`, `rej_range`, `rej_tag`, `rej_ctr`), saturated at `0xFFFFFFFF`. Add the counters to the `SPLIT_LINK` line and to the support report. The app shows a warning when `rej_tag` grows, because then the split keys of the halves do not agree. Increase `DACTYL_FW_VERSION`.
 - **Acceptance test:** `firmware/tests/test_split_hid.cpp` sends one packet for each reason and checks each counter. The fuzz test checks that the sum of the counters equals the number of rejected packets. `tests/test_app_logic.js` checks the parser with and without the new fields.
@@ -108,7 +108,7 @@ Rules for this file:
 
 - **Rank:** Feature model. Total 24/40 (typing 2, configuration 4, harmony 8, safety 10). Effort S. Estimate.
 - **Area:** app, ui.
-- **Code:** `js/layer-sheet-ui.js` (`buildLayerSheet`, combo list), `js/config-model.js`, `tests/test_app_logic.js`.
+- **Code:** `js/layer-sheet-ui.js` (`buildLayerSheet`, combo list), `js/cheat-sheet.js`, `tests/test_app_logic.js`.
 - **Problem:** The printable layer sheet lists the layers and the combos. It does not list the Leader sequences or the key overrides. These actions are not visible on the key matrix, so the user forgets them first.
 - **Goal:** Add a section for the Leader sequences of each half (keys and action) and a section for the key overrides of the master (trigger, modifiers, result, layers) to the sheet. Leave out an empty section. Use the labels of the US layout.
 - **Acceptance test:** `tests/test_app_logic.js` checks the sheet data with two Leader sequences and one override, and without both (no section).
@@ -126,7 +126,7 @@ Rules for this file:
 
 - **Rank:** Feature model. Total 23/40 (typing 5, configuration 3, harmony 7, safety 8). Effort S. Estimate.
 - **Area:** feature, firmware, keymap.
-- **Code:** `firmware/dactyl_right/DactylOneShot.h` (`capsWordContinues`, `oneShotModsForInput`), `firmware/dactyl_right/DactylLogic.h` (settings, NVS), `js/config-model.js`, `server.py`.
+- **Code:** `firmware/dactyl_right/DactylOneShot.h` (`capsWordContinues`, `oneShotModsForInput`), `firmware/dactyl_right/DactylLogic.h` (settings, NVS), `js/config-limits.js` (`SETTINGS_RANGES`), `js/config-model.js`, `server.py`.
 - **Problem:** Caps Word continues for letters, digits, `_`, `Backspace` and `Delete`. A `-` ends Caps Word. For a constant like `MAX_MACRO_STEPS`, the user must hold `Shift` for each underscore.
 - **Goal:** Add the setting `capsWordMinus` (0 = off, default; 1 = on) on the master. When on, a `-` in Caps Word gets `Shift`, so the host receives `_`, and Caps Word continues. Add the command `SET_CAPS_WORD_MINUS 0|1` and the NVS key `cw_minus`. The left half sends no new op, because the master keeps the Caps Word state.
 - **Acceptance test:** `firmware/tests/test_repeat.cpp` checks `MAX-STEP` with the setting on (shifted `-`, Caps Word stays on) and off (Caps Word ends). `firmware/tests/test_split_hid.cpp` checks a left `-`.
@@ -135,7 +135,7 @@ Rules for this file:
 
 - **Rank:** Maintenance model. Total 23/40 (reach 7, safety 7, speed 5, unblocks 4). Effort S. Estimate.
 - **Area:** tests, tech-debt.
-- **Code:** `js/config-model.js` (`SETTINGS_RANGES`), `server.py` (`SETTINGS_RANGES`), `firmware/dactyl_right/DactylLogic.h` (range checks in the `SET_*` commands), `tests/test_server.py`, `tests/test_app_logic.js`.
+- **Code:** `js/config-limits.js` (`SETTINGS_RANGES`), `server.py` (`SETTINGS_RANGES`), `firmware/dactyl_right/DactylLogic.h` (range checks in the `SET_*` commands), `tests/test_server.py`, `tests/test_app_logic.js`.
 - **Problem:** The app, the server and the firmware each keep their own range for each setting. The tests check single values in each copy. A new setting can get a different range in one copy. Then the app sends a value that the firmware rejects with `ERR ARGS`.
 - **Goal:** Add a shared case file `tests/settings_ranges.json` with the minimum, the maximum and the default of each setting. One test in each suite compares its table with the file. The firmware test sends the minimum, the maximum and the value outside the range for each `SET_*` command.
 - **Acceptance test:** Each of the three suites fails when one range in its table differs from the case file. A setting in one table that the file does not list also fails the test.
@@ -153,7 +153,7 @@ Rules for this file:
 
 - **Rank:** Feature model. Total 23/40 (typing 4, configuration 3, harmony 7, safety 9). Effort S. Estimate.
 - **Area:** feature, firmware, keymap.
-- **Code:** `firmware/dactyl_right/DactylOneShot.h` (`CAPS_WORD_IDLE_MS`), `firmware/dactyl_right/DactylLogic.h` (settings, NVS), `js/config-model.js` (`SETTINGS_RANGES`), `server.py`.
+- **Code:** `firmware/dactyl_right/DactylOneShot.h` (`CAPS_WORD_IDLE_MS`), `firmware/dactyl_right/DactylLogic.h` (settings, NVS), `js/config-limits.js` (`SETTINGS_RANGES`), `server.py`.
 - **Problem:** Caps Word ends after 5000 ms without a key press. The time is a constant. A user who thinks while typing a long constant name loses Caps Word, and a user who forgets Caps Word gets capital letters 5 s later.
 - **Goal:** Add the setting `capsWordIdleMs` (0 = no timeout, `1000..30000`, default 5000) on the master with the command `SET_CAPS_WORD_IDLE <ms>` and the NVS key `cw_idle`. Send the value in the `AUTO_MOUSE:` line or an own line, because `DEVICE_INFO` has no byte reserve. The full sync sends it as an optional step.
 - **Acceptance test:** `firmware/tests/test_repeat.cpp` checks the end after the set time, no end with 0 and `ERR ARGS` for 500. `tests/test_server.py` and `tests/test_app_logic.js` check the range.
@@ -180,7 +180,7 @@ Rules for this file:
 
 - **Rank:** Feature model. Total 23/40 (typing 3, configuration 5, harmony 7, safety 8). Effort M. Estimate.
 - **Area:** feature, firmware, app.
-- **Code:** `firmware/dactyl_right/DactylHostLeds.h`, `firmware/dactyl_right/DactylLogic.h` (`capsLed`, NVS key `caps_led`), `firmware/dactyl_left/dactyl_left.ino`, `js/config-model.js`, `index.html` (`#capsLedCheckbox`).
+- **Code:** `firmware/dactyl_right/DactylHostLeds.h`, `firmware/dactyl_right/DactylLogic.h` (`capsLed`, NVS key `caps_led`), `firmware/dactyl_left/dactyl_left.ino`, `js/config-limits.js` (`SETTINGS_RANGES`), `js/config-model.js`, `index.html` (`#capsLedCheckbox`).
 - **Problem:** The onboard LED on GPIO 22 can only show Caps Lock on the master. The left half does not use its LED. Without a look at the app, the user cannot see the config mode, a toggled layer or a lost split link.
 - **Goal:** Replace the setting `capsLed` with `ledMode` per half: 0 off, 1 Caps Lock (master only), 2 layer other than 0, 3 config mode blinks, 4 split link down blinks (master only). Read the old NVS key `caps_led` as mode 1. The app replaces the checkbox with a select. Turn the LED off before deep sleep.
 - **Acceptance test:** `firmware/tests/test_host.cpp` checks each mode with a mock pin, the migration from `caps_led` and the LED state before deep sleep. `tests/test_app_logic.js` checks that the left half does not offer modes 1 and 4.
@@ -321,15 +321,6 @@ Rules for this file:
 - **Problem:** The server checks `Host` and `Origin`, but it sends no `Content-Security-Policy` and no `X-Content-Type-Options`. When a config field with HTML text reaches the DOM through a wrong `innerHTML`, the browser runs it without a second line of defense.
 - **Goal:** Send `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and a CSP with `default-src 'self'` for each response. Move the inline styles of `index.html` into `style.css`, or allow them with a hash. Keep Web Bluetooth and Web Serial working.
 - **Acceptance test:** `tests/test_server.py` checks the headers on HTML, JS and JSON responses. `tests/test_ui_smoke.py` starts the page without a CSP violation in the console.
-
-### Split `config-model.js` by domain (`configModelSplit`)
-
-- **Rank:** Maintenance model. Total 17/40 (reach 5, safety 3, speed 6, unblocks 3). Effort M. Estimate.
-- **Area:** tech-debt, app.
-- **Code:** `js/config-model.js` (4032 lines, 238 functions), `index.html`, `server.py` (`APP_MODULES`), `tests/test_app_logic.js`.
-- **Problem:** One file holds the validation, the normalization, the layout diff, the layout profiles, the layout check, the layer overview, the cheat sheet, the practice mode and the typing statistics. A change in one domain touches a file that each feature branch also changes. This causes merge conflicts and makes a review slow.
-- **Goal:** Move each section of `config-model.js` into its own DOM-free module, for example `js/config-validate.js`, `js/layout-diff.js`, `js/layout-lint.js`, `js/cheat-sheet.js` and `js/practice.js`. Keep `config-model.js` for limits, validation and normalization. Each new module has explicit imports (the web app uses ES modules).
-- **Acceptance test:** `node tests/test_app_logic.js` passes with the same number of tests and without a change of an assertion. `tests/test_ui_smoke.py` starts the page without a console error. A test checks that no module in `js/` has more than 1500 lines.
 
 ### Dark mode for the app (`prefers-color-scheme`)
 

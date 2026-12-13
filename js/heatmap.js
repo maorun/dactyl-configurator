@@ -4,7 +4,8 @@
 
 import * as Dactyl from "./dactyl.js";
 import { activeProfile, configFor, showToast, sideStore, typingStatsFor } from "../app.js";
-import { FINGER_LABELS, HEAT_LEVELS, SIDE_PROFILES, buildHeatmapCsv, computeLiveWpm, computeWpm, correctionShares, exportKeyPressStatsJson, fingerLoad, flushHistoryWindow, halfLoad, heatLevel, heatmapCounts, maxKeyCount, resetKeyPressStats, serializeTypingStats, suggestCombos, suggestErgonomicSwaps, topCorrectedKeys, topSameFingerPairs, typingHistoryDays } from "./config-model.js";
+import { SIDE_PROFILES } from "./config-limits.js";
+import { buildHeatmapCsv, computeLiveWpm, computeWpm, correctionShares, exportKeyPressStatsJson, FINGER_LABELS, fingerLoad, flushHistoryWindow, halfLoad, HEAT_LEVELS, heatLevel, heatmapCounts, maxKeyCount, resetKeyPressStats, serializeTypingStats, suggestCombos, suggestErgonomicSwaps, topCorrectedKeys, topSameFingerPairs, typingHistoryDays } from "./typing-stats.js";
 import { openComboModal } from "./editor-events.js";
 import { swapKeysByDrag } from "./editor.js";
 import { activeLayerIndex, currentConfig, editSide, heatmapEnabled, setHeatmapEnabled } from "./state.js";

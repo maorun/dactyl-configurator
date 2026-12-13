@@ -1308,6 +1308,48 @@ test("enterStandby() beider Hälften ruft numWordReset() (zentraler Rücksetzpfa
   }
 });
 
+const MAX_MODULE_LINES = 1500;
+// Zeilen einer Datei: ein fehlender Zeilenumbruch am Ende zählt die letzte Zeile mit
+const countLines = text => text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
+
+test("Kein Modul in js/ hat mehr als 1500 Zeilen (configModelSplit: jede Domäne in einem eigenen Modul)", () => {
+  const jsDir = path.join(root, "js");
+  const tooLong = fs.readdirSync(jsDir).filter(n => n.endsWith(".js"))
+    .map(n => ({ n, lines: countLines(readRaw("js/" + n)) }))
+    .filter(m => m.lines > MAX_MODULE_LINES)
+    .map(m => `js/${m.n}: ${m.lines} Zeilen`);
+  assert.deepStrictEqual(tooLong, [], `Module über ${MAX_MODULE_LINES} Zeilen: teile sie nach Domäne (siehe FEATURES.md, "Split of the config model")`);
+});
+
+test("Kein Modul in js/ importiert dieselbe Quelle in zwei Zeilen", () => {
+  const dups = [];
+  for (const n of [...fs.readdirSync(path.join(root, "js")).map(x => "js/" + x), "app.js"].filter(x => x.endsWith(".js"))) {
+    const seen = new Set();
+    for (const m of readRaw(n).matchAll(/^import (?:\{[^}]*\}|\* as \w+) from "([^"]+)";/gm)) {
+      if (seen.has(m[1])) dups.push(`${n}: ${m[1]}`);
+      seen.add(m[1]);
+    }
+  }
+  assert.deepStrictEqual(dups, []);
+});
+
+test("Dokumentation und Kommentare nennen für eine Funktion das Modul, das sie exportiert", () => {
+  const owner = {};
+  for (const n of fs.readdirSync(path.join(root, "js")).filter(x => x.endsWith(".js"))) {
+    for (const m of readRaw("js/" + n).matchAll(/^(?:export )?(?:async )?(?:function|const) (\w+)/gm)) (owner[m[1]] = owner[m[1]] || []).push("js/" + n);
+  }
+  const wrong = [];
+  const files = ["FEATURES.md", "AGENTS.md", "ROADMAP.md", "tests/test_app_logic.js", ...fs.readdirSync(path.join(root, "js")).map(x => "js/" + x)];
+  for (const f of files) {
+    const text = readRaw(f);
+    for (const m of text.matchAll(/`?\b(\w+)(?:\([^`()]*\))?`? (?:in|from) `(js\/[\w-]+\.js)`|\(`?(\w+)`?, `?(js\/[\w-]+\.js)`?\)/g)) {
+      const name = m[1] || m[3], file = m[2] || m[4];
+      if (owner[name] && !owner[name].includes(file)) wrong.push(`${f}: ${name} steht in ${owner[name].join(", ")}, nicht in ${file}`);
+    }
+  }
+  assert.deepStrictEqual(wrong, []);
+});
+
 runAll().catch((err) => {
   console.error(err);
   process.exit(1);

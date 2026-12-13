@@ -4,7 +4,9 @@
 
 import * as Dactyl from "./dactyl.js";
 import { activePressedKeys, configFor } from "../app.js";
-import { SIDE_PROFILES, comboKeySide, comboKeys, keyPressRole } from "./config-model.js";
+import { comboKeys, comboKeySide } from "./combo-model.js";
+import { SIDE_PROFILES } from "./config-limits.js";
+import { keyPressRole } from "./typing-stats.js";
 import { browserKeySides } from "./keyboard-hooks.js";
 import { DEFAULT_LAYER_NAMES } from "./keycodes.js";
 import { activeHandView, activeLayerIndex, editSide } from "./state.js";

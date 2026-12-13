@@ -2,26 +2,30 @@
 // Editor: Ebenen, Keycode-Auswahl, Matrix, Inspektor, Combos
 // =============================================================================
 
-import { deleteCombo } from "./editor-events.js";
 import * as Dactyl from "./dactyl.js";
 import { activePressedKeys, activeProfile, applySettingsToInputs, configFor, markPendingSync, renderPendingSyncUI, saveConfigToServer, setConfigFor, showToast, sideStore } from "../app.js";
-import { renderAltRepeats } from "./alt-repeats-ui.js";
 import { checkBluetoothPermission, connectBle, disconnectBle, isBtPermissionVerified, openMacBluetoothSettings, resolveAcksForLine, sendBleCommand, setBtPermissionUIState, waitForAck } from "./ble.js";
-import { comboKeyBadgeText } from "./combos-ui.js";
-import { COMBO_ALL_LAYERS, LAYOUT_PRESETS, NUM_LAYERS, SIDE_PROFILES, applyLayerOperation, applyLayoutPreset, buildLayerOverview, chordalExHas, comboLayerMask, comboMaskLayers, comboSummaryText, comboThirdKey, comboWindowMs, combosForLayer, findActionUsagesForSides, isPhysicalKey, isValidIndex, mirrorLayerAcrossSides, parseKeyDragPayload, sanitizeCommandText, swapLayerKeys, swapLayersWithRefs, swappedSelectionPosition, transparentLayer } from "./config-model.js";
+import { combosForLayer, comboSummaryText } from "./combo-model.js";
+import { isPhysicalKey, SIDE_PROFILES } from "./config-limits.js";
+import { isValidIndex, NUM_LAYERS } from "./config-model.js";
+import { chordalExHas, sanitizeCommandText } from "./key-model.js";
+import { applyLayerOperation, mirrorLayerAcrossSides, parseKeyDragPayload, swapLayerKeys, swapLayersWithRefs, swappedSelectionPosition, transparentLayer } from "./layer-ops.js";
+import { findActionUsagesForSides } from "./layout-lint.js";
+import { applyLayoutPreset, LAYOUT_PRESETS } from "./presets.js";
 import { stopComboStagger } from "./diagnostics-ui.js";
 import { stopKeyCapture } from "./editor-events.js";
 import { applyHeatmap, updateTypingStatsUI } from "./heatmap.js";
-import { renderKeyOverrides } from "./key-overrides-ui.js";
-import { renderKeyPairs } from "./key-pairs-ui.js";
-import { DEFAULT_LAYER_NAMES, DE_MAC_CHARS, HOLD_FLAVOR_MAX, KEYCODES, ONE_SHOT_LABELS, UMLAUT_LABELS, actionMinFw, actionNeedsFlash, charPairCode, keycodeOptionMatches, normalizeHoldCode } from "./keycodes.js";
+import { actionMinFw, actionNeedsFlash, charPairCode, DE_MAC_CHARS, DEFAULT_LAYER_NAMES, HOLD_FLAVOR_MAX, keycodeOptionMatches, KEYCODES, normalizeHoldCode, ONE_SHOT_LABELS, UMLAUT_LABELS } from "./keycodes.js";
 import { renderLayoutLint } from "./layout-lint-ui.js";
-import { renderLeaderSequences } from "./leader-ui.js";
 import { checkActiveCombos } from "./live-monitor.js";
-import { MACRO_STEP_LABELS, closeMacroEditor, renderMacros } from "./macros-ui.js";
+import { closeMacroEditor, MACRO_STEP_LABELS } from "./macros-ui.js";
 import { renderMatrixTest } from "./matrix-test.js";
 import { connectSerial, disconnectSerial, firmwareVersions, sendSerialCommand } from "./serial.js";
 import { activeHandView, activeLayerIndex, bleConfigChar, currentConfig, editSide, heatmapEnabled, pendingChanges, selectedKey, serialPort, setActiveHandView, setActiveLayerIndex, setCurrentConfig, setEditSide, setPendingChanges, setSelectedKey } from "./state.js";
+
+import { renderCombosTable } from "./combos-table-ui.js";
+import { isLayerOverviewOpen, renderLayerOverview, toggleLayerOverview } from "./layer-overview-ui.js";
+import { markActiveOnScreenKey } from "./on-screen-picker-ui.js";
 
 export function renderLayerButtons() {
   const container = document.getElementById("layerButtons");
@@ -540,7 +544,7 @@ const KEYCODE_OPTIONS = keycodeOptionTree({ holdMode: true, charPairs: true })
   .flatMap(node => (node.options ? node.options : [node]));
 
 // Reiter und Tastenanordnung für das visuelle On-Screen-Keyboard (US Mac + Funktionen/Navigation/Modifier)
-const ON_SCREEN_KEYBOARD_TABS = {
+export const ON_SCREEN_KEYBOARD_TABS = {
   keyboard: {
     label: "Tastatur",
     rows: [
@@ -716,7 +720,7 @@ const ON_SCREEN_KEYBOARD_ROWS = Object.values(ON_SCREEN_KEYBOARD_TABS).flatMap(t
 
 // Übernimmt eine Aktion per Klick auf die On-Screen-Tastatur in das Ziel-Select:
 // Setzt aktiven Filter zurück, setzt select.value, löst das change-Event aus und markiert die Taste.
-function pickActionFromOnScreenKey(selectEl, codeHex, options = {}) {
+export function pickActionFromOnScreenKey(selectEl, codeHex, options = {}) {
   if (!selectEl) return;
   const doc = options.document || (typeof document !== "undefined" ? document : null);
   // Option ergänzen falls sie im Select-Element fehlt (verhindert Leeren von value im HTMLSelectElement)
@@ -818,7 +822,7 @@ function currentSideConfigs() {
 // Text der zuletzt gebauten Trefferliste: bleibt sie gleich, bleibt die Liste (und der Fokus) unverändert
 let lastActionSearchSignature = null;
 
-function renderActionSearch() {
+export function renderActionSearch() {
   const select = document.getElementById("actionSearchSelect");
   const list = document.getElementById("actionSearchList");
   if (!select || !list) return;
@@ -1136,198 +1140,7 @@ export function renderMatrix() {
   if (heatmapEnabled) applyHeatmap();
   renderLayoutLint();
   renderActionSearch();
-  if (layerOverviewOpen) renderLayerOverview();
-}
-
-let layerOverviewOpen = false;
-
-function toggleLayerOverview() {
-  layerOverviewOpen = !layerOverviewOpen;
-  const panel = document.getElementById("layerOverviewPanel");
-  const btn = document.getElementById("btnToggleLayerOverview");
-  if (panel) panel.style.display = layerOverviewOpen ? "block" : "none";
-  if (btn) {
-    btn.classList.toggle("active", layerOverviewOpen);
-    btn.setAttribute("aria-expanded", layerOverviewOpen ? "true" : "false");
-  }
-  if (layerOverviewOpen) {
-    renderLayerOverview();
-  }
-}
-
-function renderLayerOverview() {
-  const panel = document.getElementById("layerOverviewPanel");
-  const grid = document.getElementById("layerOverviewGrid");
-  const badge = document.getElementById("layerOverviewSideBadge");
-  if (!panel || !grid) return;
-
-  const profile = activeProfile();
-  if (badge) badge.textContent = profile.label;
-
-  const overviewData = buildLayerOverview(currentConfig, profile);
-  grid.replaceChildren();
-
-  for (const data of overviewData) {
-    const card = document.createElement("div");
-    card.className = "layer-overview-card" + (data.layer === activeLayerIndex ? " is-active-layer" : "");
-    card.dataset.layer = String(data.layer);
-
-    // Header
-    const cardHeader = document.createElement("div");
-    cardHeader.className = "layer-overview-card-header";
-    cardHeader.title = `Klicken, um zu L${data.layer} (${data.name}) zu wechseln`;
-
-    const titleGroup = document.createElement("div");
-    titleGroup.className = "layer-overview-title-group";
-
-    const numSpan = document.createElement("span");
-    numSpan.className = "layer-overview-num";
-    numSpan.textContent = `L${data.layer}`;
-    titleGroup.appendChild(numSpan);
-
-    const nameEl = document.createElement("strong");
-    nameEl.className = "layer-overview-name";
-    nameEl.textContent = data.name;
-    titleGroup.appendChild(nameEl);
-
-    cardHeader.appendChild(titleGroup);
-
-    const badgesDiv = document.createElement("div");
-    badgesDiv.className = "layer-overview-badges";
-
-    if (data.conflictCount > 0) {
-      const bConf = document.createElement("span");
-      bConf.className = "badge badge-conflict";
-      bConf.title = `${data.conflictCount} Konflikt${data.conflictCount === 1 ? "" : "e"}`;
-      bConf.textContent = `⚠️ ${data.conflictCount}`;
-      badgesDiv.appendChild(bConf);
-    }
-    if (data.layer > 0) {
-      const bTrans = document.createElement("span");
-      bTrans.className = "badge badge-trans";
-      bTrans.title = `${data.transparentCount} transparente Taste${data.transparentCount === 1 ? "" : "n"}`;
-      bTrans.textContent = `▽ ${data.transparentCount}`;
-      badgesDiv.appendChild(bTrans);
-    }
-    const bOwn = document.createElement("span");
-    bOwn.className = "badge badge-own";
-    bOwn.title = `${data.ownCount} eigene Taste${data.ownCount === 1 ? "" : "n"}`;
-    bOwn.textContent = String(data.ownCount);
-    badgesDiv.appendChild(bOwn);
-
-    cardHeader.appendChild(badgesDiv);
-
-    cardHeader.addEventListener("click", () => {
-      if (activeLayerIndex !== data.layer) {
-        setActiveLayerIndex(data.layer);
-        document.querySelectorAll(".layer-btn").forEach(b => b.classList.toggle("active", Number(b.dataset.layer) === data.layer));
-        updateLayerNameInput();
-        renderMatrix();
-        if (selectedKey) updateInspector(selectedKey.r, selectedKey.c);
-      }
-    });
-
-    card.appendChild(cardHeader);
-
-    // Matrix
-    const matrixWrap = document.createElement("div");
-    matrixWrap.className = "layer-overview-matrix-wrap";
-
-    const halfEl = document.createElement("div");
-    halfEl.className = "overview-half " + profile.cssClass;
-
-    // Finger matrix
-    const fingerMatrixEl = document.createElement("div");
-    fingerMatrixEl.className = "overview-finger-matrix";
-
-    for (let r = 0; r < 5; r++) {
-      const rowEl = document.createElement("div");
-      rowEl.className = "overview-row";
-      rowEl.dataset.row = String(r);
-
-      for (let c = 0; c < 6; c++) {
-        const key = data.rows[r][c];
-        rowEl.appendChild(createOverviewKeyElement(key, data.layer, profile));
-      }
-      fingerMatrixEl.appendChild(rowEl);
-    }
-
-    // Thumb cluster
-    const thumbGrid = document.createElement("div");
-    thumbGrid.className = "overview-thumb-grid";
-
-    (profile.thumbDefs || []).forEach((def, i) => {
-      const key = data.thumbs[i];
-      const keyEl = createOverviewKeyElement(key, data.layer, profile);
-      keyEl.style.gridColumn = def.col;
-      keyEl.style.gridRow = def.row;
-      if (def.isTall) keyEl.classList.add("is-tall-2u");
-      thumbGrid.appendChild(keyEl);
-    });
-
-    if (profile.thumbsFirst) {
-      halfEl.appendChild(thumbGrid);
-      halfEl.appendChild(fingerMatrixEl);
-    } else {
-      halfEl.appendChild(fingerMatrixEl);
-      halfEl.appendChild(thumbGrid);
-    }
-
-    matrixWrap.appendChild(halfEl);
-    card.appendChild(matrixWrap);
-
-    grid.appendChild(card);
-  }
-}
-
-function createOverviewKeyElement(key, layerIdx, profile) {
-  const keyEl = document.createElement("div");
-  keyEl.className = "overview-key";
-  keyEl.dataset.row = String(key.r);
-  keyEl.dataset.col = String(key.c);
-  keyEl.dataset.layer = String(layerIdx);
-  if (key.isThumb) keyEl.dataset.isThumb = "true";
-
-  if (!key.exists) {
-    keyEl.classList.add("overview-key-spacer");
-    return keyEl;
-  }
-
-  if (key.transparent) {
-    keyEl.classList.add("is-transparent");
-    keyEl.dataset.transparent = "true";
-    keyEl.title = `L${layerIdx} R${key.r}C${key.c}: Transparent ➔ erbt von L0 (${key.inheritedLabel || "---"})`;
-  } else {
-    keyEl.title = `L${layerIdx} R${key.r}C${key.c}: ${key.label || key.tap || "---"}`;
-  }
-
-  if (key.conflict) {
-    keyEl.classList.add("is-conflict");
-    keyEl.dataset.conflict = "true";
-    keyEl.title += ` ⚠️ ${key.conflictReason}`;
-  }
-
-  if (layerIdx === activeLayerIndex && selectedKey && selectedKey.r === key.r && selectedKey.c === key.c) {
-    keyEl.classList.add("is-selected");
-  }
-
-  const labelSpan = document.createElement("span");
-  labelSpan.className = "overview-key-label";
-  labelSpan.textContent = key.label || (key.transparent ? "▽" : "·");
-  keyEl.appendChild(labelSpan);
-
-  keyEl.addEventListener("click", (e) => {
-    e.stopPropagation();
-    if (activeLayerIndex !== layerIdx) {
-      setActiveLayerIndex(layerIdx);
-      document.querySelectorAll(".layer-btn").forEach(b => b.classList.toggle("active", Number(b.dataset.layer) === layerIdx));
-      updateLayerNameInput();
-    }
-    selectKey(key.r, key.c, editSide, key.isThumb);
-    renderMatrix();
-  });
-
-  return keyEl;
+  if (isLayerOverviewOpen()) renderLayerOverview();
 }
 
 function createHalfMatrix(matrixData, side) {
@@ -1601,224 +1414,5 @@ function setOptionalActionSelect(select, code) {
     opt.textContent = `${OPTIONAL_ACTION_PREFIX[select.id] || ""}${code}`;
     select.appendChild(opt);
     select.value = code;
-  }
-}
-
-// Spalte "Ebenen" der Combo-Tabelle: "Alle" oder die Liste der Ebenen der Maske
-function comboLayersText(combo) {
-  const mask = comboLayerMask(combo);
-  return mask === COMBO_ALL_LAYERS ? "Alle" : comboMaskLayers(mask).join(", ");
-}
-
-// Spalte "Fenster" der Combo-Tabelle: das eigene Fenster in ms oder "Global" (comboTimeoutMs)
-function comboWindowText(combo) {
-  const ms = comboWindowMs(combo);
-  return ms ? `${ms} ms` : "Global";
-}
-
-export function renderCombosTable() {
-  // Tastenpaare, Überschreibungen und Makros liegen im selben Tab und ändern sich bei Laden, Import und Undo zusammen mit den Combos
-  renderKeyPairs();
-  renderKeyOverrides();
-  renderLeaderSequences();
-  renderAltRepeats();
-  renderMacros();
-  renderActionSearch();
-  const tbody = document.getElementById("combosTableBody");
-  const emptyState = document.getElementById("emptyCombosState");
-  tbody.innerHTML = "";
-
-  if (currentConfig.combos.length === 0) {
-    emptyState.style.display = "block";
-    return;
-  }
-  emptyState.style.display = "none";
-
-  currentConfig.combos.forEach((combo, comboIndex) => {
-    const tr = document.createElement("tr");
-    tr.dataset.comboIndex = String(comboIndex);
-
-    const behaviorName = {
-      "MODIFIER_HOLD": "Modifier Hold (z.B. Strg/Alt halten)",
-      "KEY_PRESS": "Einzeltaste senden (z.B. Escape/Enter)",
-      "LAYER_TOGGLE": "Layer Umschalten"
-    }[combo.behavior] || combo.behavior || "";
-
-    const td1 = document.createElement("td");
-    const badge1 = document.createElement("span");
-    badge1.className = "combo-key-badge";
-    badge1.textContent = comboKeyBadgeText(combo, 0, (combo.key1 && combo.key1.label) || `R${combo.key1?.r ?? 0}C${combo.key1?.c ?? 0}`);
-    td1.appendChild(badge1);
-
-    const tdPlus = document.createElement("td");
-    const plusStrong = document.createElement("strong");
-    plusStrong.textContent = "+";
-    tdPlus.appendChild(plusStrong);
-
-    const td2 = document.createElement("td");
-    const badge2 = document.createElement("span");
-    badge2.className = "combo-key-badge";
-    badge2.textContent = comboKeyBadgeText(combo, 1, (combo.key2 && combo.key2.label) || `R${combo.key2?.r ?? 0}C${combo.key2?.c ?? 0}`);
-    td2.appendChild(badge2);
-    // Dritte Taste: "+ Taste 3" in derselben Zelle
-    const third = comboThirdKey(combo);
-    if (third) {
-      const plus3 = document.createElement("strong");
-      plus3.textContent = " + ";
-      const badge3 = document.createElement("span");
-      badge3.className = "combo-key-badge";
-      badge3.textContent = third.label || `R${third.r}C${third.c}`;
-      td2.appendChild(plus3);
-      td2.appendChild(badge3);
-    }
-
-    const tdAction = document.createElement("td");
-    const actStrong = document.createElement("strong");
-    actStrong.textContent = combo.actionLabel || combo.action || "";
-    tdAction.appendChild(actStrong);
-
-    const tdBehavior = document.createElement("td");
-    const behSpan = document.createElement("span");
-    behSpan.style.color = "#94a3b8";
-    behSpan.style.fontSize = "0.85rem";
-    behSpan.textContent = String(behaviorName);
-    tdBehavior.appendChild(behSpan);
-
-    const tdLayers = document.createElement("td");
-    tdLayers.className = "combo-layers-cell";
-    tdLayers.textContent = comboLayersText(combo);
-
-    const tdWindow = document.createElement("td");
-    tdWindow.className = "combo-window-cell";
-    tdWindow.textContent = comboWindowText(combo);
-
-    const tdDel = document.createElement("td");
-    const delBtn = document.createElement("button");
-    delBtn.className = "btn btn-danger btn-sm";
-    delBtn.textContent = "Löschen";
-    delBtn.addEventListener("click", () => deleteCombo(combo.id));
-    tdDel.appendChild(delBtn);
-
-    tr.appendChild(td1);
-    tr.appendChild(tdPlus);
-    tr.appendChild(td2);
-    tr.appendChild(tdAction);
-    tr.appendChild(tdBehavior);
-    tr.appendChild(tdLayers);
-    tr.appendChild(tdWindow);
-    tr.appendChild(tdDel);
-    tbody.appendChild(tr);
-  });
-}
-
-// =============================================================================
-// DOM-Steuerung für On-Screen-Keyboard Action-Picker
-// =============================================================================
-
-let activePickerTargetSelect = null;
-let activePickerTab = "keyboard";
-
-function markActiveOnScreenKey(code) {
-  if (typeof document === "undefined") return;
-  const modal = document.getElementById("onScreenPickerModal");
-  if (!modal) return;
-  modal.querySelectorAll(".osk-key").forEach(k => {
-    k.classList.toggle("active", k.dataset.code === code);
-  });
-}
-
-export function openOnScreenPickerForSelect(selectEl) {
-  if (!selectEl || typeof document === "undefined") return;
-  activePickerTargetSelect = selectEl;
-  const modal = document.getElementById("onScreenPickerModal");
-  if (!modal) return;
-
-  const currentVal = selectEl.value || "NONE";
-  for (const [tabKey, tab] of Object.entries(ON_SCREEN_KEYBOARD_TABS)) {
-    if (tab.rows.some(r => r.some(k => k.code === currentVal))) {
-      activePickerTab = tabKey;
-      break;
-    }
-  }
-
-  renderOnScreenPicker(currentVal);
-  modal.style.display = "flex";
-}
-
-function closeOnScreenPicker() {
-  const modal = typeof document !== "undefined" && document.getElementById("onScreenPickerModal");
-  if (modal) modal.style.display = "none";
-  activePickerTargetSelect = null;
-}
-
-function renderOnScreenPicker(activeCode) {
-  if (typeof document === "undefined") return;
-  const tabsContainer = document.getElementById("oskTabs");
-  const keyboardContainer = document.getElementById("onScreenKeyboardContainer");
-  if (!tabsContainer || !keyboardContainer) return;
-
-  tabsContainer.innerHTML = "";
-  Object.entries(ON_SCREEN_KEYBOARD_TABS).forEach(([tabKey, tab]) => {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "osk-tab-btn" + (tabKey === activePickerTab ? " active" : "");
-    btn.textContent = tab.label;
-    btn.addEventListener("click", () => {
-      activePickerTab = tabKey;
-      renderOnScreenPicker(activeCode || (activePickerTargetSelect ? activePickerTargetSelect.value : ""));
-    });
-    tabsContainer.appendChild(btn);
-  });
-
-  keyboardContainer.innerHTML = "";
-  const currentTab = ON_SCREEN_KEYBOARD_TABS[activePickerTab] || ON_SCREEN_KEYBOARD_TABS.keyboard;
-  currentTab.rows.forEach(row => {
-    const rowEl = document.createElement("div");
-    rowEl.className = "osk-row";
-    row.forEach(key => {
-      const keyBtn = document.createElement("button");
-      keyBtn.type = "button";
-      keyBtn.className = "osk-key";
-      if (key.width) {
-        keyBtn.classList.add(`w-${String(key.width).replace(".", "-")}`);
-      }
-      if (activeCode && key.code === activeCode) {
-        keyBtn.classList.add("active");
-      }
-      keyBtn.dataset.code = key.code;
-      keyBtn.textContent = key.label;
-      keyBtn.title = `${key.label} (${key.code})`;
-      keyBtn.addEventListener("click", () => {
-        if (activePickerTargetSelect) {
-          pickActionFromOnScreenKey(activePickerTargetSelect, key.code);
-        }
-        closeOnScreenPicker();
-      });
-      rowEl.appendChild(keyBtn);
-    });
-    keyboardContainer.appendChild(rowEl);
-  });
-}
-
-export function initOnScreenKeyboardPicker() {
-  if (typeof document === "undefined") return;
-  document.querySelectorAll(".action-picker-trigger").forEach(btn => {
-    btn.addEventListener("click", () => {
-      const targetId = btn.dataset.targetSelect;
-      const target = targetId ? document.getElementById(targetId) : null;
-      if (target) openOnScreenPickerForSelect(target);
-    });
-  });
-
-  const btnClose = document.getElementById("btnCloseOnScreenPicker");
-  const btnCancel = document.getElementById("btnCancelOnScreenPicker");
-  const modal = document.getElementById("onScreenPickerModal");
-
-  if (btnClose) btnClose.addEventListener("click", closeOnScreenPicker);
-  if (btnCancel) btnCancel.addEventListener("click", closeOnScreenPicker);
-  if (modal) {
-    modal.addEventListener("click", ev => {
-      if (ev.target === modal) closeOnScreenPicker();
-    });
   }
 }

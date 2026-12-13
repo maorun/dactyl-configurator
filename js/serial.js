@@ -5,7 +5,13 @@
 import * as Dactyl from "./dactyl.js";
 import { clearPendingSync, configFor, forgetConfigCountdown, matrixTestFor, saveConfigToServer, setConfigCountdown, showToast, typingStatsFor, updateConfigModeUI } from "../app.js";
 import { connectedSide, connectionState, rejectAllPendingAcks, resolveAcksForLine, resolveBleInfoWaiters, sendBleCommand } from "./ble.js";
-import { NUM_COLS, NUM_LAYERS, NUM_ROWS, SIDE_PROFILES, applyMatrixRaw, buildSupportReport, clampSetting, deviceNameFromInfo, isValidIndex, markMatrixKeyTested, normalizeTriLayers, parseConfigLeftLine, parseMatrixLine, parseMatrixRawLine, recordKeyPress, recordMatrixBounce, resetMatrixBounceState, sanitizeCommandText } from "./config-model.js";
+import { buildSupportReport } from "./config-io.js";
+import { SIDE_PROFILES } from "./config-limits.js";
+import { isValidIndex, NUM_COLS, NUM_LAYERS, NUM_ROWS } from "./config-model.js";
+import { applyMatrixRaw, markMatrixKeyTested, parseConfigLeftLine, parseMatrixLine, parseMatrixRawLine, recordMatrixBounce, resetMatrixBounceState } from "./device-lines.js";
+import { clampSetting, normalizeTriLayers, sanitizeCommandText } from "./key-model.js";
+import { deviceNameFromInfo } from "./layout-diff.js";
+import { recordKeyPress } from "./typing-stats.js";
 import { abortDeviceSnapshotReadIfDisconnected, captureDeviceSnapshotLine, checkStaleLayout, deviceLoadSide, deviceSnapshotRead, hideStaleLayoutBanner } from "./config-sync.js";
 import { feedComboStagger, forgetBleRssi, matrixRawState, noteBleRssi, renderMatrixRaw, stopComboStagger, stopMatrixRawTest } from "./diagnostics-ui.js";
 import { applyTriLayersToInputs, feedKeyCapture, feedTimingAssistant, stopKeyCapture } from "./editor-events.js";
@@ -316,7 +322,7 @@ function updateDiagUI() {
   panel.classList.toggle("diag-abnormal", sum.abnormal);
   summary.textContent = sum.summary;
 }
-// Diagnosebericht als JSON-Datei (buildSupportReport, js/config-model.js): ohne Keymap, Makros und Tastendaten
+// Diagnosebericht als JSON-Datei (buildSupportReport, js/config-io.js): ohne Keymap, Makros und Tastendaten
 export function saveSupportReport() {
   const devices = {};
   for (const id of Dactyl.SIDE_IDS) {

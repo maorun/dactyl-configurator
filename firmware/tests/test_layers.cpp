@@ -1111,14 +1111,14 @@ TEST(test_clear_state_key_resets_layers_and_all_modes) {
   leaderState.start(1000);
   bleKeyboard.oneShotEvents.clear();
   macroRun.active = true;
-  mouseMoveActive[2][2] = true;
+  mouseMove.active[2][2] = true;
   assert(getActiveLayer() != 0);
   setMillis(2000); pressKey(5, 4, true); pressKey(5, 4, false);
   assert(getActiveLayer() == 0);
   for (int l = 1; l < NUM_LAYERS; l++) assert(!toggleLayers[l]);
   assert(layerLockedMask == 0 && !numWord.active && !swapLocked && !swapActive());
   assert(oslArmed == 0 && !keepAwake.active && !leaderState.active);
-  assert(!macroRun.active && !mouseMoveActive[2][2]);
+  assert(!macroRun.active && !mouseMove.active[2][2]);
   assert((bleKeyboard.oneShotEvents == std::vector<int>{BleKeyboard::CLEAR_STATE_EVENT}));
   assert(bleKeyboard.pressedKeys.empty() && bleKeyboard.writtenKeys.empty());
 }

@@ -113,7 +113,7 @@ TEST(test_mouse_move_release_after_layer_change_stops_movement) {
   size_t n = bleKeyboard.mouseMoves.size();
   processDeferredKeys(1200);
   assert(bleKeyboard.mouseMoves.size() == n);
-  assert(!mouseMoveActive[2][1]);
+  assert(!mouseMove.active[2][1]);
 }
 
 // Host-Verlust mitten im Halten: nichts wird gesendet, nach dem Wiederverbinden beginnt die Beschleunigung neu
@@ -430,15 +430,29 @@ TEST(test_mouse_speed_of_other_half_applies_and_expires) {
   processDeferredKeys(1020 + MOUSE_SPEED_REMOTE_TIMEOUT_MS - 10);
   assert(bleKeyboard.mouseMoves.back().first == 1);
   processDeferredKeys(1020 + MOUSE_SPEED_REMOTE_TIMEOUT_MS + 10);
-  assert(remoteMouseSpeed == 0 && bleKeyboard.mouseMoves.back().first > 1);
+  assert(remoteMouseSpeed.mask == 0 && bleKeyboard.mouseMoves.back().first > 1);
 }
 
 TEST(test_reset_mouse_move_clears_remote_mouse_speed) {
   resetState();
   applyRemoteMouseSpeed(1, 1000);
-  assert(remoteMouseSpeed == 1);
+  assert(remoteMouseSpeed.mask == 1);
   resetMouseMove();
-  assert(remoteMouseSpeed == 0);
+  assert(remoteMouseSpeed.mask == 0);
+}
+
+TEST(test_mouse_state_structs_reset_clears_every_field) {
+  resetState();
+  mouseMove.active[1][2] = true; mouseMove.action[1][2] = ACT_MOUSE_UP; mouseMove.startMs[1][2] = 7; mouseMove.lastMs = 9;
+  wheelHold.active[2][1] = true; wheelHold.action[2][1] = ACT_MOUSE_WHEEL_UP; wheelHold.startMs[2][1] = 5; wheelHold.lastMs[2][1] = 6;
+  remoteMouseSpeed.mask = 3; remoteMouseSpeed.rxMs = 11;
+  mouseMove.stopAll(); wheelHold.stopAll();
+  assert(!mouseMove.active[1][2] && !wheelHold.active[2][1]);
+  assert(mouseMove.action[1][2] == ACT_MOUSE_UP && wheelHold.startMs[2][1] == 5);   // stopAll() ändert nur die Flags
+  mouseMove.reset(); wheelHold.reset(); remoteMouseSpeed.reset();
+  assert(mouseMove.action[1][2] == 0 && mouseMove.startMs[1][2] == 0 && mouseMove.lastMs == 0);
+  assert(wheelHold.action[2][1] == 0 && wheelHold.startMs[2][1] == 0 && wheelHold.lastMs[2][1] == 0);
+  assert(remoteMouseSpeed.mask == 0 && remoteMouseSpeed.rxMs == 0);
 }
 
 TEST(test_keep_awake_sends_opposite_mouse_steps_every_60s) {

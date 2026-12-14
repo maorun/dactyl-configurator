@@ -14,7 +14,9 @@ const read = rel => readModule(rel, readRaw) + (rel === "js/editor.js" ? EDITOR_
 installSetters(vm, readRaw);
 
 // Die Logik liegt in DactylLogic.h; der Befehlsparser (Tabelle und Handler) in DactylConfigCommands.h
-const readLogicSources = () => read("firmware/dactyl_right/DactylLogic.h") + "\n" + read("firmware/dactyl_right/DactylConfigCommands.h");
+// Die aus DactylLogic.h herausgelösten Funktionsgruppen zählen zur Logik (siehe FEATURES.md, "Split of DactylLogic.h")
+const LOGIC_PARTS = ["DactylLogic", "DactylComboCheck", "DactylConfigNotify", "DactylDispatch", "DactylMacros", "DactylMatrixEvents", "DactylMouse", "DactylNvsLoad", "DactylNvsSettings", "DactylTapHoldLogic", "DactylConfigCommands"];
+const readLogicSources = () => LOGIC_PARTS.map(n => read("firmware/dactyl_right/" + n + ".h")).join("\n");
 
 // Schneidet reine Logik-Abschnitte aus einer Datei mit DOM-Zugriffen aus
 function section(file, startMarker, endMarker) {

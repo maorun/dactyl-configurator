@@ -1290,6 +1290,13 @@ Rules for this file:
 - The test name must be unique across all topic files. Each program prints its names with `--list`; `check_unique_test_names.sh` fails on a repeated name. `run_tests.sh` also proves the check: the same list twice must fail. A duplicate name inside one file stops that program with exit code 2.
 - The tests of the other halves stay in `test_left_logic.cpp`, `test_left_split_keyboard.cpp` and `test_split_hid.cpp`.
 
+### Split of `DactylLogic.h` (`logicSplit`)
+
+- `DactylLogic.h` stays a coordinator with at most 1500 lines. It holds the shared state and includes the feature headers at the place of the former block. Each feature header also has at most 1500 lines. `run_tests.sh` checks the limit for `LOGIC_SPLIT_HEADERS` and proves the check: a file with 1501 lines must fail, a file with 1500 lines must pass.
+- Feature headers (not stand-alone; they need the state of `DactylLogic.h` and keep the include order): `DactylComboCheck.h` (combo check, remote update, candidate queries), `DactylConfigNotify.h` (config mode countdown, notifications, `GET_DIAG` line), `DactylDispatch.h` (`dispatchPress()`, `dispatchRelease()`), `DactylMacros.h` (macros, dynamic macro hook, BLE host switch, debug macro), `DactylMatrixEvents.h` (Auto Shift, `applyMatrixKeyChange`, `onMatrixKeyChange`, `processDeferredKeys`), `DactylMouse.h` (pointer movement, mouse speed, held wheel), `DactylNvsLoad.h` (defaults fingerprint, `loadKeymapFromNVS()`), `DactylNvsSettings.h` (`save*ToNVS` writers, mode state, list persistence) and `DactylTapHoldLogic.h` (tap-hold decisions, double-tap, queue replay).
+- The mouse state lives in the structs `MouseMoveState mouseMove`, `WheelHoldState wheelHold` and `RemoteMouseSpeedState remoteMouseSpeed` (each with `reset()`). Behavior is unchanged.
+- A new function goes to the header of its feature. A new feature header needs an entry in `LOGIC_SPLIT_HEADERS` (`run_tests.sh`) and in `LOGIC_PARTS` (`tests/test_app_logic.js`, `tests/test_side_profiles.js`).
+
 ### Fuzz tests for the split parser and the config parser (`parserFuzz`)
 
 - `bash firmware/tests/run_tests.sh` builds all firmware test programs with AddressSanitizer and UndefinedBehaviorSanitizer (`-fsanitize=address,undefined -fno-sanitize-recover=undefined`). A sanitizer report stops the run with an error code. The full script takes about 27 s on a laptop (most of it is compile time); the limit is 30 s. Check the run time in CI after a change.

@@ -11,6 +11,8 @@ const { readModule, installSetters, reachableModules } = require("./module_loade
 const readRaw = rel => fs.readFileSync(path.join(root, rel), "utf8");
 // js/*.js ist ES-Modul; readModule macht daraus vm-Skripte (tests/module_loader.js)
 const read = rel => readModule(rel, readRaw);
+// server.py und seine Domänenmodule server_*.py (die Logik liegt in den Modulen)
+const readServerSources = () => fs.readdirSync(path.join(__dirname, "..")).filter(n => /^server(_[a-z0-9_]+)?\.py$/.test(n)).sort().map(n => fs.readFileSync(path.join(__dirname, "..", n), "utf8")).join("\n");
 installSetters(vm, readRaw);
 
 // Die Logik liegt in DactylLogic.h; der Befehlsparser (Tabelle und Handler) in DactylConfigCommands.h
@@ -115,7 +117,7 @@ test("Einstellung autoShift: beide Sketche deklarieren sie, DactylLogic.h kennt 
   const logic = readLogicSources();
   assert.ok(logic.includes('{"SET_AUTO_SHIFT ", CFG_MATCH_PREFIX, cfgCmd_SET_AUTO_SHIFT,') && logic.includes('{"SET_AUTO_SHIFT_TERM ", CFG_MATCH_PREFIX, cfgCmd_SET_AUTO_SHIFT_TERM,'), "SET_AUTO_SHIFT fehlt");
   assert.ok(logic.includes('\\"as\\":%u,\\"at\\":%u'), "GET_INFO meldet as/at nicht");
-  const server = read("server.py");
+  const server = readServerSources();
   assert.ok(server.includes('uint8_t autoShift = {values["autoShift"]};') && server.includes('uint16_t autoShiftMs = {values["autoShiftMs"]};'), "server.py rendert Auto Shift nicht");
 });
 
@@ -164,7 +166,7 @@ test("Einstellung autoMouseLayer/mouseTimeoutMs: beide Sketche deklarieren sie, 
   assert.ok(logic.includes('{"SET_AUTO_MOUSE_LAYER ", CFG_MATCH_PREFIX, cfgCmd_SET_AUTO_MOUSE_LAYER,') && logic.includes('"am_layer"'), "Befehl oder NVS-Schlüssel am_layer fehlt");
   assert.ok(logic.includes('{"SET_MOUSE_TIMEOUT ", CFG_MATCH_PREFIX, cfgCmd_SET_MOUSE_TIMEOUT,') && logic.includes('"am_to"'), "Befehl oder NVS-Schlüssel am_to fehlt");
   assert.ok(logic.includes('AUTO_MOUSE:{\\"aml\\":%u,\\"amt\\":%u,\\"llt\\":%u,\\"dm\\":%u,\\"mms\\":%u,\\"mac\\":%u}'), "AUTO_MOUSE-Zeile fehlt (DEVICE_INFO hat keine Reserve)");
-  assert.ok(read("server.py").includes('uint8_t autoMouseLayer = {values["autoMouseLayer"]};') && read("server.py").includes('uint16_t mouseTimeoutMs = {values["mouseTimeoutMs"]};'), "server.py rendert die Einstellungen nicht");
+  assert.ok(readServerSources().includes('uint8_t autoMouseLayer = {values["autoMouseLayer"]};') && readServerSources().includes('uint16_t mouseTimeoutMs = {values["mouseTimeoutMs"]};'), "server.py rendert die Einstellungen nicht");
 });
 
 test("Einstellung mouseMaxStep/mouseAccelMs: beide Sketche deklarieren sie, DactylLogic.h setzt und speichert sie, der Server rendert sie", () => {
@@ -175,7 +177,7 @@ test("Einstellung mouseMaxStep/mouseAccelMs: beide Sketche deklarieren sie, Dact
   const logic = readLogicSources();
   assert.ok(logic.includes('{"SET_MOUSE_MAX_STEP ", CFG_MATCH_PREFIX, cfgCmd_SET_MOUSE_MAX_STEP,') && logic.includes('"mouse_max"'), "Befehl oder NVS-Schlüssel mouse_max fehlt");
   assert.ok(logic.includes('{"SET_MOUSE_ACCEL ", CFG_MATCH_PREFIX, cfgCmd_SET_MOUSE_ACCEL,') && logic.includes('"mouse_acc"'), "Befehl oder NVS-Schlüssel mouse_acc fehlt");
-  assert.ok(read("server.py").includes('uint8_t mouseMaxStep = {values["mouseMaxStep"]};') && read("server.py").includes('uint16_t mouseAccelMs = {values["mouseAccelMs"]};'), "server.py rendert die Einstellungen nicht");
+  assert.ok(readServerSources().includes('uint8_t mouseMaxStep = {values["mouseMaxStep"]};') && readServerSources().includes('uint16_t mouseAccelMs = {values["mouseAccelMs"]};'), "server.py rendert die Einstellungen nicht");
 });
 
 test("Einstellung debounceMode: beide Sketche deklarieren sie, DactylLogic.h setzt sie, der Server rendert sie", () => {
@@ -184,7 +186,7 @@ test("Einstellung debounceMode: beide Sketche deklarieren sie, DactylLogic.h set
   }
   assert.ok(readLogicSources().includes('{"SET_DEBOUNCE_MODE ", CFG_MATCH_PREFIX, cfgCmd_SET_DEBOUNCE_MODE,'), "SET_DEBOUNCE_MODE fehlt");
   assert.ok(read("firmware/dactyl_left/dactyl_left.ino").includes("updateLeftKey(r, c, raw, now, debounceMs, debounceMode)"), "links reicht debounceMode nicht durch");
-  assert.ok(read("server.py").includes('uint8_t debounceMode = {values["debounceMode"]};'), "server.py rendert debounceMode nicht");
+  assert.ok(readServerSources().includes('uint8_t debounceMode = {values["debounceMode"]};'), "server.py rendert debounceMode nicht");
 });
 
 test("Einstellung retroTap: beide Sketche deklarieren sie, DactylLogic.h meldet und setzt sie, der Server rendert sie", () => {
@@ -194,7 +196,7 @@ test("Einstellung retroTap: beide Sketche deklarieren sie, DactylLogic.h meldet 
   const logic = readLogicSources();
   assert.ok(logic.includes('\\"rt\\":%u'), "GET_INFO meldet rt nicht");
   assert.ok(logic.includes('{"SET_RETRO_TAP ", CFG_MATCH_PREFIX, cfgCmd_SET_RETRO_TAP,'), "SET_RETRO_TAP fehlt");
-  assert.ok(read("server.py").includes('uint8_t retroTap = {values["retroTap"]};'), "server.py rendert retroTap nicht");
+  assert.ok(readServerSources().includes('uint8_t retroTap = {values["retroTap"]};'), "server.py rendert retroTap nicht");
 });
 
 test("Keep-awake: nur der Master-Sketch ruft keepAwakeTick auf und beendet den Zustand im Standby", () => {
@@ -261,7 +263,7 @@ test("Einstellung numWordLayer: beide Sketche deklarieren sie, DactylLogic.h mel
   assert.ok(logic.includes('\\"nwl\\":%u'), "GET_INFO meldet nwl nicht");
   assert.ok(logic.includes('{"SET_NUM_WORD_LAYER ", CFG_MATCH_PREFIX, cfgCmd_SET_NUM_WORD_LAYER,'), "SET_NUM_WORD_LAYER fehlt");
   assert.ok(logic.includes('"nw_layer"'), "NVS-Schlüssel nw_layer fehlt");
-  assert.ok(read("server.py").includes('uint8_t numWordLayer = {values["numWordLayer"]};'), "server.py rendert numWordLayer nicht");
+  assert.ok(readServerSources().includes('uint8_t numWordLayer = {values["numWordLayer"]};'), "server.py rendert numWordLayer nicht");
 });
 
 test("Einstellung bootLayer: beide Sketche deklarieren sie und rufen applyBootLayer, DactylLogic.h meldet und setzt sie, der Server rendert sie", () => {
@@ -273,7 +275,7 @@ test("Einstellung bootLayer: beide Sketche deklarieren sie und rufen applyBootLa
   assert.ok(logic.includes('\\"bl\\":%u'), "GET_INFO meldet bl nicht");
   assert.ok(logic.includes('{"SET_BOOT_LAYER ", CFG_MATCH_PREFIX, cfgCmd_SET_BOOT_LAYER,'), "SET_BOOT_LAYER fehlt");
   assert.ok(logic.includes('"boot_layer"'), "NVS-Schlüssel boot_layer fehlt");
-  assert.ok(read("server.py").includes('uint8_t bootLayer = {values["bootLayer"]};'), "server.py rendert bootLayer nicht");
+  assert.ok(readServerSources().includes('uint8_t bootLayer = {values["bootLayer"]};'), "server.py rendert bootLayer nicht");
 });
 
 test("Einstellung chordalHold: beide Sketche deklarieren sie, DactylLogic.h meldet sie und der Server rendert sie", () => {
@@ -282,7 +284,7 @@ test("Einstellung chordalHold: beide Sketche deklarieren sie, DactylLogic.h meld
   }
   assert.ok(logic.includes('\\"chordal_hold\\":%u'), "GET_INFO meldet chordal_hold nicht");
   assert.ok(logic.includes('{"SET_CHORDAL_HOLD ", CFG_MATCH_PREFIX, cfgCmd_SET_CHORDAL_HOLD,'), "SET_CHORDAL_HOLD fehlt");
-  assert.ok(read("server.py").includes('uint8_t chordalHold = {values["chordalHold"]};'), "server.py rendert chordalHold nicht");
+  assert.ok(readServerSources().includes('uint8_t chordalHold = {values["chordalHold"]};'), "server.py rendert chordalHold nicht");
 });
 
 test("Rechts: Standard-Makros in DactylLogic.h entsprechen dem Profil", () => {
@@ -1280,7 +1282,7 @@ test("Gemeinsame Matrix-Definition: js/matrix-constants.js, DactylMatrixConstant
   assert.match(leftLogic, /DactylMatrixConstants\.h/, "DactylLeftLogic.h muss DactylMatrixConstants.h einbinden");
 
   // 4. server.py bezieht Dimensionen, APP_MODULES und fehlende Tasten aus matrix-constants.js
-  const serverPy = read("server.py");
+  const serverPy = readServerSources();
   assert.match(serverPy, /"matrix-constants"/, "server.py APP_MODULES muss matrix-constants enthalten");
   assert.match(serverPy, /matrix-constants\.js/, "server.py muss js/matrix-constants.js parsen oder laden");
 

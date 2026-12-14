@@ -18,6 +18,8 @@ import unittest
 import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# server.py und seine Domänenmodule server_*.py
+SERVER_FILES = sorted(name for name in os.listdir(ROOT) if re.fullmatch(r"server(_[a-z0-9_]+)?\.py", name))
 CHROME_NAMES = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome")
 CHROME_MAC = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 CHROME_MAC_HOME = os.path.expanduser("~/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
@@ -200,7 +202,7 @@ def active_layers(dom):
 
 def copy_app(dest):
     """Kopiert die Dateien, die server.py ausliefert und braucht, in `dest`."""
-    for name in ("index.html", "app.js", "server.py", "dactyl_actions.py", "style.css", "default_config.json", "default_config_left.json"):
+    for name in ("index.html", "app.js", *SERVER_FILES, "dactyl_actions.py", "style.css", "default_config.json", "default_config_left.json"):
         src = os.path.join(ROOT, name)
         if os.path.exists(src):
             shutil.copy(src, dest)
@@ -278,7 +280,7 @@ class UiSmokeTest(unittest.TestCase):
 
     def test_missing_app_module_entry_fails(self):
         def mutate(tmp):
-            path = os.path.join(tmp, "server.py")
+            path = os.path.join(tmp, "server_http.py")  # APP_MODULES liegt in server_http.py
             src = read_text(path)
             self.assertEqual(src.count('"serial",'), 1)
             write_text(path, src.replace('"serial",', "", 1))

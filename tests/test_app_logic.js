@@ -11,6 +11,8 @@ const readRaw = rel => fs.readFileSync(path.join(__dirname, "..", rel), "utf8");
 // Der Editor liegt in js/editor.js und drei Teilmodulen; Tests, die den Quelltext des Editors lesen, sehen alle Teile
 const EDITOR_PARTS = ["js/layer-overview-ui.js", "js/combos-table-ui.js", "js/on-screen-picker-ui.js"];
 const read = rel => readModule(rel, readRaw) + (rel === "js/editor.js" ? EDITOR_PARTS.map(p => "\n" + readModule(p, readRaw)).join("") : "");
+// server.py und seine Domänenmodule server_*.py (die Logik liegt in den Modulen)
+const readServerSources = () => fs.readdirSync(path.join(__dirname, "..")).filter(n => /^server(_[a-z0-9_]+)?\.py$/.test(n)).sort().map(n => fs.readFileSync(path.join(__dirname, "..", n), "utf8")).join("\n");
 installSetters(vm, readRaw);
 
 // Die Logik liegt in DactylLogic.h; der Befehlsparser (Tabelle und Handler) in DactylConfigCommands.h
@@ -948,7 +950,7 @@ test("Tastenpaar: Config-Validierung und Normalisierung", () => {
 test("Tastenpaar: Codebereich ist in App, Server und Firmware identisch", () => {
   // Aktionscodes und Key-Pair-Typen gelten für beide Hälften und stehen in DactylCommon.h
   const common = fs.readFileSync(path.join(__dirname, "..", "firmware", "dactyl_right", "DactylCommon.h"), "utf8");
-  const py = fs.readFileSync(path.join(__dirname, "..", "server.py"), "utf8");
+  const py = readServerSources();
   assert.strictEqual(Number(/#define ACT_KEY_PAIR_BASE\s+(0x[0-9A-Fa-f]+)/.exec(common)[1]), api.ACT_KEY_PAIR_BASE);
   assert.strictEqual(Number(/#define MAX_KEY_PAIRS\s+(\d+)/.exec(common)[1]), api.MAX_KEY_PAIRS);
   assert.strictEqual(Number(/^MAX_KEY_PAIRS = (\d+)/m.exec(py)[1]), api.MAX_KEY_PAIRS);
@@ -3168,7 +3170,7 @@ asyncTests.push(["Layout-Diff: Sendefehler und Verbindungswechsel übertragen ni
 
 test("Makros: Konstanten passen zu Firmware und server.py", () => {
   const common = read("firmware/dactyl_right/DactylCommon.h");
-  const py = read("server.py");
+  const py = readServerSources();
   const define = name => Number(new RegExp(`#define ${name}\\s+(0x[0-9A-Fa-f]+|\\d+)`).exec(common)[1]);
   assert.strictEqual(define("ACT_MACRO_BASE"), api.ACT_MACRO_BASE);
   assert.strictEqual(define("MAX_MACROS"), api.MAX_MACROS);
@@ -3319,7 +3321,7 @@ test("Systemtasten und Rad links/rechts: Codes passen zur Firmware", () => {
     assert.strictEqual(api.actionCodeToNumeric(`ACT_${code}`), code.startsWith("MOUSE") ? num : 0);
   }
   // Die Tasten kommen in der Server-Tabelle vor (Codegen)
-  const py = read("server.py");
+  const py = readServerSources();
   for (const code of Object.keys(expected)) assert.ok(py.includes(`"${code}": "ACT_${code}"`), code);
   // Die Rad-Tasten liegen im Pan-Bereich der Firmware, die Systemtasten im Consumer-Bereich
   assert.strictEqual(api.isMouseMoveCode("MOUSE_WHEEL_LEFT"), false);
@@ -8541,7 +8543,7 @@ test("Spickzettel: Knopf, Dialog, Skript-Tag, APP_MODULES und Druck-CSS sind ver
   const html = read("index.html");
   assert.ok(html.includes('id="btnLayerSheet"') && html.includes('id="layerSheetModal"') && html.includes('id="layerSheetContent"'));
   assert.ok(reachableModules(readRaw).has("js/layer-sheet-ui.js"));
-  assert.ok(read("server.py").includes('"layer-sheet-ui"'), "APP_MODULES braucht layer-sheet-ui");
+  assert.ok(readServerSources().includes('"layer-sheet-ui"'), "APP_MODULES braucht layer-sheet-ui");
   assert.ok(read("app.js").includes("initLayerSheetUI()"));
   const ui = read("js/layer-sheet-ui.js");
   assert.ok(ui.includes("window.print()") && ui.includes("buildLayerSheet("));
@@ -8758,7 +8760,7 @@ test("Übungsmodus: Dialog, Skript-Tag, APP_MODULES und Tasten-Anbindung sind ve
   const html = read("index.html");
   assert.ok(html.includes('id="btnPractice"') && html.includes('id="practiceModal"'));
   assert.ok(reachableModules(readRaw).has("js/practice-ui.js"));
-  assert.ok(read("server.py").includes('"practice-ui"'), "APP_MODULES braucht practice-ui");
+  assert.ok(readServerSources().includes('"practice-ui"'), "APP_MODULES braucht practice-ui");
   assert.ok(read("app.js").includes("initPracticeUI()"));
   const serial = read("js/serial.js");
   assert.strictEqual((serial.match(/practiceHandleKeyPress\(/g) || []).length, 2, "KEY_PRESS und SPLIT_KEY");
@@ -10750,7 +10752,7 @@ test("index.html, Server und serial.js binden den Matrix-Test (Löttester) ein",
   for (const id of ["btnMatrixTest", "matrixRawHalves", "btnMatrixTestClear"]) assert.ok(html.includes(`id="${id}"`), id);
   assert.ok(html.includes("Matrix-Test (Löttester)"));
   assert.ok(reachableModules(readRaw).has("js/diagnostics-ui.js"));
-  assert.ok(read("server.py").includes('"diagnostics-ui"'));
+  assert.ok(readServerSources().includes('"diagnostics-ui"'));
   assert.ok(read("app.js").includes("initDiagnosticsUI()"));
   // serial.js stoppt den Test beim Trennen der USB-Verbindung
   assert.ok(section("js/serial.js", "async function disconnectSerialNow", "// Serielle Schreibvorgänge").includes("await stopMatrixRawTest(true)"));

@@ -891,7 +891,7 @@ Rules for this file:
 ### Action metadata in one source (`actions.json`)
 
 - `firmware/dactyl_right/actions.json` is the one table of the action codes from `0x100` up. Each row has a name (or `prefix`, `first` and `count` for a run such as `MO_0` .. `MO_7`), the code in hex, optional `groups` and the `flags`. The codes below `0x100` (ASCII, modifiers, navigation) stay in `DactylKeycodes.h` and `js/keycodes.js`.
-- `scripts/generate-actions.py` (`npm run generate:actions`) writes three files from the table: `firmware/dactyl_right/DactylActions.h`, `js/actions.js` (loaded before `js/keycodes.js`; `APP_MODULES` in `server.py`) and `dactyl_actions.py` (imported by `server.py`; `build-app.sh` copies it into the bundle). `python3 scripts/generate-actions.py --check` exits with 1 when a generated file differs from a new run. Never edit a generated file by hand.
+- `scripts/generate-actions.py` (`npm run generate:actions`) writes three files from the table: `firmware/dactyl_right/DactylActions.h`, `js/actions.js` (loaded before `js/keycodes.js`; `APP_MODULES` in `server_http.py`) and `dactyl_actions.py` (imported by `server.py`; `build-app.sh` copies it into the bundle). `python3 scripts/generate-actions.py --check` exits with 1 when a generated file differs from a new run. Never edit a generated file by hand.
 - Flags: `comboAllowed: false` (with `comboDenyText`: the reason in the error message), `masterOnly` (with `masterOnlyText`: the text for the left half), `leaderAborts` (the key ends a Leader capture), `repeatable`, `numWordKeeps`, `comboKeyPressOnly` (a combo needs the behavior `KEY_PRESS`; `comboKeyPressOnlyText` is an own message) and `comboNoModifierHold` (a combo with `MODIFIER_HOLD` sends nothing). A key code that the table does not know has no flag: it allows a combo and aborts nothing.
 - C++: `DactylActions.h` is included at the end of `DactylCommon.h`. It has `actionFlags()`, `actionComboAllowed()`, `actionMasterOnly()`, `actionLeaderAborts()`, `actionRepeatable()`, `actionNumWordKeeps()`, `actionComboKeyPressOnly()`, `actionComboNoModifierHold()` and one `is<Group>Action()` per group (`isTtAction`, `isOslAction`, ...). `static_assert`s check each `#define ACT_*` of `DactylCommon.h` against the table, so a changed value stops the build. `leaderConsumeKey()`, `isNumWordKeepAction()`, `isRepeatableAction()` and the `ADD_COMBO` check use the flags.
 - JS: `js/actions.js` has `ACTION_META`, `actionComboDenyText()`, `actionComboAllowed()`, `actionIsMasterOnly()`, `actionMasterOnlyText()` and one `is<Group>Code()` per group. `ACTION_TO_NUMERIC` spreads `GENERATED_ACTION_CODES`. Python: `dactyl_actions.py` has `ACTION_CPP` (the part of `KEY_TO_CPP` from `0x100`) and the same lookups for a C++ expression.
@@ -1072,7 +1072,7 @@ Rules for this file:
 
 ### Shell and Python lint (`lintCi`)
 
-- CI runs `shellcheck` (`shellcheck-py==0.10.0.1`) on `scripts/*.sh` and `firmware/tests/*.sh`, and `ruff check server.py scripts tests` (`ruff==0.8.6`), in the job "Unit Tests & Code Validation". Both versions are pinned in `.github/workflows/tests.yml`.
+- CI runs `shellcheck` (`shellcheck-py==0.10.0.1`) on `scripts/*.sh` and `firmware/tests/*.sh`, and `ruff check server*.py scripts tests` (`ruff==0.8.6`), in the job "Unit Tests & Code Validation". Both versions are pinned in `.github/workflows/tests.yml`.
 - `ruff.toml` holds the Ruff config. It allows `E731` (lambda assignment) only in `tests/*.py`. Mark a new exception with `# noqa: <code>` or `# shellcheck disable=<code>` and a reason.
 - An unquoted `$1` in `scripts/build-app.sh` fails the step with `SC2086`.
 - Local commands: see `AGENTS.md`, section "Tests, Syntax & XML Verification".
@@ -1253,6 +1253,14 @@ Rules for this file:
 - Import cycles exist between the UI modules (for example `js/editor.js` and `js/config-sync.js`). They work, because each module uses an imported name only inside a function and runs no import at load time. `js/keycodes.js` and the DOM-free model modules (see "Split of the config model") import no UI module, so they load without a DOM. Keep it so.
 - Tests: `tests/module_loader.js` turns a module into a script for `vm.runInContext` (it removes `import` and `export`; the side modules get an IIFE that fills `Dactyl`). `tests/test_app_logic.js` checks that no file writes `window` or `globalThis` (`globalWrites`), that each file is a module, and that `app.js` reaches each file through `import`. `tests/test_server.py` checks that `server.py` serves each file that `app.js` reaches. `tests/test_ui_smoke.py` starts the page in headless Chrome.
 
+### Split of `server.py`
+
+- `server.py` keeps only the imports, the re-export of every public name and `main()` start. The domain modules hold the code: `server_paths` (ports, directories, `side_paths`, `sync_firmware_sources`, atomic writes), `server_cpp`, `server_ino`, `server_config`, `server_backups`, `server_device`, `server_http`, `server_main`. A module imports only from modules before it in this list, so there is no import cycle.
+- A test or script that sets `server.NAME = value` (for example `server.run_cli`, `server.PROFILES_FILE`) changes the module that reads `NAME`: `server.py` replaces its module class and passes each assignment on to the domain modules that hold the name. Code inside a domain module reads such a name from its own module globals, never through `server.`.
+- Every new `server_*.py` file is picked up by `scripts/build-app.sh` (glob `server*.py`), the CI `py_compile` and `ruff` steps and the test copies (`SERVER_FILES` in `tests/test_server.py` and `tests/test_ui_smoke.py`). `tests/test_app_logic.js` and `tests/test_side_profiles.js` read all `server*.py` files (`readServerSources`).
+- Other sections name `server.py` for a function or a constant; that is the public interface, and the code sits in the domain module named above (`rg "def <name>" server_*.py` finds it).
+- `ServerModuleLayoutTests` fails when a `server*.py` file has more than 1000 lines, and checks that `server.py` re-exports every public name.
+
 ### Split of the config model (`js/config-model.js` and its domain modules)
 
 - The DOM-free model code lives in one module per domain. Each module has explicit imports. No module imports a module of a higher layer, so the import graph of the model has no cycle. Layers, lowest first:
@@ -1263,7 +1271,7 @@ Rules for this file:
   - `js/config-model.js`: `validateConfigShape` and `normalizeConfig` (limits, validation and normalization).
   - Domain modules above them: `js/device-lines.js` (`MATRIX:`, `CONFIG_LEFT:` and `MATRIX_RAW:` lines, matrix test, bounce counter), `js/timing-advisor.js`, `js/layer-ops.js` (delete, swap, move and mirror layers), `js/layout-lint.js` (`lintLayouts`), `js/typing-stats.js`, `js/presets.js`, `js/layout-diff.js` (snapshot and diff against `GET_CONFIG`), `js/layout-profiles.js`, `js/layer-overview.js`, `js/cheat-sheet.js` (`buildLayerSheet`), `js/practice.js`, `js/config-io.js` (`buildDualSideBundle`, `parseConfigImport`, `buildSupportReport`).
 - The DOM code of three blocks of `js/editor.js` has its own module: `js/layer-overview-ui.js`, `js/combos-table-ui.js` and `js/on-screen-picker-ui.js`.
-- Every module is in `APP_MODULES` (`server.py`). `tests/test_app_logic.js` loads the model modules in the order of the list above.
+- Every module is in `APP_MODULES` (`server_http.py`). `tests/test_app_logic.js` loads the model modules in the order of the list above.
 - `tests/test_side_profiles.js` checks that no file in `js/` has more than 1500 lines. A file over the limit needs a split by domain; do not raise the limit.
 - A new function of a domain goes into the module of that domain, not into `js/config-model.js`.
 

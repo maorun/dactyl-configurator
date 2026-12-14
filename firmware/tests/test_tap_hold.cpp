@@ -3193,7 +3193,7 @@ TEST(test_wheel_key_as_hold_action_repeats_and_stops_at_release) {
   n = bleKeyboard.mousePans.size();
   processDeferredKeys(4000);
   assert(bleKeyboard.mousePans.size() == n);
-  assert(!wheelActive[2][1]);
+  assert(!wheelHold.active[2][1]);
   assert(bleKeyboard.mouseScrolls.empty());
 }
 

@@ -1838,9 +1838,9 @@ TEST(test_wheel_hold_is_cleared_by_reset_and_by_combo) {
   KEYMAP[0][2][1] = ACT_MOUSE_WHEEL_LEFT;
   setMillis(1000);
   applyMatrixKeyChange(2, 1, true, 1000);
-  assert(wheelActive[2][1]);
+  assert(wheelHold.active[2][1]);
   resetMouseMove();
-  assert(!wheelActive[2][1]);
+  assert(!wheelHold.active[2][1]);
   bleKeyboard.mousePans.clear();
   processDeferredKeys(5000);
   assert(bleKeyboard.mousePans.empty());

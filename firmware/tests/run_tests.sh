@@ -35,6 +35,39 @@ if git -C "$DIR/../.." grep -n -- "$stale" -- ':!*.log' >/dev/null 2>&1; then
   exit 1
 fi
 
+# Zeilenlimit: DactylLogic.h bleibt ein kleiner Koordinator, jede aus ihr herausgelöste Funktionsgruppe hat ihren
+# eigenen Header (je höchstens MAX_LOGIC_LINES Zeilen). Die Selbstprüfung zeigt, dass die Prüfung über dem Limit fehlschlägt.
+MAX_LOGIC_LINES=1500
+LOGIC_SPLIT_HEADERS=(DactylLogic DactylComboCheck DactylConfigNotify DactylDispatch DactylMacros DactylMatrixEvents DactylMouse DactylNvsLoad DactylNvsSettings DactylTapHoldLogic)
+check_line_limit() { # <Datei> <Limit>
+  local n; n="$(wc -l < "$1")"
+  [ "$n" -le "$2" ]
+}
+for h in "${LOGIC_SPLIT_HEADERS[@]}"; do
+  f="$DIR/../dactyl_right/$h.h"
+  [ -f "$f" ] || { echo "FEHLER: $h.h fehlt" >&2; exit 1; }
+  if ! check_line_limit "$f" "$MAX_LOGIC_LINES"; then
+    echo "FEHLER: $h.h hat mehr als $MAX_LOGIC_LINES Zeilen: teile die Datei nach Funktionsgruppe" >&2
+    exit 1
+  fi
+done
+# Jeder aus DactylLogic.h herausgelöste Header (Kopfkommentar "an der Stelle des früheren Blocks") steht in LOGIC_SPLIT_HEADERS
+for f in "$DIR"/../dactyl_right/Dactyl*.h; do
+  grep -q "von DactylLogic.h an der Stelle des früheren Blocks" "$f" || continue
+  base="$(basename "$f" .h)"
+  case " ${LOGIC_SPLIT_HEADERS[*]} " in
+    *" $base "*) ;;
+    *) echo "FEHLER: $base.h steht nicht in LOGIC_SPLIT_HEADERS (run_tests.sh)" >&2; exit 1 ;;
+  esac
+done
+# Selbstprüfung: eine Datei mit MAX_LOGIC_LINES + 1 Zeilen muss durchfallen, eine mit MAX_LOGIC_LINES bestehen
+seq 1 $((MAX_LOGIC_LINES + 1)) > "$WORK/over_limit.h"
+seq 1 "$MAX_LOGIC_LINES" > "$WORK/at_limit.h"
+if check_line_limit "$WORK/over_limit.h" "$MAX_LOGIC_LINES" || ! check_line_limit "$WORK/at_limit.h" "$MAX_LOGIC_LINES"; then
+  echo "FEHLER: Die Zeilenlimit-Prüfung arbeitet falsch" >&2
+  exit 1
+fi
+
 echo "Compiling firmware unit tests with clang++ (ASan + UBSan)..."
 # -I "$DIR": Host-Ersatz für HIDTypes.h (ESP32-Core ist im Host-Build nicht vorhanden)
 pids=()

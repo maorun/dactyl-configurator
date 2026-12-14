@@ -219,7 +219,8 @@ dactyl_configurator/
 ├── app.js                        # Configurator UI-Logik, Web-Bluetooth & Web-Serial
 ├── index.html                    # Single-Page-App Dashboard
 ├── style.css                     # Modernes Dark-Mode CSS Layout
-├── server.py                     # Lokaler Python Backend-Server (Flash & Sync API)
+├── server.py                     # Einstieg des lokalen Python Backend-Servers (Flash & Sync API)
+├── server_*.py                   # Domänenmodule des Servers (Pfade, Codegen, Config, Backups, Gerät, HTTP)
 ├── default_config.json           # Versionierte Vorlage für Keymaps, Combos & Einstellungen
 ├── current_config.json           # Lokaler Stand der App (nicht versioniert, .gitignore)
 ├── .gitignore                    # Git Ignore Definitionen

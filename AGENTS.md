@@ -14,7 +14,7 @@ This repository versions the firmware, web-based configurator, macOS desktop app
 
 2. **Web Configurator (`index.html`, `style.css`, `app.js`, `js/`):**
    - Vanilla JavaScript SPA with zero external runtime dependencies.
-   - ES modules with explicit `import` and `export`. `index.html` loads only `app.js` with `<script type="module">`; it imports the other files of `js/` and starts the app on `DOMContentLoaded`. A new module needs an `import` from a module that `app.js` reaches and an entry in `APP_MODULES` (`server.py`). Details: `FEATURES.md`, section "ES modules for the web app". Read it only before you change this feature.
+   - ES modules with explicit `import` and `export`. `index.html` loads only `app.js` with `<script type="module">`; it imports the other files of `js/` and starts the app on `DOMContentLoaded`. A new module needs an `import` from a module that `app.js` reaches and an entry in `APP_MODULES` (`server_http.py`). Details: `FEATURES.md`, section "ES modules for the web app". Read it only before you change this feature.
    - The shared state lives in `js/state.js`: read the imported name, write only with its setter (`setEditSide(...)`). A file in `js/` never writes a property of `window` or `globalThis` (a test checks it). `js/dactyl.js` is the namespace `Dactyl` of the side modules.
    - Modules: `js/actions.js` (generated from `firmware/dactyl_right/actions.json`: action flags and group helpers; loaded before `js/keycodes.js`), `js/keycodes.js` (keycodes, action codes, key pair and special character helpers), `js/config-model.js` (validation and normalization; no DOM), the DOM-free domain modules `js/config-limits.js`, `js/combo-model.js`, `js/key-model.js`, `js/macro-model.js`, `js/device-lines.js`, `js/timing-advisor.js`, `js/layer-ops.js`, `js/layout-lint.js`, `js/typing-stats.js`, `js/presets.js`, `js/layout-diff.js`, `js/layout-profiles.js`, `js/layer-overview.js`, `js/cheat-sheet.js`, `js/practice.js` and `js/config-io.js` (see `FEATURES.md`, section "Split of the config model"; no module in `js/` has more than 1500 lines, a test checks it), `js/editor.js` (layer tools, keycode selects and search, matrix, inspector) with `js/layer-overview-ui.js`, `js/combos-table-ui.js` and `js/on-screen-picker-ui.js`, `js/key-pairs-ui.js`, `js/key-overrides-ui.js` (card for key overrides, master only), `js/macros-ui.js` (macro list and step editor), `js/layout-profiles-ui.js` (dialog "Profile": save, load and delete named layouts of the edited half, load automatic backups and restore NVS backups; layout loading is a snapshot pending change with the flags `pairs` and `macros`, like an import), `js/flash-log.js` (NDJSON reader and live dialog of the flash output), `js/editor-events.js` (event listeners, combo deletion, flash), `js/ble.js`, `js/serial.js` (incl. `handleSerialLine`), `js/live-monitor.js`, `js/heatmap.js`, `js/matrix-test.js`, `js/diagnostics-ui.js` (matrix test "Löttester" in the diagnostics panel: `TEST_MATRIX 1|0`, `MATRIX_RAW` grid), `js/layout-lint-ui.js` (layout check list, diff dialog and flash log warnings; the check itself is `lintLayouts` in `js/layout-lint.js`), `js/keyboard-hooks.js`, `js/config-sync.js` (`writeConfigToESP32`, `readConfigFromESP32`). `app.js` keeps the global state, the initialization, the config mode indicator, pending changes and the server save.
    - Real-time communication via Web Bluetooth API (`navigator.bluetooth`, including modern `getDevices()` + `watchAdvertisements()` auto-sync) and Web Serial API (`navigator.serial`).
@@ -24,7 +24,8 @@ This repository versions the firmware, web-based configurator, macOS desktop app
    - Native macOS app launcher in the project directory (`Dactyl Configurator.app/Contents/MacOS/Dactyl Configurator`) and `~/Applications/`. The installed Electron bundle contains `server.py`, the web UI and the firmware sources; see "3a. Rebuild the Desktop App".
    - Automatically checks and starts the local Python backend server (`server.py`) upon launch and opens Chrome in `--app=http://localhost:8088` mode with `--enable-features=WebBluetoothNewPermissionsBackend` and `--enable-experimental-web-platform-features` so `navigator.bluetooth.getDevices()` and `device.watchAdvertisements()` work out-of-the-box.
 
-4. **Local REST Server (`server.py`):**
+4. **Local REST Server (`server.py` and `server_*.py`):**
+   - `server.py` is the thin entry point and the public interface (`import server`). The logic lives in domain modules next to it: `server_paths.py` (paths, data directory, side paths, atomic file helpers), `server_cpp.py` (key codes, cell helpers, matrix generators), `server_ino.py` (combo, pair, override, leader, macro and settings generators, `.ino` rendering), `server_config.py` (config and profile validation and saving), `server_backups.py` (config and NVS backups), `server_device.py` (serial ports, esptool, `arduino-cli`, flash, OTA build), `server_http.py` (`ConfiguratorHandler`, routing, static allowlist), `server_main.py` (`main`). No `server*.py` file has more than 1000 lines (`ServerModuleLayoutTests` checks it). Details: `FEATURES.md`, section "Split of `server.py`". Read it only before you change this feature.
    - Python HTTP server bound strictly to `127.0.0.1:8088`. The env variable `DACTYL_PORT` (1..65535) changes the port and the `Host`/`Origin` allowlist; only `tests/test_ui_smoke.py` sets it, and `main.js` removes it from the server environment. Every request requires an exact `Host` header (`localhost:8088` / `127.0.0.1:8088`, DNS-rebinding protection); POST requests with a foreign `Origin` are rejected. Static serving is limited to an allowlist (`index.html`, `app.js`, `style.css`, the `js/side-*.js` files, including `js/side-right.js` and `js/side-left.js`, and the app modules in `APP_MODULES`).
    - Configs are validated (each layer at most 6 rows x 7 keys, key cells object or code string, combo coordinates, firmware setting ranges; JSON `null` bodies return HTTP 400) and the `.ino` is rendered in memory before `current_config.json` and `dactyl_right.ino` are written atomically.
    - Ensures Homebrew paths (`/opt/homebrew/bin`, `/usr/local/bin`) are in `PATH` even when launched from macOS Finder/Dock.
@@ -239,7 +240,7 @@ Keys in the matrix use `uint16_t` action codes:
 
 ### Macros (`userMacros`)
 - Details: `FEATURES.md`, section "Macros". Read it only before you change this feature.
-- Codes in `DactylCommon.h` (`ACT_MACRO_BASE`, `MACRO_STEP_*`), `server.py` (`MACRO_STEP_TYPES`) and `js/keycodes.js` must match; tests compare them.
+- Codes in `DactylCommon.h` (`ACT_MACRO_BASE`, `MACRO_STEP_*`), `server_cpp.py` (`MACRO_STEP_TYPES`) and `js/keycodes.js` must match; tests compare them.
 
 ### macOS layout "U.S." and special characters (`DE_MAC_CHARS`, umlauts)
 - Details: `FEATURES.md`, section "macOS layout "U.S." and special characters". Read it only before you change this feature.
@@ -259,13 +260,13 @@ Keys in the matrix use `uint16_t` action codes:
 
 ### Custom alternate repeat pairs (`userAltRepeats`)
 - Details: `FEATURES.md`, section "Custom alternate repeat pairs (`userAltRepeats`)". Read it only before you change this feature.
-- Each half has its own list (up to 16 directed pairs). `altRepeatResolve()` checks it before the fixed `altRepeatAction()` table. Codes in `DactylCommon.h` (`MAX_ALT_REPEATS`), `server.py` and `js/keycodes.js` must match; tests compare them.
+- Each half has its own list (up to 16 directed pairs). `altRepeatResolve()` checks it before the fixed `altRepeatAction()` table. Codes in `DactylCommon.h` (`MAX_ALT_REPEATS`), `server_cpp.py` and `js/keycodes.js` must match; tests compare them.
 - In config mode, a nearby BLE client can store up to 16 pairs per half with `ADD_ALT_REPEAT`. They change what `ALT_REPEAT` sends and are not visible on the key matrix. The 3 min limit and the physical combo stay the only protection.
 
 ### Leader key (`DactylLeader.h`)
 - Details: `FEATURES.md`, section "Leader key". Read it only before you change this feature.
 - Each half has its own list (`userLeaderSeqs`, up to 16 sequences of up to 4 keys) and captures only its own keys. A key of a running capture sends nothing, neither at the press nor at the release. Keep `leaderConsumed` paired with the release.
-- Codes in `DactylCommon.h` (`ACT_LEADER`, `MAX_LEADER_SEQS`, `LEADER_MAX_KEYS`, `LeaderSeq`), `server.py` and `js/keycodes.js` must match; tests compare them.
+- Codes in `DactylCommon.h` (`ACT_LEADER`, `MAX_LEADER_SEQS`, `LEADER_MAX_KEYS`, `LeaderSeq`), `server_cpp.py` and `js/keycodes.js` must match; tests compare them.
 
 ### BLE host slots (`DactylBleHost.h`)
 - Details: `FEATURES.md`, section "BLE host slots". Read it only before you change this feature.
@@ -275,7 +276,7 @@ Keys in the matrix use `uint16_t` action codes:
 ### Key lock (`DactylKeyLock.h`)
 - Details: `FEATURES.md`, section "Key lock". Read it only before you change this feature.
 - The state lives only on the master (`SplitArbitratedKeyboard::keyLock`). The left half sends `SPLIT_OP_KEY_LOCK` and marks lockable presses with `arg 1`. Only physical key and mouse button presses use `pressLockable` / `mousePressLockable`; never use them for macro, key pair or umlaut output.
-- Every path that clears the held state (`releaseAll`, `splitResetForHostLoss`, link timeout, overflow, standby) must clear the locks too. Codes in `DactylCommon.h` (`ACT_KEY_LOCK`), `server.py` and `js/keycodes.js` must match; tests compare them.
+- Every path that clears the held state (`releaseAll`, `splitResetForHostLoss`, link timeout, overflow, standby) must clear the locks too. Codes in `DactylCommon.h` (`ACT_KEY_LOCK`), `server*.py` and `js/keycodes.js` must match; tests compare them.
 
 ### Dynamic macro (`DactylDynamicMacro.h`)
 - Details: `FEATURES.md`, section "Dynamic macro". Read it only before you change this feature.
@@ -369,21 +370,21 @@ node tests/test_side_profiles.js      # side profiles vs. firmware sources, per-
 node tests/test_main_single_instance.js  # main.js single instance lock with a mock electron module
 python3 tests/test_ui_smoke.py        # real page start in headless Chrome (server.py on a free port)
 bash firmware/tests/run_tests.sh      # DactylLogic.h (topic files test_<topic>.cpp), DactylLeftLogic.h, DactylSplitHid.h, left proxy; ASan + UBSan, incl. fuzz tests
-python3 -m py_compile server.py dactyl_actions.py
+python3 -m py_compile server*.py dactyl_actions.py
 pip install shellcheck-py==0.10.0.1 ruff==0.8.6   # pinned like CI; use a venv
 shellcheck scripts/*.sh firmware/tests/*.sh
-ruff check server.py dactyl_actions.py scripts tests                # config: ruff.toml
+ruff check server*.py dactyl_actions.py scripts tests                # config: ruff.toml
 node --check app.js && node --check main.js && for f in js/*.js; do node --check "$f"; done
 xmllint --noout docs/lolin32_lite_wiring.svg
 ```
 
 ### 3a. Rebuild the Desktop App
 ```bash
-npm run build:app   # copies main.js, server.py, web UI, default configs and firmware into ~/Applications/Dactyl Configurator.app and re-signs it ad hoc
+npm run build:app   # copies main.js, server.py, server_*.py, web UI, default configs and firmware into ~/Applications/Dactyl Configurator.app and re-signs it ad hoc
 npm run rebuild:app # quits the running app, runs build:app, starts the app again and verifies the new server.py
 ```
 - `rebuild:app` (`scripts/rebuild-app.sh`) quits the app with `osascript` (so `before-quit` stops `server.py`), waits up to 20 s until the app has quit and port 8088 is free, runs `build-app.sh`, opens the app and waits up to 30 s for a new PID on port 8088 that answers HTTP 200. `main.js` reuses a server that already listens on 8088, so the script refuses to continue while a server without the app holds the port. It never kills a process; it fails if the app does not quit, the port stays busy or the build fails. Run it from the main checkout: the bundle gets the files of the calling checkout, so a call from a worktree installs that branch and prints a warning. A failed `osascript` (for example a denied Automation permission) stops the script with a message.
-- The bundle (`Contents/Resources/app`) is self-contained: `main.js`, `package.json`, `server.py`, `dactyl_actions.py`, `index.html`, `app.js`, `style.css`, `js/*.js`, `default_config*.json` and `firmware/dactyl_right` + `firmware/dactyl_left`. `build-app.sh` builds it in `app.new`, moves the old directory to a backup next to the bundle (`.<App>.app-dir.old`, outside the signed bundle, because codesign seals everything inside), moves `app.new` in, signs and verifies; only then it deletes the backup. A failed move or signature, `SIGINT` or `SIGTERM` restores the old directory; a backup left by a killed run is restored at the next start. No stale file stays, and the bundle is never without a valid app. `main.js` starts the `server.py` next to itself (`__dirname`); it has no checkout path. Run `build:app` after every change to these files; quit the app first (the script refuses while it runs). `DACTYL_APP=<path>` selects another bundle.
+- The bundle (`Contents/Resources/app`) is self-contained: `main.js`, `package.json`, `server.py`, `server_*.py`, `dactyl_actions.py`, `index.html`, `app.js`, `style.css`, `js/*.js`, `default_config*.json` and `firmware/dactyl_right` + `firmware/dactyl_left`. `build-app.sh` builds it in `app.new`, moves the old directory to a backup next to the bundle (`.<App>.app-dir.old`, outside the signed bundle, because codesign seals everything inside), moves `app.new` in, signs and verifies; only then it deletes the backup. A failed move or signature, `SIGINT` or `SIGTERM` restores the old directory; a backup left by a killed run is restored at the next start. No stale file stays, and the bundle is never without a valid app. `main.js` starts the `server.py` next to itself (`__dirname`); it has no checkout path. Run `build:app` after every change to these files; quit the app first (the script refuses while it runs). `DACTYL_APP=<path>` selects another bundle.
 - The signed bundle stays unchanged at runtime. `main.js` passes `DACTYL_DATA_DIR` (`~/Library/Application Support/dactyl-configurator/data`) to `server.py`. There it writes `current_config*.json` and a copy of both sketches; "Auf Dactyl flashen" renders the bundle `.ino` into that copy and compiles it. Each flash copies the bundle firmware again, so an app update also updates the compiled sources. `sync_firmware_sources` builds each sketch in a temp directory (directories made writable) and then replaces both old sketches together; a failure restores both. Files that a newer bundle removed do not stay, and leftover temp directories of a killed run are removed. A rendered `.ino` stays (a flash renders the `.ino` of its half from the bundle template); without one, the bundle template is copied. Without `DACTYL_DATA_DIR` (`python3 server.py` in the checkout), `server.py` uses its own directory as before. On the first build, `build-app.sh` copies `current_config*.json` from the checkout into the data directory; it never overwrites an existing file there (`DACTYL_DATA_DIR` overrides the path for tests).
 - After a change to `server.py` or the web UI, run `npm run rebuild:app`. The app starts `server.py` itself and stops it on quit (`before-quit` in `main.js`). Do not stop the server process by hand. After the restart, verify that the PID on port 8088 changed and that the changed path answers.
 

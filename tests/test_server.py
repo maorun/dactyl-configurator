@@ -1,3 +1,4 @@
+import ast
 import unittest
 import base64
 import json
@@ -16,6 +17,14 @@ from unittest import mock
 # Add parent directory to sys.path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 import server
+import server_device
+import server_ino
+import server_paths
+
+ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+# server.py und seine Domänenmodule server_*.py: jede Datei gehört in Paket und Testkopien
+SERVER_FILES = sorted(name for name in os.listdir(ROOT_DIR) if re.fullmatch(r"server(_[a-z0-9_]+)?\.py", name))
+MAX_PYTHON_FILE_LINES = 1000
 
 # Eigene USB-Sperre für die Tests: eine laufende App oder ein npm run flash hält sonst die echte Sperre
 TEST_USB_LOCK_DIR = tempfile.mkdtemp(prefix="dactyl-test-usb-lock-")
@@ -24,6 +33,96 @@ server.USB_LOCK_FILE = os.path.join(TEST_USB_LOCK_DIR, "usb.lock")
 
 def tearDownModule():
     shutil.rmtree(TEST_USB_LOCK_DIR, ignore_errors=True)
+
+def python_files_over_limit(root, limit=MAX_PYTHON_FILE_LINES):
+    """Name und Zeilenzahl jeder Datei server*.py in `root` mit mehr als `limit` Zeilen."""
+    over = []
+    for name in sorted(os.listdir(root)):
+        if re.fullmatch(r"server(_[a-z0-9_]+)?\.py", name):
+            with open(os.path.join(root, name), encoding="utf-8") as f:
+                count = sum(1 for _ in f)
+            if count > limit:
+                over.append((name, count))
+    return over
+
+
+class ServerModuleLayoutTests(unittest.TestCase):
+    def test_server_and_domain_modules_stay_under_line_limit(self):
+        self.assertIn("server.py", SERVER_FILES)
+        self.assertGreater(len(SERVER_FILES), 1)
+        self.assertEqual(python_files_over_limit(ROOT_DIR), [])
+
+    def test_line_limit_check_detects_an_oversized_module(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "server_big.py"), "w", encoding="utf-8") as f:
+                f.write("x = 1\n" * (MAX_PYTHON_FILE_LINES + 1))
+            with open(os.path.join(tmp, "server_ok.py"), "w", encoding="utf-8") as f:
+                f.write("x = 1\n" * MAX_PYTHON_FILE_LINES)
+            self.assertEqual(python_files_over_limit(tmp), [("server_big.py", MAX_PYTHON_FILE_LINES + 1)])
+
+    def test_setting_a_name_on_server_reaches_the_domain_module(self):
+        original = server.run_cli
+        try:
+            marker = object()
+            server.run_cli = marker
+            self.assertIs(server_device.run_cli, marker)
+        finally:
+            server.run_cli = original
+        self.assertIs(server_device.run_cli, original)
+
+    def test_deleting_a_name_on_server_reaches_the_domain_module(self):
+        server.TEST_ONLY_NAME = 1
+        server_device.TEST_ONLY_NAME = 1
+        del server.TEST_ONLY_NAME
+        self.assertFalse(hasattr(server, "TEST_ONLY_NAME"))
+        self.assertFalse(hasattr(server_device, "TEST_ONLY_NAME"))
+
+    def test_main_reads_the_port_from_server_paths_at_call_time(self):
+        import server_main
+        seen = {}
+
+        class StopServer(Exception):
+            pass
+
+        def fake_tcp_server(address, handler):
+            seen["address"] = address
+            raise StopServer
+
+        original_port, original_dir = server_paths.PORT, server_paths.DATA_DIR
+        original_tcp, original_chdir = server_main.socketserver.TCPServer, server_main.os.chdir
+        with tempfile.TemporaryDirectory() as tmp:
+            try:
+                server.PORT = 45678
+                server.DATA_DIR = os.path.join(tmp, "data")
+                server_main.socketserver.TCPServer = fake_tcp_server
+                server_main.os.chdir = lambda path: None
+                with self.assertRaises(StopServer):
+                    server_main.main()
+                self.assertEqual(seen["address"], ("127.0.0.1", 45678))
+                self.assertTrue(os.path.isdir(os.path.join(tmp, "data")))
+            finally:
+                server_main.socketserver.TCPServer = original_tcp
+                server_main.os.chdir = original_chdir
+                server.PORT = original_port
+                server.DATA_DIR = original_dir
+
+    def test_server_reexports_every_domain_name(self):
+        for module in server.DOMAIN_MODULES:
+            with open(module.__file__, encoding="utf-8") as f:
+                tree = ast.parse(f.read())
+            for node in tree.body:
+                if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+                    names = [node.name]
+                elif isinstance(node, ast.Assign):
+                    names = [t.id for t in node.targets if isinstance(t, ast.Name)]
+                elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+                    names = [node.target.id]
+                else:
+                    names = []
+                for name in names:
+                    if not name.startswith("_"):
+                        self.assertTrue(hasattr(server, name), f"{module.__name__}.{name} fehlt in server.py")
+
 
 class TestServerAndCodegen(unittest.TestCase):
 
@@ -1072,17 +1171,17 @@ class TestServerAndCodegen(unittest.TestCase):
         self.assertIn("'0'", ovr)
 
     def test_keycode_values_are_not_cached_when_empty(self):
-        saved = server._KEYCODE_VALUES
+        saved = server_ino._KEYCODE_VALUES
         saved_ino = server.INO_FILE
         try:
-            server._KEYCODE_VALUES = None
+            server_ino._KEYCODE_VALUES = None
             server.INO_FILE = os.path.join(tempfile.gettempdir(), "no-such-dir", "x.ino")
             self.assertEqual(server.keycode_values(), {})
-            self.assertIsNone(server._KEYCODE_VALUES)       # ein Fehlschlag wird nicht gemerkt
+            self.assertIsNone(server_ino._KEYCODE_VALUES)       # ein Fehlschlag wird nicht gemerkt
             server.INO_FILE = saved_ino
             self.assertIn("KEY_RETURN", server.keycode_values())
         finally:
-            server._KEYCODE_VALUES = saved
+            server_ino._KEYCODE_VALUES = saved
             server.INO_FILE = saved_ino
 
     def test_leader_duplicate_check_compares_key_values(self):
@@ -1968,7 +2067,7 @@ class TestServerAndCodegen(unittest.TestCase):
             shutil.copy(os.path.join(root, "scripts", "build-app.sh"), os.path.join(repo, "scripts"))
             shutil.copy(os.path.join(root, "scripts", "generate-git-hash.sh"), os.path.join(repo, "scripts"))
             shutil.copy(os.path.join(root, "scripts", "generate-actions.py"), os.path.join(repo, "scripts"))
-            for name in ("main.js", "package.json", "server.py", "dactyl_actions.py", "index.html", "app.js", "style.css",
+            for name in ("main.js", "package.json", *SERVER_FILES, "dactyl_actions.py", "index.html", "app.js", "style.css",
                          "default_config.json", "default_config_left.json"):
                 shutil.copy(os.path.join(root, name), repo)
             shutil.copytree(os.path.join(root, "js"), os.path.join(repo, "js"))
@@ -2011,7 +2110,7 @@ class TestServerAndCodegen(unittest.TestCase):
 
             proc = build()
             self.assertEqual(proc.returncode, 0, proc.stderr)
-            for rel in ("main.js", "package.json", "server.py", "dactyl_actions.py", "index.html", "app.js", "style.css",
+            for rel in ("main.js", "package.json", *SERVER_FILES, "dactyl_actions.py", "index.html", "app.js", "style.css",
                         "default_config.json", "default_config_left.json", "js/matrix-constants.js", "js/actions.js", "js/side-profiles.js",
                         "js/config-sync.js", "firmware/dactyl_right/DactylMatrixConstants.h", "firmware/dactyl_right/dactyl_right.ino",
                         "firmware/dactyl_right/DactylLogic.h", "firmware/dactyl_left/dactyl_left.ino"):
@@ -2277,7 +2376,7 @@ class TestServerAndCodegen(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             bundle = os.path.join(tmp, "bundle")
             os.makedirs(bundle)
-            for name in ("server.py", "dactyl_actions.py", "default_config.json", "default_config_left.json"):
+            for name in (*SERVER_FILES, "dactyl_actions.py", "default_config.json", "default_config_left.json"):
                 shutil.copy(os.path.join(root, name), bundle)
             for name in ("dactyl_right", "dactyl_left"):
                 shutil.copytree(os.path.join(root, "firmware", name), os.path.join(bundle, "firmware", name))
@@ -3047,7 +3146,8 @@ class TestServerHttp(unittest.TestCase):
     def test_static_allowlist(self):
         self.assertEqual(self.request("GET", "/index.html")[0], 200)
         self.assertEqual(self.request("GET", "/app.js?v=30")[0], 200)
-        self.assertEqual(self.request("GET", "/server.py")[0], 404)
+        for name in SERVER_FILES:
+            self.assertEqual(self.request("GET", "/" + name)[0], 404, name)
         self.assertEqual(self.request("GET", "/.git/config")[0], 404)
         self.assertEqual(self.request("GET", "/firmware/dactyl_right/dactyl_right.ino")[0], 404)
         self.assertEqual(self.request("GET", "/js/side-profiles.js?v=1")[0], 200)

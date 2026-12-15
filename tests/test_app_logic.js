@@ -305,6 +305,20 @@ test("Auto-Mouse-Ebene: Normalisierung, DEVICE_INFO-Rundreise, Ebenentausch und 
   assert.ok(read("js/config-sync.js").includes('prefix === "AUTO_MOUSE:"'), "Snapshot muss die AUTO_MOUSE-Zeile übernehmen");
 });
 
+test("Einstellungen: SETTINGS_RANGES entspricht tests/settings_ranges.json", () => {
+  const shared = JSON.parse(readRaw("tests/settings_ranges.json")).settings;
+  const own = JSON.parse(JSON.stringify(api.SETTINGS_RANGES));
+  assert.deepStrictEqual(Object.keys(own).sort(), Object.keys(shared).sort(), "Einstellung fehlt in der Tabelle oder in der Datei");
+  const fileData = JSON.parse(readRaw("tests/settings_ranges.json"));
+  const commands = new Set();
+  for (const [field, row] of Object.entries(shared)) {
+    assert.deepStrictEqual(own[field], [row.min, row.max, row.default], field);
+    assert.ok(/^SET_[A-Z_]+$/.test(row.command) && !commands.has(row.command) && !fileData.commandsWithoutRange.includes(row.command), `${field}: Befehl`);
+    commands.add(row.command);
+    for (const v of row.rejectedInside || []) assert.ok(v > row.min && v < row.max, `${field}: rejectedInside ${v}`);
+  }
+});
+
 test("Einstellungen: Werte werden auf Firmware-Bereiche begrenzt", () => {
   for (const [field, [lo, hi, def]] of Object.entries(api.SETTINGS_RANGES)) {
     assert.strictEqual(api.clampSetting(field, lo - 1), lo, field);

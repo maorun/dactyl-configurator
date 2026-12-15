@@ -1,0 +1,173 @@
+{
+  "_comment": "Shared range cases: js/config-limits.js, server_cpp.py and the SET_* commands must match. Tests in each suite compare with this file. rejectedInside lists values inside min..max that the firmware rejects (the app clamps them).",
+  "settings": {
+    "debounceMs": {
+      "min": 1,
+      "max": 50,
+      "default": 5,
+      "command": "SET_DEBOUNCE"
+    },
+    "debounceMode": {
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "command": "SET_DEBOUNCE_MODE"
+    },
+    "comboTimeoutMs": {
+      "min": 10,
+      "max": 200,
+      "default": 40,
+      "command": "SET_COMBO_TIMEOUT"
+    },
+    "tappingTermMs": {
+      "min": 100,
+      "max": 500,
+      "default": 200,
+      "command": "SET_TAPPING_TERM"
+    },
+    "holdTapMode": {
+      "min": 0,
+      "max": 2,
+      "default": 0,
+      "command": "SET_HOLD_MODE"
+    },
+    "quickTapMs": {
+      "min": 0,
+      "max": 500,
+      "default": 0,
+      "command": "SET_QUICK_TAP"
+    },
+    "leaderTimeoutMs": {
+      "min": 100,
+      "max": 5000,
+      "default": 1000,
+      "command": "SET_LEADER_TIMEOUT"
+    },
+    "oneShotTimeoutMs": {
+      "min": 0,
+      "max": 10000,
+      "default": 0,
+      "command": "SET_ONESHOT_TIMEOUT",
+      "rejectedInside": [
+        1,
+        499
+      ]
+    },
+    "layerLockTimeoutMinutes": {
+      "min": 0,
+      "max": 60,
+      "default": 0,
+      "command": "SET_LAYER_LOCK_TIMEOUT"
+    },
+    "layerTimeoutMs": {
+      "min": 0,
+      "max": 60000,
+      "default": 0,
+      "command": "SET_LAYER_TIMEOUT",
+      "rejectedInside": [
+        1,
+        999
+      ]
+    },
+    "autoMouseLayer": {
+      "min": 0,
+      "max": 255,
+      "default": 255,
+      "command": "SET_AUTO_MOUSE_LAYER",
+      "rejectedInside": [
+        8,
+        254
+      ]
+    },
+    "mouseTimeoutMs": {
+      "min": 100,
+      "max": 2000,
+      "default": 500,
+      "command": "SET_MOUSE_TIMEOUT"
+    },
+    "mouseMaxStep": {
+      "min": 4,
+      "max": 64,
+      "default": 16,
+      "command": "SET_MOUSE_MAX_STEP"
+    },
+    "mouseAccelMs": {
+      "min": 20,
+      "max": 300,
+      "default": 80,
+      "command": "SET_MOUSE_ACCEL"
+    },
+    "requirePriorIdleMs": {
+      "min": 0,
+      "max": 500,
+      "default": 0,
+      "command": "SET_PRIOR_IDLE"
+    },
+    "chordalHold": {
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "command": "SET_CHORDAL_HOLD"
+    },
+    "retroTap": {
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "command": "SET_RETRO_TAP"
+    },
+    "numWordLayer": {
+      "min": 0,
+      "max": 7,
+      "default": 1,
+      "command": "SET_NUM_WORD_LAYER"
+    },
+    "bootLayer": {
+      "min": 0,
+      "max": 7,
+      "default": 0,
+      "command": "SET_BOOT_LAYER"
+    },
+    "autoShift": {
+      "min": 0,
+      "max": 4,
+      "default": 0,
+      "command": "SET_AUTO_SHIFT"
+    },
+    "autoShiftMs": {
+      "min": 50,
+      "max": 500,
+      "default": 175,
+      "command": "SET_AUTO_SHIFT_TERM"
+    },
+    "capsLed": {
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "command": "SET_CAPS_LED"
+    },
+    "standbyTimeoutMinutes": {
+      "min": 0,
+      "max": 120,
+      "default": 5,
+      "command": "SET_STANDBY"
+    },
+    "sleepTimeoutMinutes": {
+      "min": 0,
+      "max": 240,
+      "default": 60,
+      "command": "SET_SLEEP"
+    }
+  },
+  "commandsWithoutRange": [
+    "SET_KEY",
+    "SET_K",
+    "SET_KTT",
+    "SET_KT",
+    "SET_KF",
+    "SET_KQ",
+    "SET_NAME",
+    "SET_DEV_NAME",
+    "SET_TRI_LAYER",
+    "SET_CHORDAL_EX"
+  ]
+}

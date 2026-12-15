@@ -1877,7 +1877,7 @@ test("deviceNameFromInfo: gleiche Namensregel für Laden und DEVICE_INFO-Handler
   assert.strictEqual(api.deviceNameFromInfo({ name: "Dactyl Config" }), "");
   assert.strictEqual(api.deviceNameFromInfo({ name: "Dactyl" }), "Dactyl");
   assert.strictEqual(api.deviceNameFromInfo({}), "");
-  assert.ok(/deviceNameFromInfo\(info\)/.test(require("fs").readFileSync(require("path").join(__dirname, "..", "js", "serial.js"), "utf8")),
+  assert.ok(/deviceNameFromInfo\(info\)/.test(fs.readFileSync(require("path").join(__dirname, "..", "js", "serial.js"), "utf8")),
     "js/serial.js nutzt deviceNameFromInfo");
 });
 
@@ -4581,7 +4581,7 @@ test("Belegungsvorlagen: Dialog und Revert in editor.js (DOM-Stub)", () => {
     document: { getElementById: el, createElement: () => ({ children: [], appendChild(c) { this.children.push(c); } }) },
     LAYOUT_PRESETS: api.LAYOUT_PRESETS, applyLayoutPreset: api.applyLayoutPreset, NUM_LAYERS: 8, DEFAULT_LAYER_NAMES: [],
     activeLayerIndex: 3, selectedKey: null, toasts: [], pending: [], confirms: [], renders: 0, saves: 0, confirmAnswer: true,
-    activeProfile: () => ({ label: "rechte Hälfte", presets: {} }),
+    activeProfile: () => ({ label: "rechte Hälfte", presets: {} }), editSide: "R",
     showToast(m) { sandbox.toasts.push(m); }, confirm(m) { sandbox.confirms.push(m); return sandbox.confirmAnswer; },
     renderMatrix() { sandbox.renders++; }, saveConfigToServer() { sandbox.saves++; }, updateInspector() {},
     markPendingSync(c) { sandbox.pending.push(c); },
@@ -4623,11 +4623,63 @@ test("Belegungsvorlagen: Dialog und Revert in editor.js (DOM-Stub)", () => {
   run("applyLayoutTemplateFromUI()");
   assert.strictEqual(sandbox.pending.length, 1);
   assert.ok(sandbox.toasts.length >= 1);
-  // Linke Hälfte ohne Presets öffnet den Dialog nicht
+  // Linke Hälfte: der Dialog öffnet sich, die Vorlage kommt mit der linken Matrix und ohne Aktion auf R4C5 und R5C0
   els.layoutTemplatesModal.style.display = "none";
   sandbox.activeProfile = () => ({ label: "linke Hälfte", presets: null });
+  sandbox.editSide = "L";
+  sandbox.currentConfig = { layers: [api.transparentLayer()], layerNames: ["Base"] };
   run("openLayoutTemplatesDialog()");
-  assert.strictEqual(els.layoutTemplatesModal.style.display, "none");
+  assert.strictEqual(els.layoutTemplatesModal.style.display, "flex");
+  els.layoutTemplateSelect.value = "qwertz";
+  els.layoutTemplateLayer.value = "0";
+  sandbox.confirmAnswer = true;
+  run("applyLayoutTemplateFromUI()");
+  const leftLayer = sandbox.currentConfig.layers[0];
+  assert.strictEqual(leftLayer[1][1].tap, "KEY_Q", "linke Matrix: Q auf R1C1");
+  assert.strictEqual(leftLayer[4][5].tap, "NONE", "R4C5 existiert links nicht");
+  assert.strictEqual(leftLayer[5][0].tap, "NONE", "R5C0 existiert links nicht");
+});
+
+test("Belegungsvorlagen links: alle Vorlagen passen zur linken Matrix", () => {
+  const Lp = api.SIDE_PROFILES.L;
+  for (const key of Object.keys(api.LAYOUT_PRESETS)) {
+    const out = api.applyLayoutPreset({ layers: [] }, key, 0, "L");
+    assert.ok(out, key);
+    const layer = out.layers[0];
+    assert.strictEqual(layer.length, 6, key);
+    layer.forEach((row, r) => {
+      assert.strictEqual(row.length, 7, `${key} R${r}`);
+      row.forEach((cell, c) => {
+        if (!api.isPhysicalKey(r, c, Lp)) assert.strictEqual(cell.tap, "NONE", `${key}: R${r}C${c} existiert links nicht`);
+      });
+    });
+    api.validateConfigShape({ layers: out.layers }, Lp);
+    if (api.LAYOUT_PRESETS[key].kind === "base") {
+      const letters = new Set();
+      layer.forEach(row => row.forEach(cell => { if (/^KEY_[A-Z]$/.test(cell.tap)) letters.add(cell.tap); }));
+      assert.ok(letters.size >= 10, `${key}: ${letters.size} Buchstaben links`);
+      assert.strictEqual(layer[5][4].tap, "KEY_SPACE", `${key}: Space links`);
+      assert.ok(layer.some(row => row.some(cell => cell.tap === "KEY_BACKSPACE")), `${key}: Backspace`);
+    }
+  }
+  // Feste Positionen (Spalte 0 außen): Colemak-DH, Dvorak, US-Z und die Ebenen-Vorlagen auf der linken Matrix
+  const at = (key, r, c) => api.applyLayoutPreset({ layers: [] }, key, 0, "L").layers[0][r][c].tap;
+  assert.deepStrictEqual([at("colemak_dh", 1, 1), at("colemak_dh", 2, 4), at("colemak_dh", 3, 1), at("colemak_dh", 3, 4)], ["KEY_Q", "KEY_T", "KEY_Z", "KEY_D"]);
+  assert.deepStrictEqual([at("dvorak", 1, 1), at("dvorak", 2, 3), at("dvorak", 3, 5)], ["KEY_QUOTE", "KEY_E", "KEY_X"]);
+  assert.deepStrictEqual([at("numpad", 1, 1), at("numpad", 2, 2), at("numpad", 3, 3), at("numpad", 4, 1)], ["KEY_7", "KEY_5", "KEY_3", "KEY_0"]);
+  assert.deepStrictEqual([at("navigation", 1, 2), at("navigation", 2, 1), at("navigation", 2, 3)], ["KEY_UP_ARROW", "KEY_LEFT_ARROW", "KEY_RIGHT_ARROW"]);
+  // Rechts bleiben R4C0 und R5C5 mit ausdrücklicher Hälfte "R" leer
+  for (const key of Object.keys(api.LAYOUT_PRESETS)) {
+    const layer = api.applyLayoutPreset({ layers: [] }, key, 0, "R").layers[0];
+    assert.strictEqual(layer[4][0].tap, "NONE", `${key}: R4C0`);
+    assert.strictEqual(layer[5][5].tap, "NONE", `${key}: R5C5`);
+  }
+  // QWERTZ links entspricht der linken Standard-Belegung (Ebene 0)
+  const def = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "default_config_left.json"), "utf8")).layers[0];
+  const qwertz = api.applyLayoutPreset({ layers: [] }, "qwertz", 0, "L").layers[0];
+  for (let r = 0; r < 6; r++) for (let c = 0; c < 7; c++) assert.strictEqual(qwertz[r][c].tap, def[r][c].tap === undefined ? def[r][c] : def[r][c].tap, `R${r}C${c}`);
+  assert.strictEqual(api.applyLayoutPreset({ layers: [] }, "qwertz", 0, "X"), null);
+  assert.strictEqual(api.applyLayoutPreset({ layers: [] }, "qwertz", 0, "__proto__"), null);
 });
 
 test("Belegungsvorlagen: ungültige Vorlage oder Ebene wird abgelehnt", () => {

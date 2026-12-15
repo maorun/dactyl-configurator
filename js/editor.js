@@ -123,10 +123,6 @@ function applyLayerToolFromUI() {
 function openLayoutTemplatesDialog() {
   const modal = document.getElementById("layoutTemplatesModal");
   if (!modal) return;
-  if (!activeProfile().presets) {
-    showToast(`Für die ${activeProfile().label} gibt es keine Belegungsvorlagen.`, 5000);
-    return;
-  }
   const select = document.getElementById("layoutTemplateSelect");
   select.innerHTML = "";
   for (const [kind, title] of [["base", "Basis-Layouts"], ["layer", "Ebenen-Vorlagen"]]) {
@@ -162,7 +158,7 @@ function closeLayoutTemplatesDialog() {
 function applyLayoutTemplateFromUI() {
   const presetKey = document.getElementById("layoutTemplateSelect").value;
   const targetLayer = parseInt(document.getElementById("layoutTemplateLayer").value, 10);
-  const next = applyLayoutPreset(currentConfig, presetKey, targetLayer);
+  const next = applyLayoutPreset(currentConfig, presetKey, targetLayer, editSide);
   if (!next) {
     showToast("Vorlage oder Ziel-Ebene ist ungültig.");
     return;
@@ -1071,8 +1067,9 @@ export function updateSideLabels() {
   }
   const templatesBtn = document.getElementById("btnLayoutTemplates");
   if (templatesBtn) {
-    templatesBtn.disabled = !profile.presets;
-    templatesBtn.title = profile.presets ? "Basis-Layouts und Ebenen-Vorlagen auf eine Ebene anwenden" : `Für die ${profile.label} gibt es keine Belegungsvorlagen`;
+    // Belegungsvorlagen passen sich der Matrix jeder Hälfte an (applyLayoutPreset mit side)
+    templatesBtn.disabled = false;
+    templatesBtn.title = `Basis-Layouts und Ebenen-Vorlagen auf eine Ebene der ${profile.label} anwenden`;
   }
 }
 

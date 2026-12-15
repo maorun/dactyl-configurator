@@ -495,9 +495,16 @@ test("Fehlende Tasten: gleiche Zellregeln wie cell_actions in server.py", () => 
   assert.ok(read("tests/test_server.py").includes("test_absent_key_cell_rules_match_app"));
 });
 
-test("Layout-Presets und Scancode-Tabelle nur im rechten Profil", () => {
+test("Layout-Presets in beiden Profilen, Scancode-Tabelle nur rechts", () => {
   assert.deepStrictEqual(Object.keys(R.presets), ["de_qwertz", "us_qwerty"]);
-  assert.strictEqual(L.presets, null);
+  assert.deepStrictEqual(Object.keys(L.presets), Object.keys(R.presets));
+  for (const key of Object.keys(L.presets)) {
+    assert.strictEqual(L.presets[key].layers.length, 1, key);
+    assert.strictEqual(D.absentKeyViolations(L, { layers: L.presets[key].layers, combos: [] }).length, 0, `links ${key}`);
+  }
+  assert.deepStrictEqual(L.presets.de_qwertz.layers[0], L.defaultConfig.layers[0]);
+  assert.strictEqual(L.presets.de_qwertz.layers[0][3][1].tap, "KEY_Y");
+  assert.strictEqual(L.presets.us_qwerty.layers[0][3][1].tap, "KEY_Z");
   assert.strictEqual(R.scancodeMap.KeyJ.r, 2);
   assert.strictEqual(L.scancodeMap, null);
   // Die Preset-Auswahl in index.html bietet genau die Presets des Profils an
@@ -507,6 +514,7 @@ test("Layout-Presets und Scancode-Tabelle nur im rechten Profil", () => {
   const select = html.slice(start, html.indexOf("</select>", start));
   const options = [...select.matchAll(/<option value="([^"]+)">/g)].map(m => m[1]);
   assert.deepStrictEqual(options, Object.keys(R.presets));
+  assert.deepStrictEqual(options, Object.keys(L.presets));
 });
 
 test("Profile: Registrierung, Master, Ansicht und Export pro Hälfte", () => {

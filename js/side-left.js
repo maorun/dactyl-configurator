@@ -28,6 +28,18 @@ function leftDefaultLayers() {
   return [base, nav, emptyLayer(), emptyLayer(), emptyLayer(), emptyLayer(), emptyLayer(), emptyLayer()];
 }
 
+// Layout-Presets der linken Hand (nur Ebene 0 wird angewendet); Auswahl in index.html: de_qwertz und us_qwerty wie rechts.
+// Fehlende Tasten (R4C5, R5C0) bleiben leer. Das US-Layout tauscht nur Y und Z (macOS-Layout "U.S.").
+function leftPresets() {
+  const deBase = leftDefaultLayers()[0];
+  const usBase = JSON.parse(JSON.stringify(deBase));
+  usBase[3][1] = cell("KEY_Z", "Z");
+  return {
+    de_qwertz: { name: "Deutsch QWERTZ (macOS US-Layout)", layers: [deBase] },
+    us_qwerty: { name: "US QWERTY", layers: [usBase] }
+  };
+}
+
 const L_CONST = DACTYL_MATRIX_CONSTANTS ? DACTYL_MATRIX_CONSTANTS.LEFT : {
   rowPins: [23, 19, 18, 17, 16, 4],
   colPins: [13, 14, 27, 26, 33, 32, 25],
@@ -49,8 +61,8 @@ registerSideProfile({
   absentKeys: L_CONST.absentKeys,
   // Fehlende Tasten dürfen keine Aktion tragen (server.py lehnt sie für links mit HTTP 400 ab)
   strictAbsentKeys: true,
-  // Layout-Presets sind Belegungen der rechten Hand; links belegten sie fehlende Tasten (R5C0)
-  presets: null,
+  // Layout-Presets: Ebene 0 passend zur linken Matrix (keine Aktion auf R4C5 und R5C0)
+  presets: leftPresets(),
   scancodeMap: null,
   handView: "left",
   cssClass: "left-half",

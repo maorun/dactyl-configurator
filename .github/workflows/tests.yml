@@ -20,6 +20,10 @@ jobs:
         with:
           python-version: '3.11'
 
+      # mypy is pinned like ruff. It is installed before the Python tests: MypyCheckTests fails (not skips) when CI is set and mypy is missing.
+      - name: Install mypy (pinned)
+        run: pip install mypy==1.13.0
+
       - name: Run Server & Codegen Unit Tests (Python)
         run: |
           python3 tests/test_server.py
@@ -47,6 +51,12 @@ jobs:
       - name: Type Check (tsc)
         run: |
           npm run typecheck
+
+      # The negative check proves that the job fails on a str passed for an int.
+      - name: Type check server modules (mypy)
+        run: |
+          mypy
+          if mypy tests/mypy_fixtures/str_for_int.py; then echo "mypy accepted a str for an int"; exit 1; fi
 
       - name: Run Configurator Logic Unit Tests (Node)
         run: |

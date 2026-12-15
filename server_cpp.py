@@ -3,11 +3,13 @@
 import json
 import os
 import re
+from collections.abc import Callable
+from typing import Any
 from dactyl_actions import ACTION_CPP
 from server_paths import DIRECTORY
 
 
-def _load_matrix_constants():
+def _load_matrix_constants() -> dict[str, Any]:
     matrix_file = os.path.join(DIRECTORY, "js", "matrix-constants.js")
     if os.path.exists(matrix_file):
         with open(matrix_file, "r", encoding="utf-8") as f:
@@ -32,7 +34,7 @@ QUICK_TAP_KEY_MAX_MS = 500  # QUICK_TAP_MAX_MS in DactylLogic.h
 QUICK_TAP_KEY_OFF = 1  # Firmwarewert für "Quick-Tap aus" (QUICK_TAP_KEY_OFF in DactylLogic.h)
 
 
-def _parse_coord(k):
+def _parse_coord(k: Any) -> tuple[int, int]:
     m = re.match(r"^R?(\d+)[C_](\d+)$", str(k))
     return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
 
@@ -124,7 +126,7 @@ KEY_TO_CPP = {
     **ACTION_CPP
 }
 
-def code_to_cpp(code):
+def code_to_cpp(code: str) -> str:
     if not code:
         return "0"
     if code in KEY_TO_CPP:
@@ -202,7 +204,7 @@ SETTINGS_RANGES = {
 }
 
 
-def sanitize_name(value, default):
+def sanitize_name(value: Any, default: str) -> str:
     if not isinstance(value, str):
         return default
     # Anführungszeichen, Backslashes und Steuerzeichen entfernen (C++-String-Literal & Serial-Protokoll)
@@ -210,7 +212,7 @@ def sanitize_name(value, default):
     return cleaned or default
 
 
-def validate_int(value, lo, hi, field):
+def validate_int(value: Any, lo: int, hi: int, field: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
         raise ValueError(f"Ungültiger Wert für '{field}': Ganzzahl erwartet.")
     if not (lo <= value <= hi):
@@ -218,7 +220,7 @@ def validate_int(value, lo, hi, field):
     return value
 
 
-def cell_actions(cell):
+def cell_actions(cell: Any) -> tuple[str, str, str]:
     """Liefert (tap, hold, dtap) eines Matrix-Eintrags. Hold ohne Tap wirkt wie eine normale Taste,
     Doppel-Tipp ohne Tap bleibt ohne Wirkung (wie in der Firmware)."""
     if isinstance(cell, dict):
@@ -236,7 +238,7 @@ def cell_actions(cell):
     return "NONE", "NONE", "NONE"
 
 
-def cell_ttap(cell):
+def cell_ttap(cell: Any) -> str:
     """Dreifach-Tipp-Aktion einer Taste (TTAPMAP). Sie wirkt nur mit Tap- und Doppel-Tipp-Aktion (wie in der Firmware):
     sonst "NONE"."""
     if not isinstance(cell, dict):
@@ -248,7 +250,7 @@ def cell_ttap(cell):
     return ttap if isinstance(ttap, str) and ttap != "" else "NONE"
 
 
-def check_cell_ttap(cell, where="Taste"):
+def check_cell_ttap(cell: Any, where: str = "Taste") -> None:
     """Prüft das Feld "ttap": fehlt es oder ist null, gilt keine Aktion; sonst muss es ein Aktionscode (Text) sein.
     Ein ungültiger Code wird wie bei den anderen Aktionen vom Codegen zu 0; ein Nicht-Text wird abgelehnt."""
     if not isinstance(cell, dict) or "ttap" not in cell or cell["ttap"] is None:
@@ -257,12 +259,12 @@ def check_cell_ttap(cell, where="Taste"):
         raise ValueError(f"Ungültige Dreifach-Tipp-Aktion für {where}: Aktionscode (Text) erwartet.")
 
 
-def cell_all_actions(cell):
+def cell_all_actions(cell: Any) -> tuple[str, ...]:
     """Alle Aktionen einer Taste: Tap, Hold, Doppel-Tipp und Dreifach-Tipp (für die Prüfungen der Hälften)."""
     return (*cell_actions(cell), cell_ttap(cell))
 
 
-def cell_hold_flavor(cell, where="Taste"):
+def cell_hold_flavor(cell: Any, where: str = "Taste") -> int:
     """Eigene Hold-Tap-Variante einer Taste: 0 (holdTapMode der Hälfte) oder 1..3 (Modus + 1). Fehlt das Feld, gilt 0."""
     if not isinstance(cell, dict) or "holdFlavor" not in cell:
         return 0
@@ -276,7 +278,7 @@ def cell_hold_flavor(cell, where="Taste"):
     return value
 
 
-def cell_quick_tap(cell, where="Taste"):
+def cell_quick_tap(cell: Any, where: str = "Taste") -> int:
     """Eigener Quick-Tap-Term einer Taste als Firmwarewert: 0 (quickTapMs der Hälfte), 1 (aus) oder 10..500 ms.
     Im Konfig-Feld "quickTap" steht 0 für "aus" und 10..500 für ms; fehlt das Feld, gilt der Wert der Hälfte."""
     if not isinstance(cell, dict) or "quickTap" not in cell:
@@ -293,7 +295,7 @@ def cell_quick_tap(cell, where="Taste"):
     return value
 
 
-def cell_tap_term(cell, where="Taste"):
+def cell_tap_term(cell: Any, where: str = "Taste") -> int:
     """Eigener Tapping-Term einer Taste in ms: 0 (Wert der Hälfte) oder 100..500. Fehlt das Feld, gilt 0."""
     if not isinstance(cell, dict) or "tapTerm" not in cell:
         return 0
@@ -308,7 +310,7 @@ def cell_tap_term(cell, where="Taste"):
     return value
 
 
-def generate_matrix_cpp(layers, marker, var_name, pick):
+def generate_matrix_cpp(layers: list[Any], marker: str, var_name: str, pick: Callable[[Any], str]) -> str:
     lines = [
         f"// [[[START_{marker}]]]",
         f"uint16_t {var_name}[NUM_LAYERS][6][7] = {{"
@@ -344,39 +346,39 @@ def generate_matrix_cpp(layers, marker, var_name, pick):
     return "\n".join(lines)
 
 
-def generate_holdmap_cpp(layers):
+def generate_holdmap_cpp(layers: Any) -> str:
     return generate_matrix_cpp(layers, "HOLDMAP", "HOLDMAP", lambda cell: code_to_cpp(cell_actions(cell)[1]))
 
 
-def generate_dtapmap_cpp(layers):
+def generate_dtapmap_cpp(layers: Any) -> str:
     return generate_matrix_cpp(layers, "DTAPMAP", "DTAPMAP", lambda cell: code_to_cpp(cell_actions(cell)[2]))
 
 
-def generate_ttapmap_cpp(layers):
+def generate_ttapmap_cpp(layers: Any) -> str:
     return generate_matrix_cpp(layers, "TTAPMAP", "TTAPMAP", lambda cell: code_to_cpp(cell_ttap(cell)))
 
 
-def generate_holdflavor_cpp(layers):
+def generate_holdflavor_cpp(layers: Any) -> str:
     return generate_matrix_cpp(layers, "HOLDFLAVORMAP", "HOLDFLAVORMAP", lambda cell: str(cell_hold_flavor(cell) if any(x != "NONE" for x in cell_actions(cell)[1:]) else 0))
 
 
-def generate_quicktap_cpp(layers):
+def generate_quicktap_cpp(layers: Any) -> str:
     # Wirkt nur mit Halte-Aktion ohne Doppel-Tipp-Aktion (wie in der Firmware); sonst 0
-    def value(cell):
+    def value(cell: Any) -> str:
         _tap, hold, dtap = cell_actions(cell)
         return str(cell_quick_tap(cell) if hold != "NONE" and dtap == "NONE" else 0)
     return generate_matrix_cpp(layers, "QUICKTAPMAP", "QUICKTAPMAP", value)
 
 
-def generate_tapterm_cpp(layers):
+def generate_tapterm_cpp(layers: Any) -> str:
     return generate_matrix_cpp(layers, "TAPTERMMAP", "TAPTERMMAP", lambda cell: str(cell_tap_term(cell) if any(x != "NONE" for x in cell_actions(cell)[1:]) else 0))
 
 
-def generate_keymap_cpp(layers):
+def generate_keymap_cpp(layers: Any) -> str:
     return generate_matrix_cpp(layers, "KEYMAP", "KEYMAP", lambda cell: code_to_cpp(cell_actions(cell)[0]))
 
 
-def generate_layer_names_cpp(layer_names):
+def generate_layer_names_cpp(layer_names: Any) -> str:
     names = list(layer_names)[:NUM_LAYERS] if isinstance(layer_names, list) else []
     default_names = ["Base", "Nav & Pfeile", "Symbole", "Numpad", "Function", "Media", "Shortcuts", "Custom"]
     while len(names) < NUM_LAYERS:
@@ -392,7 +394,7 @@ def generate_layer_names_cpp(layer_names):
     ]
     return "\n".join(lines)
 
-def validate_combo_key(key, field):
+def validate_combo_key(key: Any, field: str) -> tuple[int, int]:
     if not isinstance(key, dict):
         raise ValueError(f"Combo-Feld '{field}' fehlt oder ist ungültig.")
     r = validate_int(key.get("r"), 0, NUM_ROWS - 1, f"{field}.r")

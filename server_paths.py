@@ -6,6 +6,7 @@ import shutil
 import sys
 import tempfile
 from urllib.parse import parse_qs, urlsplit
+from typing import Any
 
 
 # Sicherstellen, dass Standard-Binärpfade (Homebrew unter macOS Apple Silicon / Intel) im PATH vorhanden sind
@@ -23,7 +24,7 @@ for _p in EXTRA_PATHS:
 os.environ["PATH"] = os.pathsep.join(_current_paths)
 
 # DACTYL_PORT erlaubt dem UI-Smoke-Test (tests/test_ui_smoke.py) einen freien Port; die App nutzt immer 8088.
-def parse_port(value):
+def parse_port(value: Any) -> int:
     """Port aus DACTYL_PORT: leer = 8088, sonst ganze Zahl 1..65535. Ein anderer Wert beendet den Start mit einer Meldung."""
     if not value:
         return 8088
@@ -80,7 +81,7 @@ LEFT_INO_TEMPLATE_FILE = os.path.join(SOURCE_FIRMWARE_DIR, "dactyl_left", "dacty
 SIDES = ("R", "L")
 
 
-def side_paths(side):
+def side_paths(side: str) -> dict[str, str]:
     """Dateien einer Hälfte. Liest die Modulvariablen bei jedem Aufruf (Tests ersetzen sie)."""
     if side == "L":
         return {"config": LEFT_CONFIG_FILE, "default": LEFT_DEFAULT_CONFIG_FILE, "ino": LEFT_INO_FILE,
@@ -91,7 +92,7 @@ def side_paths(side):
             "backups": BACKUP_DIR}
 
 
-def remove_tree(path):
+def remove_tree(path: str) -> None:
     """Löscht ein Verzeichnis auch dann, wenn ältere Kopien die Rechte des Pakets (0555) übernommen haben."""
     if not os.path.isdir(path):
         return
@@ -103,7 +104,7 @@ def remove_tree(path):
     shutil.rmtree(path, ignore_errors=True)
 
 
-def sync_firmware_sources():
+def sync_firmware_sources() -> None:
     """Kopiert die Firmware-Quellen des Pakets in das Datenverzeichnis (beide Sketches: links bindet
     ../dactyl_right/ ein). So kompiliert ein Flash nach einem App-Update immer die Quellen dieser Version.
 
@@ -163,7 +164,7 @@ def sync_firmware_sources():
                 remove_tree(stage)
 
 
-def parse_side(path):
+def parse_side(path: str) -> str | None:
     """Liest ?side=L|R aus dem Pfad. Ohne Parameter gilt R (ältere App-Versionen); ein anderer Wert ergibt None."""
     values = parse_qs(urlsplit(path).query).get("side")
     if not values:
@@ -171,42 +172,48 @@ def parse_side(path):
     return values[0] if len(values) == 1 and values[0] in SIDES else None
 
 
-def write_temp_file(path, text):
+def write_temp_file(path: str, text: str | bytes) -> str:
     """Schreibt text (str oder bytes) vollständig (fsync) in eine Temp-Datei neben path und gibt deren Namen zurück."""
     dir_name = os.path.dirname(os.path.abspath(path))
     binary = isinstance(text, bytes)
     fd, temp_name = tempfile.mkstemp(dir=dir_name, prefix=".tmp_", text=not binary)
     try:
-        with (os.fdopen(fd, "wb") if binary else os.fdopen(fd, "w", encoding="utf-8")) as tf:
-            tf.write(text)
-            tf.flush()
-            os.fsync(tf.fileno())
+        if isinstance(text, bytes):
+            with os.fdopen(fd, "wb") as bf:
+                bf.write(text)
+                bf.flush()
+                os.fsync(bf.fileno())
+        else:
+            with os.fdopen(fd, "w", encoding="utf-8") as tf:
+                tf.write(text)
+                tf.flush()
+                os.fsync(tf.fileno())
     except BaseException:
         remove_quietly(temp_name)
         raise
     return temp_name
 
-def remove_quietly(path):
+def remove_quietly(path: str) -> None:
     try:
         os.unlink(path)
     except FileNotFoundError:
         pass
 
-def write_files_atomic(files):
+def write_files_atomic(files: list[tuple[str, str | bytes]]) -> None:
     """Schreibt alle Dateien zuerst als Temp-Dateien und ersetzt sie erst danach (kein halbes Update bei Schreibfehlern)."""
-    temps = []
+    temps: list[tuple[str, str]] = []
     try:
         for path, text in files:
             temps.append((write_temp_file(path, text), path))
         # Originale sichern, damit ein Fehler beim zweiten os.replace das erste zurückrollen kann
-        originals = {}
+        originals: dict[str, str | None] = {}
         for _, path in temps:
             try:
                 with open(path, "r", encoding="utf-8") as f:
                     originals[path] = f.read()
             except FileNotFoundError:
                 originals[path] = None
-        replaced = []
+        replaced: list[str] = []
         try:
             for temp_name, path in temps:
                 os.replace(temp_name, path)
@@ -214,12 +221,13 @@ def write_files_atomic(files):
         except BaseException:
             # Jeden Rollback-Schritt einzeln absichern, damit der ursprüngliche Fehler erhalten bleibt
             for path in replaced:
-                rollback_temp = None
+                rollback_temp: str | None = None
                 try:
-                    if originals[path] is None:
+                    original = originals[path]
+                    if original is None:
                         remove_quietly(path)
                     else:
-                        rollback_temp = write_temp_file(path, originals[path])
+                        rollback_temp = write_temp_file(path, original)
                         os.replace(rollback_temp, path)
                         rollback_temp = None
                 except OSError as rollback_err:
@@ -233,5 +241,5 @@ def write_files_atomic(files):
             if os.path.exists(temp_name):
                 remove_quietly(temp_name)
 
-def write_file_atomic(path, text):
+def write_file_atomic(path: str, text: str | bytes) -> None:
     write_files_atomic([(path, text)])

@@ -283,15 +283,15 @@ export function actionComboNoModifierHold(code) {
 
 
 def render_py(entries):
-    L = [f"# {HEADER}", '"""Aktionstabelle des Servers: Codes, C++-Ausdruecke und Flags (Quelle: firmware/dactyl_right/actions.json)."""', "",
-         "# Name -> C++-Ausdruck fuer die Keymap (die Aliase ACT_<Name> gibt es nur fuer die Maus-Aktionen)", "ACTION_CPP = {"]
+    L = [f"# {HEADER}", '"""Aktionstabelle des Servers: Codes, C++-Ausdruecke und Flags (Quelle: firmware/dactyl_right/actions.json)."""', "", "from typing import Any", "",
+         "# Name -> C++-Ausdruck fuer die Keymap (die Aliase ACT_<Name> gibt es nur fuer die Maus-Aktionen)", "ACTION_CPP: dict[str, str] = {"]
     for e in entries:
         if not e["inKeyTable"]:
             continue
         L.append(f"    {json.dumps(e['name'])}: {json.dumps(e['cpp'])},")
         if e["actAlias"]:
             L.append(f"    {json.dumps('ACT_' + e['name'])}: {json.dumps(e['cpp'])},")
-    L += ["}", "", "# C++-Ausdruck -> Eintrag mit Flags", "ACTION_BY_CPP = {"]
+    L += ["}", "", "# C++-Ausdruck -> Eintrag mit Flags", "ACTION_BY_CPP: dict[str, dict[str, Any]] = {"]
     for e in entries:
         if not e["inKeyTable"]:
             continue
@@ -314,20 +314,20 @@ def render_py(entries):
         }
         L.append(f"    {json.dumps(e['cpp'])}: {repr(meta)},")
     L += ["}", "", "",
-          "def action_meta(cpp):", '    """Eintrag zu einem C++-Ausdruck aus code_to_cpp(); None fuer jeden anderen Wert."""',
+          "def action_meta(cpp: str) -> dict[str, Any] | None:", '    """Eintrag zu einem C++-Ausdruck aus code_to_cpp(); None fuer jeden anderen Wert."""',
           "    return ACTION_BY_CPP.get(cpp)", "", "",
-          "def action_combo_deny_text(cpp):", '    """Begruendung, warum die Aktion kein Combo-Ziel ist (\\"keine Mausbewegung\\"), sonst \\"\\"."""',
+          "def action_combo_deny_text(cpp: str) -> str:", '    """Begruendung, warum die Aktion kein Combo-Ziel ist (\\"keine Mausbewegung\\"), sonst \\"\\"."""',
           "    m = ACTION_BY_CPP.get(cpp)", '    return m["comboDenyText"] if m and not m["comboAllowed"] else ""', "", "",
-          "def action_master_only_text(cpp):", '    """Text einer Aktion, die nur der Master hat (\\"BLE-Host-Slots (HOST_1 .. HOST_3) gelten\\"), sonst \\"\\"."""',
+          "def action_master_only_text(cpp: str) -> str:", '    """Text einer Aktion, die nur der Master hat (\\"BLE-Host-Slots (HOST_1 .. HOST_3) gelten\\"), sonst \\"\\"."""',
           "    m = ACTION_BY_CPP.get(cpp)", '    return m["masterOnlyText"] if m and m["masterOnly"] else ""', "", "",
-          "def action_combo_key_press_only_text(cpp):",
+          "def action_combo_key_press_only_text(cpp: str) -> str:",
           '    """Meldung, wenn die Aktion nur mit KEY_PRESS als Combo geht, sonst \\"\\"."""',
           "    m = ACTION_BY_CPP.get(cpp)",
           '    if not m or not m["comboKeyPressOnly"]:', '        return ""',
           '    return m["comboKeyPressOnlyText"] or \'Diese Aktion funktioniert nur mit dem Verhalten "Einzeltaste senden".\'', "", "",
-          "def action_has_own_combo_key_press_only_text(cpp):", '    """true, wenn die Aktion eine eigene Meldung fuer \\"nur KEY_PRESS\\" hat (Layer Lock)."""',
+          "def action_has_own_combo_key_press_only_text(cpp: str) -> bool:", '    """true, wenn die Aktion eine eigene Meldung fuer \\"nur KEY_PRESS\\" hat (Layer Lock)."""',
           "    m = ACTION_BY_CPP.get(cpp)", '    return bool(m and m["comboKeyPressOnly"] and m["comboKeyPressOnlyText"])', "", "",
-          "def action_flag(cpp, flag):", '    """Wert eines Flags der Aktion; False fuer jeden unbekannten Ausdruck."""',
+          "def action_flag(cpp: str, flag: str) -> bool:", '    """Wert eines Flags der Aktion; False fuer jeden unbekannten Ausdruck."""',
           "    m = ACTION_BY_CPP.get(cpp)", "    return bool(m and m[flag])"]
     return "\n".join(L) + "\n"
 

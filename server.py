@@ -15,6 +15,7 @@ import sys
 import termios
 import time
 import types
+from typing import Any
 
 # Die Module server_*.py und dactyl_actions.py liegen neben server.py
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -250,13 +251,13 @@ class _ServerModule(types.ModuleType):
     nicht den Wert, den `flash_firmware` oder der Handler lesen. `del server.NAME` löscht den Namen ebenso in jedem
     Domänenmodul, das ihn führt. Der Cache `_KEYCODE_VALUES` lebt nur in `server_ino` (er wird dort neu gebunden)."""
 
-    def __setattr__(self, name, value):
+    def __setattr__(self, name: str, value: Any) -> None:
         super().__setattr__(name, value)
         for module in DOMAIN_MODULES:
             if name in module.__dict__:
                 setattr(module, name, value)
 
-    def __delattr__(self, name):
+    def __delattr__(self, name: str) -> None:
         super().__delattr__(name)
         for module in DOMAIN_MODULES:
             if name in module.__dict__:

@@ -7,7 +7,7 @@ import server_paths
 from server_http import ConfiguratorHandler
 
 
-def main():
+def main() -> None:
     os.makedirs(server_paths.DATA_DIR, exist_ok=True)
     os.chdir(server_paths.DIRECTORY)
     # Allow port reuse

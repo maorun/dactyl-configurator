@@ -14,6 +14,8 @@ import sys
 import tempfile
 import termios
 import time
+from collections.abc import Callable
+from typing import Any
 from server_paths import (
     DIRECTORY,
     NVS_OFFSET,
@@ -30,11 +32,11 @@ COMPILE_TIMEOUT_S = 300
 UPLOAD_TIMEOUT_S = 180
 
 
-def find_esptool():
+def find_esptool() -> str | None:
     """esptool aus dem ESP32-Core von arduino-cli (neueste Version), sonst aus dem PATH."""
     root = os.path.expanduser("~/Library/Arduino15/packages/esp32/tools/esptool_py")
 
-    def version_key(path):
+    def version_key(path: str) -> Any:
         parts = os.path.basename(os.path.dirname(path)).split(".")
         return [int(p) if p.isdigit() else -1 for p in parts]
 
@@ -47,12 +49,12 @@ def find_esptool():
             return found
     return None
 
-def esptool_cmd(esptool, port, *args):
+def esptool_cmd(esptool: str, port: str, *args: str) -> list[str]:
     # Wie der Upload: 115200 Baud (CH340), Reset in den Bootloader, danach normaler Start
     return [esptool, "--chip", "esp32", "--port", port, "--baud", "115200",
             "--before", "default-reset", "--after", "hard-reset", *args]
 
-def dump_nvs(port, side="R", on_line=None):
+def dump_nvs(port: str, side: str = "R", on_line: Callable[[str], None] | None = None) -> Any:
     """Liest die NVS-Partition am Port und speichert sie als Sicherung der Hälfte. Gibt den Namen zurück.
     Ohne esptool, bei einem Fehler oder einer falschen Größe: RuntimeError (nichts gespeichert)."""
     esptool = find_esptool()
@@ -82,9 +84,9 @@ def dump_nvs(port, side="R", on_line=None):
 USB_LOCK_FILE = os.path.join(tempfile.gettempdir(), "dactyl-configurator-usb.lock")
 
 
-def with_usb_lock(func):
+def with_usb_lock(func: Callable[..., Any]) -> Callable[..., Any]:
     """Führt func nur aus, wenn kein anderer Flash oder Restore läuft; sonst ein Fehlerergebnis (Phase "port")."""
-    def wrapper(*args, **kwargs):
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
         # O_NOFOLLOW: ein fremder Symlink unter /tmp lenkt die Sperre nicht auf eine andere Datei
         try:
             fd = os.open(USB_LOCK_FILE, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
@@ -102,7 +104,7 @@ def with_usb_lock(func):
     return wrapper
 
 
-def restore_nvs(side, backup_id, on_output=None):
+def restore_nvs(side: str, backup_id: Any, on_output: Callable[[str, str], None] | None = None) -> Any:
     """Schreibt eine NVS-Sicherung der Hälfte zurück nach NVS_OFFSET. Nur auf den Port, der sich als diese Hälfte
     meldet. Eine ungültige Sicherung ergibt ValueError, bevor ein Port berührt wird."""
     path = nvs_backup_path(side, backup_id)
@@ -110,7 +112,7 @@ def restore_nvs(side, backup_id, on_output=None):
 
 
 @with_usb_lock
-def restore_nvs_locked(side, path, backup_id, on_output=None):
+def restore_nvs_locked(side: str, path: str, backup_id: Any, on_output: Callable[[str, str], None] | None = None) -> Any:
     label = "linke" if side == "L" else "rechte"
     esptool = find_esptool()
     if not esptool:
@@ -150,7 +152,7 @@ def restore_nvs_locked(side, path, backup_id, on_output=None):
         return {"success": False, "stage": "nvs", "error": output[-FLASH_ERROR_TAIL_CHARS:]}
     return {"success": True, "port": port, "side": side, "id": backup_id, "previousBackup": previous}
 
-def find_arduino_cli():
+def find_arduino_cli() -> str | None:
     cli = shutil.which("arduino-cli")
     if cli:
         return cli
@@ -166,7 +168,7 @@ def find_arduino_cli():
             return c
     return None
 
-def list_serial_ports():
+def list_serial_ports() -> list[str]:
     return sorted(glob.glob("/dev/cu.usbserial*") + glob.glob("/dev/cu.wchusbserial*"))
 
 
@@ -175,7 +177,7 @@ DEVICE_INFO_RETRY_S = 0.5
 BOOT_LOG_TIMEOUT_S = 8.0
 
 
-def open_raw_port(port):
+def open_raw_port(port: str) -> int:
     """Öffnet den Port im Rohmodus (115200 Baud, 8N1) mit gelöschten DTR und RTS: auf dem LOLIN32 Lite lösen
     sie sonst Reset bzw. Bootloader aus. Wirft OSError oder termios.error; der Aufrufer schließt den Deskriptor."""
     fd = os.open(port, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
@@ -200,7 +202,7 @@ def open_raw_port(port):
     return fd
 
 
-def read_boot_log(port, timeout_s=BOOT_LOG_TIMEOUT_S, markers=(), reset=False):
+def read_boot_log(port: str, timeout_s: float = BOOT_LOG_TIMEOUT_S, markers: Any = (), reset: bool = False) -> Any:
     """Liest den Port bis zu timeout_s Sekunden und gibt den Text zurück; mit markers (Tupel von Texten) endet das
     Lesen, sobald eine Zeile mit einem Marker vollständig ist. reset=True startet das Board vorher mit einem RTS-Puls neu, damit
     der Start-Log vollständig im Lesefenster liegt. Ein Fehler beim Öffnen gibt "" zurück (best effort)."""
@@ -234,7 +236,7 @@ def read_boot_log(port, timeout_s=BOOT_LOG_TIMEOUT_S, markers=(), reset=False):
     return buf.decode("utf-8", "replace")
 
 
-def query_device_side(port, timeout_s=DEVICE_INFO_TIMEOUT_S):
+def query_device_side(port: str, timeout_s: float = DEVICE_INFO_TIMEOUT_S) -> Any:
     """Sendet GET_INFO und liefert DEVICE_INFO.side ("R" ohne Feld = Firmware vor der Erkennung), sonst None.
     DTR und RTS werden gelöscht: auf dem LOLIN32 Lite lösen sie sonst Reset bzw. Bootloader aus."""
     try:
@@ -267,7 +269,7 @@ def query_device_side(port, timeout_s=DEVICE_INFO_TIMEOUT_S):
         os.close(fd)
 
 
-def parse_device_side(text):
+def parse_device_side(text: str) -> Any:
     """Hälfte aus der ersten vollständigen DEVICE_INFO-Zeile, None ohne solche Zeile oder bei unbekanntem Wert."""
     # Nur vollständige Zeilen auswerten: die letzte Zeile ohne Zeilenende kann noch abgeschnitten sein
     complete = text.split("\n")[:-1]
@@ -286,7 +288,7 @@ def parse_device_side(text):
     return None
 
 
-def find_serial_port(side="R"):
+def find_serial_port(side: str = "R") -> Any:
     """Port, dessen Board sich per DEVICE_INFO als diese Hälfte meldet. Nie raten: kein Treffer ergibt None."""
     for port in list_serial_ports():
         if query_device_side(port) == side:
@@ -305,22 +307,24 @@ FLASH_ERROR_TAIL_CHARS = 8000
 CLI_CONTROL_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
 
-def strip_terminal_controls(text):
+def strip_terminal_controls(text: str) -> str:
     """Entfernt Terminal-Steuerfolgen, damit die App nur lesbaren Text zeigt."""
     return CLI_CONTROL_RE.sub("", text)
 
 
-def run_cli(cmd, timeout_s, on_line=None):
+def run_cli(cmd: list[str], timeout_s: float, on_line: Callable[[str], None] | None = None) -> Any:
     """Startet arduino-cli und meldet jede Ausgabezeile (stdout und stderr) sofort an on_line.
     Liefert (returncode, ausgabe). Nach timeout_s wird die ganze Prozessgruppe beendet und TimeoutExpired ausgelöst."""
     # Eigene Prozessgruppe: arduino-cli startet esptool als Kindprozess, der sonst nach dem Abbruch weiterflasht
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=os.environ, start_new_session=True)
-    fd = proc.stdout.fileno()
+    stdout = proc.stdout
+    assert stdout is not None  # stdout=PIPE
+    fd = stdout.fileno()
     deadline = time.monotonic() + timeout_s
     output = []
     pending = b""
 
-    def emit(raw):
+    def emit(raw: Any) -> None:
         # Leere Zeilen entfallen (auch ein \r\n, das auf zwei Stücke verteilt ankommt, und reine Steuerfolgen)
         line = strip_terminal_controls(raw.decode("utf-8", "replace")).rstrip()
         if not line:
@@ -356,23 +360,23 @@ def run_cli(cmd, timeout_s, on_line=None):
         proc.wait()
         raise
     finally:
-        proc.stdout.close()
+        stdout.close()
     return returncode, "\n".join(output)
 
 
 @with_usb_lock
-def flash_firmware(side="R", on_output=None):
+def flash_firmware(side: str = "R", on_output: Callable[..., None] | None = None) -> Any:
     """on_output(stage, line) erhält jede Zeile von Kompilieren und Upload, sobald arduino-cli sie ausgibt."""
     arduino_cli = find_arduino_cli()
     if not arduino_cli:
         return {"success": False, "error": "arduino-cli wurde nicht im System-Pfad gefunden! Bitte über 'brew install arduino-cli' installieren."}
 
-    def output_for(stage):
+    def output_for(stage: str) -> Any:
         if on_output is None:
             return None
         return lambda line: on_output(stage, line)
 
-    def status(stage, text):
+    def status(stage: str, text: str) -> None:
         if on_output is not None:
             on_output(stage, text)
 
@@ -443,7 +447,7 @@ def flash_firmware(side="R", on_output=None):
             "message": "Firmware erfolgreich kompiliert und geflasht!"}
 
 
-def generate_git_hash(status=None):
+def generate_git_hash(status: Callable[[str, str], None] | None = None) -> None:
     """Schreibt DactylGitHash.h (DACTYL_GIT_HASH) in den Sketch der rechten Hälfte, bevor kompiliert wird.
     Ohne Skript oder Git-Checkout (App-Paket) bleibt eine vorhandene Datei, sonst meldet die Firmware "unknown"."""
     script = os.path.join(DIRECTORY, "scripts", "generate-git-hash.sh")
@@ -457,7 +461,7 @@ def generate_git_hash(status=None):
             status("compile", f"⚠️ Git-Hash nicht erzeugt, die Firmware meldet \"unknown\": {err}")
 
 
-def read_firmware_version():
+def read_firmware_version() -> int:
     ver_path = os.path.join(DIRECTORY, "firmware", "dactyl_right", "DactylVersion.h")
     try:
         with open(ver_path, "r", encoding="utf-8") as f:
@@ -470,7 +474,7 @@ def read_firmware_version():
     return 9
 
 
-def sign_firmware(data: bytes, priv_pem_path: str = None) -> bytes:
+def sign_firmware(data: bytes, priv_pem_path: str | None = None) -> bytes:
     if priv_pem_path is None:
         priv_pem_path = os.environ.get("DACTYL_OTA_PRIV_KEY_FILE", os.path.join(DIRECTORY, ".ota_signing_key.pem"))
     if not os.path.exists(priv_pem_path):
@@ -496,7 +500,7 @@ def sign_firmware(data: bytes, priv_pem_path: str = None) -> bytes:
         p = 2**255 - 19
         q = 2**252 + 27742317777372353535851937790883648493
         d = -121665 * pow(121666, p - 2, p) % p
-        def xrecover(y):
+        def xrecover(y: int) -> int:
             xx = (y * y - 1) * pow(d * y * y + 1, p - 2, p) % p
             x = pow(xx, (p + 3) // 8, p)
             if (x * x - xx) % p != 0:
@@ -506,13 +510,13 @@ def sign_firmware(data: bytes, priv_pem_path: str = None) -> bytes:
             return x
         By = 4 * pow(5, p - 2, p) % p
         Bx = xrecover(By)
-        def edwards_add(P, Q):
+        def edwards_add(P: Any, Q: Any) -> Any:
             x1, y1 = P
             x2, y2 = Q
             x3 = (x1 * y2 + y1 * x2) * pow(1 + d * x1 * x2 * y1 * y2, p - 2, p) % p
             y3 = (y1 * y2 + x1 * x2) * pow(1 - d * x1 * x2 * y1 * y2, p - 2, p) % p
             return (x3, y3)
-        def scalarmult(P, e):
+        def scalarmult(P: Any, e: int) -> Any:
             Q = (0, 1)
             while e > 0:
                 if e & 1:
@@ -537,17 +541,17 @@ def sign_firmware(data: bytes, priv_pem_path: str = None) -> bytes:
         return bytes(R_bytes) + bytes(S_bytes)
 
 
-def compile_ota_firmware(side="R", on_output=None):
+def compile_ota_firmware(side: str = "R", on_output: Callable[..., None] | None = None) -> Any:
     arduino_cli = find_arduino_cli()
     if not arduino_cli:
         return {"success": False, "error": "arduino-cli wurde nicht im System-Pfad gefunden! Bitte über 'brew install arduino-cli' installieren."}
 
-    def output_for(stage):
+    def output_for(stage: str) -> Any:
         if on_output is None:
             return None
         return lambda line: on_output(stage, line)
 
-    def status(stage, text):
+    def status(stage: str, text: str) -> None:
         if on_output is not None:
             on_output(stage, text)
 

@@ -11504,3 +11504,34 @@ test("ES-Module: jede Datei in js/ ist ein Modul (import oder export) und app.js
   for (const f of fs.readdirSync(jsDir).filter(n => n.endsWith(".js"))) assert.ok(reachable.has("js/" + f), `app.js erreicht js/${f} nicht über import`);
   assert.deepStrictEqual(readRaw("index.html").match(/<script\b[^>]*>/g).map(t => t.replace(/\?v=\d+/, "")), ['<script type="module" src="app.js">']);
 });
+
+test("Typprüfung: DOM-freie Module tragen // @ts-check, tsconfig, Skript, Fixture und CI-Schritt hängen zusammen", () => {
+  const typed = ["keycodes", "config-model", "config-limits", "combo-model", "key-model", "macro-model", "device-lines", "timing-advisor", "layer-ops"];
+  for (const name of typed) assert.ok(/^\/\/ @ts-check$/m.test(readRaw(`js/${name}.js`).split("\n").slice(0, 3).join("\n")), `js/${name}.js hat kein // @ts-check am Anfang`);
+  const tsconfig = JSON.parse(readRaw("tsconfig.json"));
+  assert.strictEqual(tsconfig.compilerOptions.noEmit, true, "tsc darf nichts schreiben (kein Build-Schritt)");
+  assert.strictEqual(tsconfig.compilerOptions.allowJs, true);
+  assert.strictEqual(tsconfig.compilerOptions.checkJs, false, "nur Dateien mit // @ts-check werden geprüft");
+  assert.ok(!tsconfig.compilerOptions.lib.includes("DOM"), "DOM-freie Module dürfen keinen DOM-Typ kennen");
+  assert.deepStrictEqual(tsconfig.include, ["js/*.js"]);
+  const script = readRaw("scripts/typecheck.sh");
+  assert.ok(/^TS_VERSION="\d+\.\d+\.\d+"$/m.test(script), "typecheck.sh muss eine feste TypeScript-Version nennen");
+  assert.ok(/^if out=\$\(tsc -p tests\/ts_fixtures\/tsconfig\.json 2>&1\); then$/m.test(script), "typecheck.sh muss die Fixture prüfen und bei Erfolg abbrechen");
+  assert.ok(/^if ! grep -q "TS2339\.\*'tapTerm'" <<<"\$out"; then$/m.test(script), "typecheck.sh muss TS2339 für tapTerm verlangen");
+  assert.deepStrictEqual(JSON.parse(readRaw("tests/ts_fixtures/tsconfig.json")).include, ["unknown_property.js"]);
+  assert.ok(/^export const wrong = cfg\.settings\.tapTerm;$/m.test(readRaw("tests/ts_fixtures/unknown_property.js")), "die Fixture liest die unbekannte Eigenschaft tapTerm");
+  const pkg = JSON.parse(readRaw("package.json"));
+  assert.strictEqual(pkg.scripts.typecheck, "bash scripts/typecheck.sh");
+  assert.ok(!pkg.dependencies && !pkg.devDependencies, "keine Abhängigkeit in package.json (nur Entwicklungswerkzeug über npx)");
+  assert.ok(/- name: Type Check \(tsc\)\n\s+run: \|\n\s+npm run typecheck\n/.test(readRaw(".github/workflows/tests.yml")), "CI führt npm run typecheck im Schritt 'Type Check (tsc)' aus");
+});
+
+test("Typprüfung: types/config.d.ts nennt genau die Felder, die normalizeConfig für Einstellungen und Tasten erzeugt", () => {
+  const dts = readRaw("types/config.d.ts");
+  const fields = name => [...dts.match(new RegExp(`interface ${name} \\{([\\s\\S]*?)\\n\\}`))[1].matchAll(/^\s+(\w+)\??:/gm)].map(m => m[1]).sort();
+  const cfg = api.normalizeConfig({}, { deviceName: "x", master: true });
+  assert.deepStrictEqual(fields("Settings"), Object.keys(cfg.settings).sort());
+  // KeyCell: Pflichtfelder plus die optionalen Felder, die normalizeKeyCell setzen kann
+  const full = api.normalizeKeyCell({ label: "a", tap: "a", hold: "b", dtap: "c", ttap: "d", tapTerm: 200, holdFlavor: 1, quickTap: 0 });
+  assert.deepStrictEqual(fields("KeyCell"), Object.keys(full).sort());
+});

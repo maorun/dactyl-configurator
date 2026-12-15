@@ -268,15 +268,6 @@ Rules for this file:
 - **Goal:** Add a button "Als SVG speichern" for the active layer. A pure function builds an SVG with the key positions of both halves, the labels and the layer name. Use the same labels as the layer sheet. The export needs no network access.
 - **Acceptance test:** `tests/test_app_logic.js` checks that the SVG has one key element for each physical key of both halves, no element for `R4C0` and `R5C5`, and escaped text for a label with `<`. `xmllint` accepts the output.
 
-### Mark own JavaScript with type checks (`tsCheck`)
-
-- **Rank:** Maintenance model. Total 20/40 (reach 7, safety 7, speed 4, unblocks 2). Effort M. Estimate.
-- **Area:** tests, tech-debt, app.
-- **Code:** `js/*.js`, `app.js`, `main.js`, `.github/workflows/tests.yml`, `package.json`.
-- **Problem:** The app has no static type check. A wrong field name, for example `tapTerm` against `tapTermMs`, shows only at runtime. The tests find it only when a test covers that path.
-- **Goal:** Add `// @ts-check` and JSDoc types to the DOM-free modules first, starting with `js/config-model.js` and `js/keycodes.js`. Run `tsc --noEmit --allowJs` with a pinned TypeScript version in CI, as a development tool only. Keep zero runtime dependencies and no build step.
-- **Acceptance test:** The CI job fails when a typed module reads an unknown property of a typed object. The job passes on the current code.
-
 ### Reset a half from the app (`resetConfigUi`)
 
 - **Rank:** Feature model. Total 19/40 (typing 0, configuration 6, harmony 7, safety 6). Effort S. Estimate.

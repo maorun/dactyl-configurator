@@ -1,3 +1,4 @@
+// @ts-check
 // Tasten-Modell (ohne DOM): Namen, Tri-Layer-Regeln, Einstellungen, Tastenzellen, Tastenpaare, Überschreibungen, Alt-Repeat und Leader.
 
 import { actionCodeToNumeric, HOLD_FLAVOR_MAX, isValidIndex, KEY_OVERRIDE_MOD_LABELS, KEY_OVERRIDE_MODS, LEADER_MAX_KEYS, macroIndexFromCode, pairIndexFromCode } from "./keycodes.js";
@@ -69,6 +70,7 @@ function chordalExList(value) {
   return out;
 }
 
+/** @param {any} cell @returns {import("../types/config").KeyCell} */
 export function normalizeKeyCell(cell) {
   if (!cell || typeof cell !== "object") return { label: "---", tap: "NONE", hold: "NONE", dtap: "NONE" };
   return {

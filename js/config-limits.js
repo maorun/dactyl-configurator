@@ -1,3 +1,4 @@
+// @ts-check
 // Grenzen und Hälften-Profile (ohne DOM): Firmware-Grenzen, Wertebereiche der Einstellungen, Matrix-Hilfen und Tastennavigation.
 
 import * as Dactyl from "./dactyl.js";

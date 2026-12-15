@@ -1,3 +1,4 @@
+// @ts-check
 // Makro-Modell (ohne DOM): Schritte, Text zu Schritten, Vorlagen, Export und Import, Löschen mit Ebenen-Verweisen.
 
 import { actionCodeToNumeric, isValidIndex, KEYCODES, MACRO_MAX_PAUSE_MS, MACRO_REPEAT_MAX_COUNT, MACRO_STEP_TYPES, macroIndexFromCode, MAX_LEADER_SEQS, MAX_MACRO_STEPS, MAX_MACROS, pairIndexFromCode } from "./keycodes.js";

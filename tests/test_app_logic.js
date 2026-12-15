@@ -341,6 +341,35 @@ test("Config-Validierung: ungültige Struktur wird abgelehnt", () => {
   }, R));
 });
 
+test("Schema-Version: die App lehnt eine höhere Version ab, normalisiert und stimmt mit dem Server überein", () => {
+  const migrations = readRaw("server_config.py").match(/^CONFIG_MIGRATIONS = \[([^\]]*)\]/m);
+  assert.ok(migrations, "CONFIG_MIGRATIONS nicht gefunden");
+  const serverVersion = (migrations[1].match(/\w+/g) || []).length;
+  const appVersion = Number(readRaw("js/config-limits.js").match(/export const CONFIG_SCHEMA_VERSION = (\d+);/)[1]);
+  assert.strictEqual(appVersion, serverVersion);
+  const base = () => ({ layers: [[]] });
+  // Ohne Feld, mit Version 0 und mit der aktuellen Version: gültig
+  for (const v of [undefined, 0, appVersion]) {
+    assert.doesNotThrow(() => api.validateConfigShape({ ...base(), schemaVersion: v }, R), `Version ${v}`);
+  }
+  for (const v of [appVersion + 1, 999]) {
+    assert.throws(() => api.validateConfigShape({ ...base(), schemaVersion: v }, R), /Schema-Version/, `Version ${v}`);
+  }
+  for (const v of ["1", 1.5, -1, null, true]) {
+    assert.throws(() => api.validateConfigShape({ ...base(), schemaVersion: v }, R), /schemaVersion/, `Version ${String(v)}`);
+  }
+  // Die App-Migration ergibt aus der Datei ohne Version dieselben Combos wie die Referenz des Servers
+  const v0 = JSON.parse(readRaw("tests/config_schema/v0.json"));
+  const reference = JSON.parse(readRaw("tests/config_schema/current.json"));
+  api.validateConfigShape(v0, R);
+  assert.strictEqual(JSON.stringify(v0.combos), JSON.stringify(reference.combos));
+  // Normalisieren trägt die aktuelle Version ein; die Default-Configs tragen sie schon
+  assert.strictEqual(api.normalizeConfig(base(), R).schemaVersion, appVersion);
+  for (const f of ["default_config.json", "default_config_left.json"]) {
+    assert.strictEqual(JSON.parse(readRaw(f)).schemaVersion, appVersion, f);
+  }
+});
+
 test("Config-Validierung: Import einer rechten Config in die linke Hälfte wird abgelehnt", () => {
   const rightCfg = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "default_config.json"), "utf8"));
   assert.doesNotThrow(() => api.validateConfigShape(rightCfg, R));

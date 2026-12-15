@@ -18,7 +18,7 @@ from server_paths import (
     write_file_atomic,
     write_temp_file,
 )
-from server_config import migrate_config, strip_response_metadata, validate_config
+from server_config import migrate_config, stamp_config, strip_response_metadata, validate_config
 
 
 # backup-<laufende Nummer>-<UTC-Zeitstempel>.json. Die Nummer legt die Reihenfolge fest, nicht die Uhr:
@@ -97,6 +97,9 @@ def set_backup_pin(side, backup_id, pinned):
         write_backup_pins(folder, pins)
 
 def config_fingerprint(config):
+    # Die Schema-Version zählt nicht: ein Backup ohne Version und eines mit Version sind dieselbe Belegung
+    if isinstance(config, dict):
+        config = {k: v for k, v in config.items() if k != "schemaVersion"}
     return json.dumps(config, sort_keys=True, separators=(",", ":"))
 
 def create_backup(config, side="R", reason="sync", now=None):
@@ -107,6 +110,7 @@ def create_backup(config, side="R", reason="sync", now=None):
         raise ValueError(f"Ungültiger Backup-Grund: {reason}")
     config = strip_response_metadata(config)
     validate_config(config, side)
+    config = stamp_config(config)
     now = time.time() if now is None else now
     folder = side_paths(side)["backups"]
     os.makedirs(folder, exist_ok=True)

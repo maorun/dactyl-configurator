@@ -8,7 +8,7 @@ import { actionComboDenyText, actionMasterOnlyText } from "./actions.js";
 import { NUM_COLS, NUM_LAYERS, NUM_ROWS } from "./side-profiles.js";
 import { DEFAULT_LAYER_NAMES, isOneShotOrCapsWordCode, isValidIndex, LEADER_MAX_KEYS, MACRO_MAX_PAUSE_MS, macroIndexFromCode, MAX_ALT_REPEATS, MAX_KEY_OVERRIDES, MAX_KEY_PAIRS, MAX_LEADER_SEQS, MAX_MACRO_STEPS, MAX_MACROS } from "./keycodes.js";
 import { COMBO_ALL_LAYERS, COMBO_WINDOW_MAX, COMBO_WINDOW_MIN, isValidComboKey, isValidComboLayerMask, isValidComboWindow } from "./combo-model.js";
-import { MAX_COMBOS } from "./config-limits.js";
+import { CONFIG_SCHEMA_VERSION, MAX_COMBOS } from "./config-limits.js";
 import { isValidMacro, normalizeMacroStep } from "./macro-model.js";
 import { chordalExNormalize, clampSetting, hasDuplicateAltRepeat, hasDuplicateLeaderSequence, isKeyPairMember, isValidAltRepeat, isValidKeyOverride, isValidLeaderSequence, normalizeAltRepeat, normalizeKeyCell, normalizeKeyOverride, normalizeLeaderSequence, normalizeTriLayers, sanitizeCommandText } from "./key-model.js";
 
@@ -27,6 +27,11 @@ function migrateConfig(cfg) {
 // profile: Hälfte, für die die Config bestimmt ist (fehlende Tasten und Combos, wie server.py)
 export function validateConfigShape(cfg, profile) {
   if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) throw new Error("Konfiguration muss ein Objekt sein.");
+  const version = cfg.schemaVersion;
+  if (version !== undefined && (!Number.isInteger(version) || version < 0)) throw new Error("'schemaVersion' muss eine ganze Zahl ab 0 sein.");
+  if (version > CONFIG_SCHEMA_VERSION) {
+    throw new Error(`Die Konfiguration hat Schema-Version ${version}, diese App kennt nur bis ${CONFIG_SCHEMA_VERSION}. Bitte die App aktualisieren.`);
+  }
   migrateConfig(cfg);
   if (!Array.isArray(cfg.layers) || cfg.layers.length === 0 || cfg.layers.length > NUM_LAYERS) {
     throw new Error(`'layers' muss 1..${NUM_LAYERS} Ebenen enthalten.`);
@@ -147,6 +152,7 @@ export function validateConfigShape(cfg, profile) {
 // profile liefert den Gerätenamen ohne Eintrag ("Dactyl Keyboard" rechts, "Dactyl Links" links).
 export function normalizeConfig(cfg, profile) {
   if (!cfg || typeof cfg !== "object") cfg = {};
+  cfg.schemaVersion = CONFIG_SCHEMA_VERSION;
   cfg.layers = Array.isArray(cfg.layers)
     ? cfg.layers.slice(0, NUM_LAYERS).map(layer => Array.isArray(layer)
       ? layer.slice(0, NUM_ROWS).map(row => Array.isArray(row) ? row.slice(0, NUM_COLS).map(normalizeKeyCell) : [])

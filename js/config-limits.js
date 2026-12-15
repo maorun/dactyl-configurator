@@ -4,6 +4,10 @@ import * as Dactyl from "./dactyl.js";
 
 export const MAX_COMBOS = 16;
 
+// Version des Config-Formats (wie CONFIG_SCHEMA_VERSION in server_config.py; ein Test vergleicht beide).
+// Die App lehnt eine Config mit höherer Version ab, statt sie still zu verfälschen.
+export const CONFIG_SCHEMA_VERSION = 1;
+
 export const MAX_NAME_LENGTH = 31;
 
 const DEFAULT_HOLD_TAP_MODE = 0;

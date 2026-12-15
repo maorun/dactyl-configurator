@@ -1,0 +1,41 @@
+{
+  "layers": [
+    [
+      [
+        {
+          "tap": "KEY_A"
+        },
+        {
+          "tap": "KEY_B"
+        }
+      ]
+    ]
+  ],
+  "combos": [
+    {
+      "key1": {
+        "r": 2,
+        "c": 1
+      },
+      "key2": {
+        "r": 2,
+        "c": 2
+      },
+      "behavior": "KEY_PRESS",
+      "action": "OSM_LSHIFT"
+    },
+    {
+      "key1": {
+        "r": 2,
+        "c": 3
+      },
+      "key2": {
+        "r": 2,
+        "c": 4
+      },
+      "behavior": "MODIFIER_HOLD",
+      "action": "KEY_LEFT_SHIFT"
+    }
+  ],
+  "schemaVersion": 1
+}

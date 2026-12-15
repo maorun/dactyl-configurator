@@ -1,5 +1,6 @@
 """Validierung, Migration und atomares Speichern der Config und der Layout-Profile."""
 
+import contextlib
 import fcntl
 import json
 import os
@@ -43,6 +44,7 @@ from server_ino import (
 def validate_config(config, side="R"):
     if not isinstance(config, dict) or not isinstance(config.get("layers"), list) or len(config["layers"]) == 0:
         raise ValueError("Ungültige Konfiguration: Muss ein Objekt mit einer nicht-leeren 'layers'-Liste sein.")
+    config_schema_version(config)
     if len(config["layers"]) > NUM_LAYERS:
         raise ValueError(f"Ungültige Konfiguration: maximal {NUM_LAYERS} Ebenen erlaubt.")
     # Jede Ebene muss eine Liste mit höchstens 6 Zeilen à höchstens 7 Spalten sein (kürzer ist erlaubt).
@@ -90,7 +92,9 @@ def validate_config(config, side="R"):
                 raise ValueError(f"Combo-Taste R{key[0]}C{key[1]} existiert auf dieser Hälfte nicht.")
 
 def load_config_for_app(side="R"):
-    """Lokale Nutzer-Config (nicht versioniert) oder, falls nicht vorhanden, die versionierte Vorlage."""
+    """Lokale Nutzer-Config (nicht versioniert) oder, falls nicht vorhanden, die versionierte Vorlage.
+    Migriert beim Lesen. Eine Datei mit neuerer Schema-Version ergibt ValueError (HTTP 400): sie wird weder
+    ersetzt noch durch die Vorlage verdeckt."""
     paths = side_paths(side)
     for path, source in ((paths["config"], "user"), (paths["default"], "default")):
         try:
@@ -117,7 +121,10 @@ def strip_response_metadata(config):
 def save_config_atomic(config, side="R"):
     config = strip_response_metadata(config)
     validate_config(config, side)
-    write_file_atomic(side_paths(side)["config"], json.dumps(config, indent=2))
+    path = side_paths(side)["config"]
+    with config_write_lock(path):
+        refuse_to_overwrite_newer_config(path)
+        write_file_atomic(path, json.dumps(stamp_config(config), indent=2))
 
 def save_config_and_firmware(config, side="R"):
     """Validiert und rendert alles im Speicher, bevor eine Datei geschrieben wird."""
@@ -129,17 +136,19 @@ def save_config_and_firmware(config, side="R"):
     with open(paths["template"], "r", encoding="utf-8") as f:
         # Neue Kennung: ein Flash aus der App überschreibt die Belegung auf der Tastatur immer
         new_ino = render_ino_content(f.read(), config, defaults_id=new_defaults_id(), side=side)
-    sync_firmware_sources()
-    write_files_atomic([(paths["ino"], new_ino), (paths["config"], json.dumps(config, indent=2))])
+    with config_write_lock(paths["config"]):
+        refuse_to_overwrite_newer_config(paths["config"])
+        sync_firmware_sources()
+        write_files_atomic([(paths["ino"], new_ino), (paths["config"], json.dumps(stamp_config(config), indent=2))])
 
 class ProfileConflict(Exception):
     """Die Profildatei hat sich seit dem Lesen geändert (anderes App-Fenster): HTTP 409."""
 
 
-def migrate_config(config):
-    """Ältere Configs: Combos mit MODIFIER_HOLD und One-Shot- oder Caps-Word-Aktion sandten nie etwas.
-    Sie werden zu KEY_PRESS (One-Shot = tippen), statt die ganze Config oder das Profil ungültig zu machen."""
-    if not isinstance(config, dict) or not isinstance(config.get("combos"), list):
+def _migrate_v0_to_v1(config):
+    """Version 0 (Datei ohne schemaVersion): Combos mit MODIFIER_HOLD und One-Shot- oder Caps-Word-Aktion sandten nie
+    etwas. Sie werden zu KEY_PRESS (One-Shot = tippen), statt die ganze Config oder das Profil ungültig zu machen."""
+    if not isinstance(config.get("combos"), list):
         return config
     combos = []
     for cb in config["combos"]:
@@ -148,6 +157,75 @@ def migrate_config(config):
             cb = {**cb, "behavior": "KEY_PRESS"}
         combos.append(cb)
     return {**config, "combos": combos}
+
+
+# Eine Funktion je Versionsschritt: CONFIG_MIGRATIONS[n] hebt eine Config von Version n auf n + 1.
+# Eine Änderung der Bedeutung eines Feldes hängt hier einen Schritt an; CONFIG_SCHEMA_VERSION folgt daraus.
+# js/config-limits.js (CONFIG_SCHEMA_VERSION) muss denselben Wert tragen; ein Test vergleicht beide.
+CONFIG_MIGRATIONS = [_migrate_v0_to_v1]
+CONFIG_SCHEMA_VERSION = len(CONFIG_MIGRATIONS)
+
+
+def config_schema_version(config):
+    """Version einer Config (Wörterbuch). Ohne Feld gilt Version 0. Ungültiger oder neuerer Wert: ValueError."""
+    version = config.get("schemaVersion", 0)
+    # JSON "1.0" ist in JavaScript die Zahl 1: eine ganzzahlige Gleitkommazahl gilt wie dort
+    if isinstance(version, float) and version.is_integer():
+        version = int(version)
+    if not isinstance(version, int) or isinstance(version, bool) or version < 0:
+        raise ValueError("Ungültige Konfiguration: 'schemaVersion' muss eine ganze Zahl ab 0 sein.")
+    if version > CONFIG_SCHEMA_VERSION:
+        raise ValueError(
+            f"Die Konfiguration hat Schema-Version {version}, diese App kennt nur bis {CONFIG_SCHEMA_VERSION}. "
+            "Bitte die App aktualisieren.")
+    return version
+
+
+def migrate_config(config):
+    """Hebt eine gelesene Config (Datei, Backup, Profil) Schritt für Schritt auf CONFIG_SCHEMA_VERSION und trägt sie ein.
+    Kein Wörterbuch: unverändert zurück. Eine neuere oder ungültige Version ergibt ValueError."""
+    if not isinstance(config, dict):
+        return config
+    for step in CONFIG_MIGRATIONS[config_schema_version(config):]:
+        config = step(config)
+    return {**config, "schemaVersion": CONFIG_SCHEMA_VERSION}
+
+
+def refuse_to_overwrite_newer_config(path):
+    """Eine gespeicherte Config mit neuerer Schema-Version darf nicht überschrieben werden: die App zeigt nach dem
+    Lesefehler (HTTP 400) ihre Standard-Belegung, und ein Speichern würde die neuere Datei zerstören (ValueError).
+    Nur eine ganzzahlige Version über CONFIG_SCHEMA_VERSION sperrt; eine ungültige Version lässt sich überschreiben."""
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            stored = json.load(f)
+    except (OSError, ValueError):
+        return
+    version = stored.get("schemaVersion") if isinstance(stored, dict) else None
+    if isinstance(version, float) and version.is_integer():
+        version = int(version)
+    if isinstance(version, int) and not isinstance(version, bool) and version > CONFIG_SCHEMA_VERSION:
+        raise ValueError(
+            f"Die gespeicherte Konfiguration hat Schema-Version {version}, diese App kennt nur bis "
+            f"{CONFIG_SCHEMA_VERSION}, und bleibt unverändert. Bitte die App aktualisieren.")
+
+
+@contextlib.contextmanager
+def config_write_lock(path):
+    """Sperrt Prüfen und Schreiben der Config einer Hälfte: ein zweiter Prozess ersetzt die Datei nicht dazwischen.
+    Die Sperre liegt auf dem Ordner der Datei und legt keine Datei an (Listen des Datenordners bleiben gleich)."""
+    folder = os.path.dirname(os.path.abspath(path))
+    os.makedirs(folder, exist_ok=True)
+    fd = os.open(folder, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def stamp_config(config):
+    """Config zum Schreiben: trägt die aktuelle Version ein. Schreiben migriert nicht (eine alte Form bleibt ungültig)."""
+    return {**config, "schemaVersion": CONFIG_SCHEMA_VERSION}
 
 
 def validate_profile_entry(entry, idx, names, side="R"):
@@ -168,7 +246,7 @@ def validate_profile_entry(entry, idx, names, side="R"):
     except ValueError as err:
         raise ValueError(f"Profil '{name}': {err}") from err
     names.add(name.casefold())
-    return {"name": name, "savedAt": saved_at, "config": config}
+    return {"name": name, "savedAt": saved_at, "config": stamp_config(config)}
 
 def profile_revision(data):
     rev = data.get("revision", 0) if isinstance(data, dict) else 0
@@ -203,9 +281,13 @@ def load_profiles(side="R"):
             skipped.append(f"Profil {idx}: maximal {MAX_PROFILES} Profile erlaubt.")
             continue
         # Nur beim Laden migrieren; ein POST mit der alten Form wird abgelehnt (wie /api/config)
-        if isinstance(entry, dict):
-            entry = {**entry, "config": migrate_config(strip_response_metadata(entry.get("config")))}
         try:
+            if isinstance(entry, dict):
+                try:
+                    entry = {**entry, "config": migrate_config(strip_response_metadata(entry.get("config")))}
+                except ValueError as err:
+                    # Neuere Schema-Version: die Meldung nennt das Profil, wie bei validate_profile_entry
+                    raise ValueError(f"Profil '{entry.get('name')}': {err}") from err
             result.append(validate_profile_entry(entry, idx, names, side))
         except ValueError as err:
             skipped.append(str(err))

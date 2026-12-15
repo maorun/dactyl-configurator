@@ -2334,7 +2334,7 @@ class TestServerAndCodegen(unittest.TestCase):
         self.assertEqual([c["behavior"] for c in migrated["combos"]], ["KEY_PRESS", "MODIFIER_HOLD"])
         self.assertEqual(cfg["combos"][0]["behavior"], "MODIFIER_HOLD")     # nicht in-place
         server.validate_config(migrated)
-        self.assertEqual(server.migrate_config({"layers": []}), {"layers": []})
+        self.assertEqual(server.migrate_config({"layers": []}), {"layers": [], "schemaVersion": server.CONFIG_SCHEMA_VERSION})
         # Firmware-Namen (ACT_OSM_*, ACT_CAPS_WORD) gelten wie die App-Namen
         for action in ("ACT_OSM_LSHIFT", "ACT_CAPS_WORD", "ACT_REPEAT", "ACT_ALT_REPEAT"):
             raw = {**cb, "action": action}
@@ -2364,6 +2364,152 @@ class TestServerAndCodegen(unittest.TestCase):
                     server.save_config_atomic(cfg)
             finally:
                 server.CONFIG_FILE, server.PROFILES_FILE = old
+
+    def test_schema_version_migrates_each_older_version_to_the_reference(self):
+        import server_config
+        base = os.path.join(ROOT_DIR, "tests", "config_schema")
+        with open(os.path.join(base, "current.json"), encoding="utf-8") as f:
+            reference = json.load(f)
+        with open(os.path.join(base, "v0.json"), encoding="utf-8") as f:
+            v0 = json.load(f)
+        self.assertNotIn("schemaVersion", v0)
+        self.assertEqual(reference["schemaVersion"], server.CONFIG_SCHEMA_VERSION)
+        self.assertEqual(server.CONFIG_SCHEMA_VERSION, len(server.CONFIG_MIGRATIONS))
+        # Datei ohne Version und Datei mit ausdrücklicher Version 0 ergeben dieselbe Referenz
+        self.assertEqual(server.migrate_config(v0), reference)
+        self.assertEqual(server.migrate_config({**v0, "schemaVersion": 0}), reference)
+        # Eine Datei der aktuellen Version bleibt gleich
+        self.assertEqual(server.migrate_config(reference), reference)
+        self.assertNotIn("schemaVersion", v0)       # nicht in-place
+        # Mit einem weiteren Schritt läuft jede ältere Version durch alle folgenden Schritte
+        steps = list(server.CONFIG_MIGRATIONS) + [lambda c: {**c, "extra": c.get("extra", 0) + 1}]
+        with mock.patch.object(server_config, "CONFIG_MIGRATIONS", steps), \
+                mock.patch.object(server_config, "CONFIG_SCHEMA_VERSION", len(steps)):
+            for old in (None, 0, 1):
+                with self.subTest(old=old):
+                    src = {**v0} if old is None else {**v0, "schemaVersion": old}
+                    out = server.migrate_config(src)
+                    self.assertEqual(out["schemaVersion"], 2)
+                    self.assertEqual(out["extra"], 1)
+                    # Version 1 hat den Schritt 0 -> 1 schon hinter sich: er läuft nicht noch einmal
+                    self.assertEqual(out["combos"][0]["behavior"], "MODIFIER_HOLD" if old == 1 else "KEY_PRESS")
+            self.assertEqual(server.migrate_config({**reference, "extra": 5})["extra"], 6)
+
+    def test_schema_version_rejects_invalid_and_newer_versions(self):
+        cfg = {"layers": [[[{"tap": "KEY_A"}]]]}
+        newer = server.CONFIG_SCHEMA_VERSION + 1
+        for bad in (newer, "1", 1.5, -1, True, None):
+            with self.subTest(version=bad):
+                with self.assertRaises(ValueError):
+                    server.migrate_config({**cfg, "schemaVersion": bad})
+                with self.assertRaises(ValueError):
+                    server.validate_config({**cfg, "schemaVersion": bad})
+        server.validate_config({**cfg, "schemaVersion": server.CONFIG_SCHEMA_VERSION})
+
+    def test_save_never_overwrites_a_stored_config_of_a_newer_version(self):
+        import contextlib
+        import server_config
+        cfg = {"layers": [[[{"tap": "KEY_A"}]]]}
+        newer = {**cfg, "schemaVersion": server.CONFIG_SCHEMA_VERSION + 1}
+        with tempfile.TemporaryDirectory() as tmp:
+            old = server.CONFIG_FILE
+            server.CONFIG_FILE = os.path.join(tmp, "c.json")
+            try:
+                with open(server.CONFIG_FILE, "w", encoding="utf-8") as f:
+                    json.dump(newer, f)
+                with self.assertRaises(ValueError):
+                    server.save_config_atomic(cfg)
+                with self.assertRaises(ValueError):
+                    server.save_config_and_firmware(cfg)
+                with open(server.CONFIG_FILE, encoding="utf-8") as f:
+                    self.assertEqual(json.load(f), newer)
+                # Eine ungültige Version (kein Text, keine Zahl) blockiert das Speichern nicht: sie ist nicht "neuer"
+                for bad in ("x", -1, 1.5, True, None):
+                    with open(server.CONFIG_FILE, "w", encoding="utf-8") as f:
+                        json.dump({**cfg, "schemaVersion": bad}, f)
+                    server.save_config_atomic(cfg)
+                    with open(server.CONFIG_FILE, encoding="utf-8") as f:
+                        self.assertEqual(json.load(f)["schemaVersion"], server.CONFIG_SCHEMA_VERSION)
+                # Die Prüfung und das Schreiben laufen unter der Sperre der Config-Datei
+                with open(server.CONFIG_FILE, "w", encoding="utf-8") as f:
+                    json.dump(cfg, f)
+                locked = []
+                real = server_config.config_write_lock
+
+                @contextlib.contextmanager
+                def spy(path):
+                    with real(path):
+                        locked.append(path)
+                        yield
+                with mock.patch.object(server_config, "config_write_lock", spy):
+                    server.save_config_atomic(cfg)
+                self.assertEqual(locked, [server.CONFIG_FILE])
+                # Eine unlesbare Datei blockiert das Speichern nicht
+                with open(server.CONFIG_FILE, "w", encoding="utf-8") as f:
+                    f.write("{kaputt")
+                server.save_config_atomic(cfg)
+            finally:
+                server.CONFIG_FILE = old
+
+    def test_schema_version_accepts_an_integral_float_like_the_app(self):
+        cfg = {"layers": [[[{"tap": "KEY_A"}]]]}
+        self.assertEqual(server.migrate_config(json.loads('{"layers": [[[{"tap": "KEY_A"}]]], "schemaVersion": 1.0}'))
+                         ["schemaVersion"], server.CONFIG_SCHEMA_VERSION)
+        for bad in (1.5, float(server.CONFIG_SCHEMA_VERSION + 1)):
+            with self.assertRaises(ValueError):
+                server.migrate_config({**cfg, "schemaVersion": bad})
+
+    def test_schema_version_is_written_to_config_profile_and_backup(self):
+        cfg = {"layers": [[[{"tap": "KEY_A"}]]]}
+        with tempfile.TemporaryDirectory() as tmp:
+            old = (server.CONFIG_FILE, server.PROFILES_FILE, server.BACKUP_DIR)
+            server.CONFIG_FILE = os.path.join(tmp, "c.json")
+            server.PROFILES_FILE = os.path.join(tmp, "p.json")
+            server.BACKUP_DIR = os.path.join(tmp, "b")
+            try:
+                server.save_config_atomic(cfg)
+                with open(server.CONFIG_FILE, encoding="utf-8") as f:
+                    self.assertEqual(json.load(f)["schemaVersion"], server.CONFIG_SCHEMA_VERSION)
+                self.assertEqual(server.load_config_for_app("R")["schemaVersion"], server.CONFIG_SCHEMA_VERSION)
+                server.save_profiles_atomic({"revision": 0, "profiles": [{"name": "A", "savedAt": "", "config": cfg}]})
+                with open(server.PROFILES_FILE, encoding="utf-8") as f:
+                    self.assertEqual(json.load(f)["profiles"][0]["config"]["schemaVersion"], server.CONFIG_SCHEMA_VERSION)
+                name = server.create_backup(cfg, "R", "flash")
+                with open(os.path.join(server.side_paths("R")["backups"], name), encoding="utf-8") as f:
+                    self.assertEqual(json.load(f)["config"]["schemaVersion"], server.CONFIG_SCHEMA_VERSION)
+                # Dieselbe Belegung mit und ohne Version ist kein neues Backup
+                self.assertIsNone(server.create_backup({**cfg, "schemaVersion": server.CONFIG_SCHEMA_VERSION}, "R", "flash"))
+            finally:
+                server.CONFIG_FILE, server.PROFILES_FILE, server.BACKUP_DIR = old
+
+    def test_stored_files_without_or_with_newer_version_on_read(self):
+        cfg = {"layers": [[[{"tap": "KEY_A"}]]]}
+        newer = {**cfg, "schemaVersion": server.CONFIG_SCHEMA_VERSION + 1}
+        with tempfile.TemporaryDirectory() as tmp:
+            old = (server.CONFIG_FILE, server.PROFILES_FILE, server.BACKUP_DIR)
+            server.CONFIG_FILE = os.path.join(tmp, "c.json")
+            server.PROFILES_FILE = os.path.join(tmp, "p.json")
+            server.BACKUP_DIR = os.path.join(tmp, "b")
+            try:
+                with open(server.PROFILES_FILE, "w", encoding="utf-8") as f:
+                    json.dump({"profiles": [{"name": "Alt", "savedAt": "", "config": cfg},
+                                            {"name": "Neu", "savedAt": "", "config": newer}]}, f)
+                loaded = server.load_profiles("R")
+                self.assertEqual([p["name"] for p in loaded["profiles"]], ["Alt"])
+                self.assertEqual(loaded["profiles"][0]["config"]["schemaVersion"], server.CONFIG_SCHEMA_VERSION)
+                self.assertEqual(len(loaded["skipped"]), 1)
+                self.assertIn("Neu", loaded["skipped"][0])
+                folder = server.side_paths("R")["backups"]
+                os.makedirs(folder)
+                for n, c in ((1, cfg), (2, newer)):
+                    with open(os.path.join(folder, f"backup-00000{n}-20260101-000000-000.json"), "w", encoding="utf-8") as f:
+                        json.dump({"created": n, "savedAt": "", "reason": "sync", "config": c}, f)
+                result = server.load_backups("R")
+                self.assertEqual(len(result["backups"]), 1)
+                self.assertEqual(result["backups"][0]["config"]["schemaVersion"], server.CONFIG_SCHEMA_VERSION)
+                self.assertEqual(result["skipped"], 1)
+            finally:
+                server.CONFIG_FILE, server.PROFILES_FILE, server.BACKUP_DIR = old
 
     def test_main_js_starts_bundled_server_with_data_dir(self):
         root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
@@ -3199,9 +3345,9 @@ class TestServerHttp(unittest.TestCase):
         right = {"layers": [[[{"tap": "KEY_P"}]]]}
         self.assertEqual(self.request("POST", "/api/config?side=L", body=json.dumps(left), headers=origin)[0], 200)
         self.assertEqual(self.request("POST", "/api/config?side=R", body=json.dumps(right), headers=origin)[0], 200)
-        self.assertEqual(json.loads(self.request("GET", "/api/config?side=L")[1]), dict(left, source="user"))
-        self.assertEqual(json.loads(self.request("GET", "/api/config?side=R")[1]), dict(right, source="user"))
-        self.assertEqual(json.loads(self.request("GET", "/api/config")[1]), dict(right, source="user"))  # ohne side = rechts
+        self.assertEqual(json.loads(self.request("GET", "/api/config?side=L")[1]), dict(left, source="user", schemaVersion=server.CONFIG_SCHEMA_VERSION))
+        self.assertEqual(json.loads(self.request("GET", "/api/config?side=R")[1]), dict(right, source="user", schemaVersion=server.CONFIG_SCHEMA_VERSION))
+        self.assertEqual(json.loads(self.request("GET", "/api/config")[1]), dict(right, source="user", schemaVersion=server.CONFIG_SCHEMA_VERSION))  # ohne side = rechts
         for method, path in (("GET", "/api/config?side=X"), ("POST", "/api/config?side=X"), ("POST", "/api/save_and_flash?side=X")):
             status, data = self.request(method, path, body=json.dumps(left) if method == "POST" else None, headers=origin)
             self.assertEqual(status, 400, path)
@@ -3334,7 +3480,7 @@ class TestServerHttp(unittest.TestCase):
         self.assertEqual(status, 200)
         status, data = self.request("GET", "/api/config")
         self.assertEqual(status, 200)
-        self.assertEqual(json.loads(data), dict(cfg, source="user"))
+        self.assertEqual(json.loads(data), dict(cfg, source="user", schemaVersion=server.CONFIG_SCHEMA_VERSION))
 
     def test_post_config_does_not_persist_source_metadata(self):
         cfg = {"layers": [[[{"tap": "KEY_B"}]]], "source": "default"}
@@ -3343,6 +3489,31 @@ class TestServerHttp(unittest.TestCase):
         with open(server.CONFIG_FILE, encoding="utf-8") as f:
             self.assertNotIn("source", json.load(f))
         self.assertEqual(json.loads(self.request("GET", "/api/config")[1])["source"], "user")
+
+    def test_config_with_newer_schema_version_gives_http_400(self):
+        origin = {"Origin": "http://localhost:8088"}
+        newer = {"layers": [[[{"tap": "KEY_A"}]]], "schemaVersion": server.CONFIG_SCHEMA_VERSION + 1}
+        # POST: abgelehnt, nichts geschrieben
+        before = os.path.exists(server.CONFIG_FILE)
+        status, body = self.request("POST", "/api/config", body=json.dumps(newer), headers=origin)
+        self.assertEqual(status, 400)
+        self.assertIn("Schema-Version", json.loads(body)["error"])
+        self.assertEqual(os.path.exists(server.CONFIG_FILE), before)
+        for path in ("/api/save_and_flash", "/api/compile_ota", "/api/backups"):
+            self.assertEqual(self.request("POST", path + "?side=R", body=json.dumps(newer), headers=origin)[0], 400, path)
+        # GET: eine Datei mit neuerer Version wird nicht durch die Vorlage ersetzt
+        with open(server.CONFIG_FILE, "w", encoding="utf-8") as f:
+            json.dump(newer, f)
+        status, body = self.request("GET", "/api/config?side=R")
+        self.assertEqual(status, 400)
+        self.assertIn("Schema-Version", json.loads(body)["error"])
+        # Datei ohne Version: GET migriert und trägt die aktuelle Version ein
+        with open(server.CONFIG_FILE, "w", encoding="utf-8") as f:
+            json.dump({"layers": [[[{"tap": "KEY_A"}]]]}, f)
+        status, body = self.request("GET", "/api/config?side=R")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["schemaVersion"], server.CONFIG_SCHEMA_VERSION)
+        os.remove(server.CONFIG_FILE)
 
     def test_layout_profiles_per_side_roundtrip(self):
         origin = {"Origin": "http://localhost:8088"}
@@ -3362,9 +3533,10 @@ class TestServerHttp(unittest.TestCase):
             self.assertEqual(self.request("POST", "/api/profiles?side=L", body=json.dumps(left), headers=origin)[0], 200)
             got = json.loads(self.request("GET", "/api/profiles?side=R")[1])
             # "source" ist Server-Metadatum und wird nicht im Profil gespeichert
-            self.assertEqual(got["profiles"][0]["config"], {"layers": [[[{"tap": "KEY_P"}]]]})
+            self.assertEqual(got["profiles"][0]["config"], {"layers": [[[{"tap": "KEY_P"}]]], "schemaVersion": server.CONFIG_SCHEMA_VERSION})
             self.assertEqual(got["revision"], 1)
-            self.assertEqual(json.loads(self.request("GET", "/api/profiles?side=L")[1])["profiles"], left["profiles"])
+            self.assertEqual(json.loads(self.request("GET", "/api/profiles?side=L")[1])["profiles"],
+                             [{**left["profiles"][0], "config": {**left["profiles"][0]["config"], "schemaVersion": server.CONFIG_SCHEMA_VERSION}}])
             # Zweites Fenster mit veraltetem Stand (Revision 0): HTTP 409, die gespeicherte Liste bleibt
             stale = {"revision": 0, "profiles": []}
             self.assertEqual(self.request("POST", "/api/profiles?side=R", body=json.dumps(stale), headers=origin)[0], 409)
@@ -3507,7 +3679,7 @@ class TestServerHttp(unittest.TestCase):
             self.assertEqual(server.load_backups("L"), {"backups": [], "skipped": 0})
             # Eine zurückgestellte Uhr sperrt keine Backups, und das neue Backup bleibt das neueste
             self.assertIsNotNone(server.create_backup(a, "R", "sync", now=t))
-            self.assertEqual(server.load_backups("R")["backups"][0]["config"], {"layers": [[[{"tap": "KEY_A"}]]]})
+            self.assertEqual(server.load_backups("R")["backups"][0]["config"], {"layers": [[[{"tap": "KEY_A"}]]], "schemaVersion": server.CONFIG_SCHEMA_VERSION})
             with self.assertRaises(ValueError):
                 server.create_backup({"layers": []}, "R", "sync", now=t)
             with self.assertRaises(ValueError):
@@ -3670,7 +3842,7 @@ class TestServerHttp(unittest.TestCase):
             data = json.loads(self.request("GET", "/api/backups?side=L")[1])
             self.assertEqual(len(data["backups"]), 1)
             self.assertEqual(data["skipped"], 2)
-            self.assertEqual(data["backups"][0]["config"], {"layers": [[[{"tap": "KEY_Q"}]]]})
+            self.assertEqual(data["backups"][0]["config"], {"layers": [[[{"tap": "KEY_Q"}]]], "schemaVersion": server.CONFIG_SCHEMA_VERSION})
         finally:
             restore()
 
@@ -3687,7 +3859,7 @@ class TestServerHttp(unittest.TestCase):
             self.assertEqual((status, json.loads(body)), (200, {"success": True, "created": False}))
             backups = json.loads(self.request("GET", "/api/backups?side=R")[1])["backups"]
             self.assertEqual(len(backups), 1)
-            self.assertEqual(backups[0]["config"], cfg)
+            self.assertEqual(backups[0]["config"], dict(cfg, schemaVersion=server.CONFIG_SCHEMA_VERSION))
             self.assertEqual(backups[0]["reason"], "sync")
             self.assertTrue(backups[0]["id"].startswith("backup-"))
             self.assertEqual(self.request("POST", "/api/backups?side=R", body=json.dumps({"layers": []}), headers=origin)[0], 400)
@@ -3768,7 +3940,7 @@ class TestServerHttp(unittest.TestCase):
             self.assertEqual(status, 200)
             self.assertEqual(seen["backups"], 1)
             backup = server.load_backups("L")["backups"][0]
-            self.assertEqual((backup["reason"], backup["config"]), ("flash", cfg))
+            self.assertEqual((backup["reason"], backup["config"]), ("flash", dict(cfg, schemaVersion=server.CONFIG_SCHEMA_VERSION)))
             # Ein fehlgeschlagenes Backup hält den Flash nicht auf
             with mock.patch.object(server, "create_backup", side_effect=OSError("Platte voll")):
                 status, _ = self.request("POST", "/api/save_and_flash?side=L", body=json.dumps(cfg),

@@ -257,15 +257,6 @@ Rules for this file:
 - **Goal:** Add the actions `DF_0` .. `DF_7` with free codes. A press sets the base layer of both halves through the layer sync and stores it in the NVS key `df_layer`. Transparent keys fall back to this base layer. `TG_0` and `CLEAR_STATE` keep the base layer. Increase `DACTYL_FW_VERSION`.
 - **Acceptance test:** `firmware/tests/test_layers.cpp` checks the fallback after `DF_2`, the NVS value after a restart and the layer sync to the other half. `tests/test_app_logic.js` checks the layer graph of `lintLayouts` with a `DF_n` key.
 
-### Schema version for the config files (`configSchemaVersion`)
-
-- **Rank:** Maintenance model. Total 21/40 (reach 6, safety 7, speed 4, unblocks 4). Effort M. Estimate.
-- **Area:** tech-debt, server, app.
-- **Code:** `server.py` (`/api/config`, config validation, backups, profiles), `js/config-model.js` (normalization), `default_config.json`, `default_config_left.json`.
-- **Problem:** The config files have no version. The normalization fills missing fields with defaults on each load, also for old backups and profiles. A field that changes its meaning cannot be migrated, because the code cannot see which format a file has.
-- **Goal:** Add the field `schemaVersion` to each config, backup and profile. Add one list of migration functions in `server.py`, one for each version step. The server migrates a file on read and writes the current version. The app rejects a config with a higher version than it knows.
-- **Acceptance test:** `tests/test_server.py` migrates a file without a version and a file of each older version and compares the result with a reference file. A test checks that a file with a higher version gives HTTP 400.
-
 ## Priority 4
 
 ### Image export of a layer (`layoutImageExport`)

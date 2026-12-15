@@ -462,7 +462,12 @@ async function loadSavedConfigFromServer() {
     const profile = SIDE_PROFILES[side];
     try {
       const res = await fetch(`/api/config?side=${side}`);
-      if (!res.ok) continue;
+      if (!res.ok) {
+        // 400: z. B. eine Config mit neuerer Schema-Version; die Meldung des Servers sagt, was zu tun ist
+        const err = res.status === 400 ? await res.json().catch(() => null) : null;
+        if (err && err.error) showToast(`⚠️ Gespeicherte Konfiguration der ${profile.label}: ${err.error} Standard wird verwendet.`, 9000);
+        continue;
+      }
       const data = await res.json();
       if (!data || !data.layers || data.layers.length === 0) continue;
       try {

@@ -177,7 +177,13 @@ class ConfiguratorHandler(http.server.SimpleHTTPRequestHandler):
             if side is None:
                 self.send_json(400, {"success": False, "error": "Ungültiger Parameter 'side' (L oder R)."})
                 return
-            self.send_json(200, load_config_for_app(side))
+            try:
+                config = load_config_for_app(side)
+            except ValueError as err:
+                # Neuere Schema-Version: nicht still durch die Vorlage ersetzen, die App muss aktualisiert werden
+                self.send_json(400, {"success": False, "error": str(err)})
+                return
+            self.send_json(200, config)
             return
 
         if path == "/api/profiles":

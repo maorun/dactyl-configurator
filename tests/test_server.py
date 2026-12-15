@@ -3298,8 +3298,43 @@ class TestServerHttp(unittest.TestCase):
         conn.request(method, path, body=body, headers=hdrs)
         resp = conn.getresponse()
         data = resp.read()
+        self.last_headers = {k.lower(): v for k, v in resp.getheaders()}
         conn.close()
         return resp.status, data
+
+    def assert_security_headers(self, label):
+        h = self.last_headers
+        self.assertEqual(h.get("x-content-type-options"), "nosniff", label)
+        self.assertEqual(h.get("referrer-policy"), "no-referrer", label)
+        csp = h.get("content-security-policy", "")
+        self.assertIn("default-src 'self'", csp, label)
+        self.assertIn("script-src 'self'", csp, label)
+        self.assertNotRegex(csp, r"script-src[^;]*'unsafe-(inline|eval)'", label)
+        self.assertIn("object-src 'none'", csp, label)
+        self.assertIn("frame-ancestors 'none'", csp, label)
+        self.assertEqual(h.get("content-security-policy"), server.CONTENT_SECURITY_POLICY, label)
+
+    def test_security_headers_on_html_js_css_and_json(self):
+        for path in ("/index.html", "/app.js", "/js/side-profiles.js", "/style.css", "/api/status", "/api/config?side=R"):
+            with self.subTest(path=path):
+                self.assertEqual(self.request("GET", path)[0], 200)
+                self.assert_security_headers(path)
+
+    def test_security_headers_on_errors_and_head(self):
+        self.assertEqual(self.request("GET", "/server.py")[0], 404)
+        self.assert_security_headers("404")
+        self.assertEqual(self.request("GET", "/api/config", headers={"Host": "evil.example:8088"})[0], 403)
+        self.assert_security_headers("403")
+        self.assertEqual(self.request("GET", "/api/config?side=X")[0], 400)
+        self.assert_security_headers("400")
+        self.assertEqual(self.request("HEAD", "/index.html")[0], 200)
+        self.assert_security_headers("HEAD")
+
+    def test_security_headers_on_post_responses(self):
+        status, _ = self.request("POST", "/api/config?side=R", body=b"null",
+                                 headers={"Content-Type": "application/json", "Content-Length": "4"})
+        self.assertEqual(status, 400)
+        self.assert_security_headers("POST")
 
     def test_get_rejects_foreign_host(self):
         status, _ = self.request("GET", "/api/config", headers={"Host": "evil.example:8088"})
@@ -3390,6 +3425,7 @@ class TestServerHttp(unittest.TestCase):
         finally:
             server.save_config_and_firmware, server.flash_firmware = old
         self.assertEqual(status, 200)
+        self.assert_security_headers("NDJSON flash")
         events = [json.loads(line) for line in data.decode("utf-8").splitlines()]
         self.assertEqual(seen["side"], "L")
         self.assertEqual(events[0], {"type": "log", "stage": "compile", "line": "Sketch uses 1 bytes"})
@@ -4050,6 +4086,7 @@ class TestServerHttp(unittest.TestCase):
             status, data = self.request("POST", "/api/compile_ota?side=L&stream=1", body=json.dumps({"layers": [[]]}),
                                         headers={"Origin": "http://localhost:8088"})
             self.assertEqual(status, 200)
+            self.assert_security_headers("NDJSON compile_ota")
             events = [json.loads(line) for line in data.decode("utf-8").splitlines()]
             self.assertTrue(any(e.get("stage") == "compile" for e in events))
             self.assertTrue(any(e.get("stage") == "sign" for e in events))

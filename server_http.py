@@ -43,6 +43,20 @@ APP_MODULES = ("matrix-constants", "dactyl", "state", "actions", "keycodes", "co
 STATIC_ALLOWLIST.update({f"/js/{name}.js": f"js/{name}.js" for name in APP_MODULES})
 
 
+# Zweite Verteidigungslinie gegen HTML-Einschleusung. Skripte nur von der eigenen Herkunft (kein inline, kein eval).
+# style-src erlaubt 'unsafe-inline': index.html enthält style-Attribute. Web Bluetooth und Web Serial
+# unterliegen keiner CSP-Direktive.
+CONTENT_SECURITY_POLICY = (
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+    "connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+)
+SECURITY_HEADERS = (
+    ("Content-Security-Policy", CONTENT_SECURITY_POLICY),
+    ("X-Content-Type-Options", "nosniff"),
+    ("Referrer-Policy", "no-referrer"),
+)
+
+
 class ConfiguratorHandler(http.server.SimpleHTTPRequestHandler):
     # Der Server bleibt bewusst single-threaded (Flash-Vorgänge laufen nie parallel).
     # Ein Client, der nach den Headern stockt, darf ihn daher nicht dauerhaft blockieren.
@@ -55,6 +69,8 @@ class ConfiguratorHandler(http.server.SimpleHTTPRequestHandler):
         self.send_header('Cache-Control', 'no-cache, no-store, must-revalidate')
         self.send_header('Pragma', 'no-cache')
         self.send_header('Expires', '0')
+        for name, value in SECURITY_HEADERS:
+            self.send_header(name, value)
         super().end_headers()
 
     def send_json(self, status, payload):

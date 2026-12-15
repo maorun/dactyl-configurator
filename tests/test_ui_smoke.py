@@ -247,6 +247,31 @@ class UiSmokeTest(unittest.TestCase):
         self.assertTrue(any("/js/editor.js" in line and " 404 " in line for line in refused), refused)
         self.assertNotRegex(dom, r'<div class="key-cap[^"]*"[^>]*data-side="R"', "Die Seite darf ohne js/editor.js nicht starten")
 
+    def test_page_sends_csp_and_starts_without_violation(self):
+        """Jede Antwort trägt die CSP; die Seite startet unter ihr ohne Console-Fehler (eine Verletzung meldet Chrome als ERROR:CONSOLE)."""
+        import http.client
+        with RunningServer(ROOT) as srv:
+            conn = http.client.HTTPConnection("127.0.0.1", srv.port, timeout=5)
+            conn.request("GET", "/index.html", headers={"Host": "localhost:%d" % srv.port})
+            resp = conn.getresponse()
+            resp.read()
+            self.assertIn("default-src 'self'", resp.getheader("Content-Security-Policy", ""))
+            conn.close()
+            dom, stderr = load_page(find_chrome(), srv.port)
+        self.assertEqual(console_problems(stderr), [])
+        self.assertNotIn("Content Security Policy", stderr)
+        self.assertEqual(active_layers(dom), ["0"])
+
+    def test_csp_blocks_an_inline_script(self):
+        """Kontrolle: ein eingeschleustes Inline-Skript läuft nicht und erzeugt eine CSP-Meldung in der Console."""
+        def mutate(tmp):
+            path = os.path.join(tmp, "index.html")
+            write_text(path, read_text(path).replace("</body>", "<script>document.title='pwned'</script></body>"))
+        dom, problems, _, stderr = self._broken_copy(mutate)
+        # Hauptprüfung: das Skript lief nicht. Die Console-Meldung nennt Chrome je nach Version anders.
+        self.assertNotIn("<title>pwned", dom)
+        self.assertRegex(stderr, r"Content Security Policy|Refused to execute", stderr[-2000:])
+
     def test_page_loads_only_app_js_as_module(self):
         """index.html bindet genau ein Skript ein: app.js als Modul; alle anderen laden über import."""
         html = read_text(os.path.join(ROOT, "index.html"))

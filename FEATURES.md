@@ -1070,6 +1070,14 @@ Rules for this file:
 - Only the last `HISTORY_MAX_DAYS` (60) days stay (`trimTypingHistory`). The trim runs when a new day starts. `sanitizeTypingHistory` accepts only real dates up to two days ahead and canonical WPM keys (`0`..`500`, no leading zero). `serializeTypingStats` writes the field `history` into the existing `localStorage` key of the half. `sanitizeTypingHistory` drops invalid days and values; a corrupt value gives an empty history and no error. The reset button clears it with the other counters; its dialog names the history.
 - The heatmap panel shows a bar chart `#typingHistoryChart` (keys per day of the edited half; the tooltip names `Backspace` and the median WPM). `exportKeyPressStatsJson` adds `history: [{ side, day, keys, backspaces, medianWpm }]` (same `version` 1; the file still holds no text and no key sequence).
 
+### Type check of the own JavaScript (`tsCheck`)
+
+- `npm run typecheck` (`scripts/typecheck.sh`) runs `tsc` with `tsconfig.json` (`allowJs`, `noEmit`, `checkJs: false`). Only a file that starts with `// @ts-check` is checked. The TypeScript version (`TS_VERSION` in `scripts/typecheck.sh`) loads with `npx` at each run (no lock file and no hash check; a registry outage fails the CI step, an accepted risk for a dev tool); `package.json` stays free of dependencies, the app has no build step, and `tsc` writes no file.
+- Checked modules: `js/keycodes.js`, `js/config-model.js`, `js/config-limits.js`, `js/combo-model.js`, `js/key-model.js`, `js/macro-model.js`, `js/device-lines.js`, `js/timing-advisor.js`, `js/layer-ops.js` (the DOM-free modules). Add the marker to the next module together with the types that it needs.
+- `types/config.d.ts` holds `Config`, `Settings` and `KeyCell`. Use them in JSDoc (`@param {import("../types/config").Config} config`). `tsconfig.json` is not strict and has no `DOM` library, so a DOM global in a checked module fails. A parameter or return type `any` is not checked: type a function before you rely on `tsc` for its fields. `Config.combos`, `keyOverrides`, `leaderSequences`, `altRepeats` and `macros` are still `any[]`; `tsc` finds no unknown field there. `tests/test_app_logic.js` compares the fields of `Settings` and `KeyCell` with the output of `normalizeConfig` and `normalizeKeyCell`.
+- The script then checks the fixture `tests/ts_fixtures/unknown_property.js`. `tsc` must reject it with `TS2339` for `tapTerm`; otherwise the step fails and the check is blind.
+- CI runs `npm run typecheck` in the job "Unit Tests & Code Validation" (step "Type Check (tsc)"). `tests/test_app_logic.js` checks the markers, the version pin, the fixture and the CI step.
+
 ### Shell and Python lint (`lintCi`)
 
 - CI runs `shellcheck` (`shellcheck-py==0.10.0.1`) on `scripts/*.sh` and `firmware/tests/*.sh`, and `ruff check server*.py scripts tests` (`ruff==0.8.6`), in the job "Unit Tests & Code Validation". Both versions are pinned in `.github/workflows/tests.yml`.

@@ -1,3 +1,4 @@
+// @ts-check
 // Timing-Empfehlung (ohne DOM): Halte- und Combo-Zeiten aus Messungen, Messung je Taste, Tastenaufnahme.
 
 import { isValidIndex, keyTapTerm, keyToNumericActions } from "./keycodes.js";
@@ -151,6 +152,7 @@ const TIMING_MIN_KEY_HOLDS = 10;
 
 const TIMING_PER_KEY_DIFF_MS = 25;
 
+/** @param {any} samples @param {import("../types/config").Config | null | undefined} config @param {any} profile */
 export function computePerKeyTimingSuggestions(samples, config, profile) {
   const layers = config && Array.isArray(config.layers) ? config.layers : [];
   const global = clampSetting("tappingTermMs", config && config.settings && config.settings.tappingTermMs !== undefined ? config.settings.tappingTermMs : 200);
@@ -179,6 +181,7 @@ export function computePerKeyTimingSuggestions(samples, config, profile) {
 }
 
 // Trägt die Vorschläge als tapTerm in die Tasten ein; Rückgabe: die geänderten Zellen { l, r, c, old } für das Rückgängigmachen
+/** @param {import("../types/config").Config} config @param {any} suggestions */
 export function applyPerKeyTimingSuggestions(config, suggestions) {
   const changed = [];
   for (const sug of Array.isArray(suggestions) ? suggestions : []) {
@@ -192,6 +195,7 @@ export function applyPerKeyTimingSuggestions(config, suggestions) {
   return changed;
 }
 
+/** @param {import("../types/config").Config} config @param {{ l: number, r: number, c: number, old: number | undefined }[]} changed */
 export function revertPerKeyTimingSuggestions(config, changed) {
   for (const ch of changed) {
     const cell = config.layers[ch.l] && config.layers[ch.l][ch.r] && config.layers[ch.l][ch.r][ch.c];

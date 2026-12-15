@@ -43,6 +43,11 @@ jobs:
           shellcheck scripts/*.sh firmware/tests/*.sh
           ruff check server*.py dactyl_actions.py scripts tests
 
+      # Typprüfung der Module mit "// @ts-check" (TypeScript-Version in scripts/typecheck.sh, nur Entwicklungswerkzeug)
+      - name: Type Check (tsc)
+        run: |
+          npm run typecheck
+
       - name: Run Configurator Logic Unit Tests (Node)
         run: |
           node tests/test_app_logic.js

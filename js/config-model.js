@@ -1,3 +1,4 @@
+// @ts-check
 // Config-Modell (ohne DOM)
 // Grenzen, Validierung und Normalisierung der Config. Weitere Bereiche: combo-model, device-lines, timing-advisor,
 // macro-model, layer-ops, typing-stats, presets, layout-diff, layout-profiles, layout-lint, layer-overview, cheat-sheet,
@@ -150,6 +151,7 @@ export function validateConfigShape(cfg, profile) {
 
 // Normalisiert importierte oder vom Server geladene Konfigurationen (nach validateConfigShape).
 // profile liefert den Gerätenamen ohne Eintrag ("Dactyl Keyboard" rechts, "Dactyl Links" links).
+/** @param {any} cfg @param {any} profile @returns {import("../types/config").Config} */
 export function normalizeConfig(cfg, profile) {
   if (!cfg || typeof cfg !== "object") cfg = {};
   cfg.schemaVersion = CONFIG_SCHEMA_VERSION;

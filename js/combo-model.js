@@ -1,3 +1,4 @@
+// @ts-check
 // Combo-Modell (ohne DOM): Felder, Ebenenmaske, Fenster, dritte Taste und Hälften einer Combo.
 
 import * as Dactyl from "./dactyl.js";

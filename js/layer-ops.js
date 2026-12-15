@@ -1,3 +1,4 @@
+// @ts-check
 // Ebenen-Operationen (ohne DOM): Ebene löschen, tauschen, verschieben und auf die andere Hälfte spiegeln.
 
 import { actionIsMasterOnly } from "./actions.js";

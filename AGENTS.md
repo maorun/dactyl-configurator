@@ -375,6 +375,7 @@ pip install shellcheck-py==0.10.0.1 ruff==0.8.6   # pinned like CI; use a venv
 shellcheck scripts/*.sh firmware/tests/*.sh
 ruff check server*.py dactyl_actions.py scripts tests                # config: ruff.toml
 node --check app.js && node --check main.js && for f in js/*.js; do node --check "$f"; done
+npm run typecheck                                                   # tsc for the files with // @ts-check; see FEATURES.md, section "Type check of the own JavaScript"
 xmllint --noout docs/lolin32_lite_wiring.svg
 ```
 

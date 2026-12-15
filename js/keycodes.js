@@ -1,3 +1,4 @@
+// @ts-check
 // =============================================================================
 // Keycodes, Presets und Action-Codes
 // =============================================================================
@@ -599,6 +600,7 @@ export function keyTtapCode(k) {
 
 // Eigener Tapping-Term einer Taste in ms: 0 = Wert der Hälfte. Wirkt nur bei einer Halte- oder Doppel-Tipp-Aktion
 // mit Tap (wie in Firmware und server.py): sonst 0.
+/** @param {import("../types/config").KeyCell | string | null | undefined} k */
 export function keyTapTerm(k) {
   const a = keyToNumericActions(k);
   if (!a.holdCode && !a.dtapCode) return 0;

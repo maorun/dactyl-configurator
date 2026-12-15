@@ -1,3 +1,4 @@
+// @ts-check
 // Zeilen der Firmware (ohne DOM): MATRIX:, CONFIG_LEFT:, MATRIX_RAW:, Matrix-Test und Prell-Zähler.
 
 import * as Dactyl from "./dactyl.js";

@@ -161,6 +161,25 @@ public:
     pushEvent(makeSplitHidEvent(SPLIT_OP_RELEASE_ALL));
   }
 
+  // Nach einem verlorenen Zustandspaket (SplitSendQueue::resyncDue): RELEASE_ALL, dann alles, was diese Hälfte noch hält,
+  // erneut drücken. So löst der Master eine Taste, deren Loslassen verloren ging, und hält eine, die noch gedrückt ist.
+  // Der erneute Druck trägt kein "sperrbar" (arg 1): RELEASE_ALL löst auch Key Lock des Masters, der Abgleich stellt ihn nicht wieder her.
+  // Je loop()-Durchlauf aufrufen. Ohne Platz in der Warteschlange bleibt die Anforderung stehen (nächster Durchlauf).
+  // Ohne erreichbaren Master (isConnected() false) wartet sie: der Link-Aufbau sendet RELEASE_ALL (onSendResult).
+  void serviceResync() {
+    if (!q.resyncDue || !isConnected()) return;
+    int needed = 1;
+    for (int code = 1; code < 256; code++) if (splitSetHasKey(held, (uint8_t)code)) needed++;
+    needed += (held.media ? 1 : 0) + (held.mouse ? 1 : 0) + (held.oneShot ? 1 : 0);
+    if (q.count + needed > SPLIT_QUEUE_SIZE) return;
+    q.resyncDue = false;
+    pushEvent(makeSplitHidEvent(SPLIT_OP_RELEASE_ALL));
+    for (int code = 1; code < 256; code++) if (splitSetHasKey(held, (uint8_t)code)) push(SPLIT_OP_KEY_PRESS, (uint16_t)code);
+    if (held.media) pushMedia(SPLIT_OP_MEDIA_PRESS, held.media);
+    if (held.mouse) push(SPLIT_OP_MOUSE_PRESS, held.mouse);
+    if (held.oneShot) push(SPLIT_OP_ONE_SHOT_PRESS, held.oneShot);
+  }
+
   // Anzahl der Ereignisse, die eine volle Warteschlange verworfen hat
   uint32_t droppedEvents() const { return dropped; }
 
@@ -187,6 +206,8 @@ private:
   bool pushEvent(const SplitHidEvent &ev) {
     if (queuePush(q, ev)) return true;
     dropped++;
+    // Ein verworfenes Drücken oder Loslassen lässt den Master und diese Hälfte auseinanderlaufen: abgleichen, sobald Platz ist
+    if (splitEventChangesHeld(ev)) q.resyncDue = true;
     return false;
   }
 };

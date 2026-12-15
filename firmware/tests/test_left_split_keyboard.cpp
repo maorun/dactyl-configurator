@@ -1,6 +1,7 @@
 #include "ArduinoMock.h"
 #include <cassert>
 #include <iostream>
+#include <set>
 
 // Proxy-Test der linken Hälfte: echte DactylLogic.h + DactylSplitKeyboard (wie in dactyl_left.ino).
 // Jeder HID-Aufruf der Logik muss als SplitHidEvent in der Sendewarteschlange landen.
@@ -17,6 +18,12 @@
 #include "../dactyl_right/DactylCommon.h"
 #include "../dactyl_left/DactylLeftLogic.h"
 #include "../dactyl_left/DactylSplitKeyboard.h"
+
+// Testschlüssel statt DactylSplitKey.h (nicht versioniert): die Funkstrecken-Simulation versiegelt und prüft echte Pakete
+#define DACTYL_SPLIT_KEY_PRESENT 1
+static const uint8_t SPLIT_ESPNOW_PMK[16] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
+static const uint8_t SPLIT_ESPNOW_LMK[16] = {21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36};
+#include "../dactyl_right/DactylSplitCrypto.h"
 
 #ifndef NUM_ROWS
 #define NUM_ROWS LEFT_NUM_ROWS
@@ -1500,6 +1507,465 @@ TEST(test_bilateral_combo_left_without_link_reports_nothing) {
   keyState[2][1] = true;
   onMatrixKeyChange(2, 1, true);
   for (const SplitHidEvent &e : drain()) assert(e.op != SPLIT_OP_COMBO_KEY);
+}
+
+// -----------------------------------------------------------------------------
+// Funkstrecken-Simulation (splitLossSim): linke Hälfte (echte DactylLogic.h + DactylSplitKeyboard + Sendewarteschlange +
+// Paket-Siegel) und Master (SplitArbitratedKeyboard + splitProcessRx + parseSplitHidPacket) über einen Kanal mit festem
+// Zufallsstartwert, der Pakete verliert, verzögert und verdoppelt.
+// -----------------------------------------------------------------------------
+// HID-Report des Masters: der Test-Ersatz der BLE-HID-Klasse hält, welche Tasten im Report stehen
+struct ReportHid {
+  std::set<uint8_t> keys;      // jetzt im Report
+  std::set<uint8_t> everSent;  // jemals gedrückt
+  uint8_t mouse = 0;
+  uint32_t media = 0;
+  ReportHid(const char * = "", const char * = "", int = 0) {}
+  unsigned badOrder = 0;       // Druck auf eine schon gedrückte Taste oder Loslassen einer nicht gedrückten (DOWN/UP vertauscht)
+  size_t press(uint8_t k) { if (keys.count(k)) badOrder++; keys.insert(k); everSent.insert(k); return 1; }
+  size_t release(uint8_t k) { if (!keys.count(k)) badOrder++; keys.erase(k); return 1; }
+  size_t press(const uint8_t k[3]) { media |= splitMediaBits(k); return 1; }
+  size_t release(const uint8_t k[3]) { media &= ~splitMediaBits(k); return 1; }
+  void mousePress(uint8_t b) { mouse |= b; }
+  void mouseRelease(uint8_t b) { mouse &= (uint8_t)~b; }
+  void mouseClick(uint8_t) {}
+  void mouseScroll(int8_t) {}
+  void mousePan(int8_t) {}
+  void mouseMove(int8_t, int8_t) {}
+  void releaseAll() { keys.clear(); mouse = 0; media = 0; }
+  void beginReportBatch() {}
+  void endReportBatch() {}
+};
+typedef SplitArbitratedKeyboard<ReportHid> SimMaster;
+
+// Fester Zufallsgenerator (xorshift32): gleiche Folge auf jeder Plattform
+struct SimRng {
+  uint32_t s;
+  explicit SimRng(uint32_t seed) : s(seed * 2654435761u + 1u) { if (s == 0) s = 1; next(); next(); }
+  uint32_t next() { s ^= s << 13; s ^= s >> 17; s ^= s << 5; return s; }
+  bool chance(unsigned percent) { return next() % 100 < percent; }
+  unsigned below(unsigned n) { return next() % n; }
+};
+
+struct SimChannel {
+  unsigned lossPercent = 0;     // Paket geht auf dem Weg verloren
+  unsigned ackLossPercent = 0;  // Paket kommt an, der Sende-Callback meldet trotzdem einen Fehler (Wiederholung = Duplikat)
+  unsigned dupPercent = 0;      // Paket kommt ein zweites Mal an
+  unsigned maxDelayMs = 0;      // Laufzeit 0..maxDelayMs
+  bool blackout = false;        // nichts kommt an
+  std::set<uint8_t> dropOps;    // Ops, die immer verloren gehen (leer = keine); dropFromMs: erst ab diesem Zeitpunkt
+  unsigned long dropFromMs = 0;
+};
+
+struct SimArrival {
+  unsigned long atMs;
+  SplitWirePacket pkt;
+};
+
+struct LossSim {
+  SimRng rng;
+  SimChannel ch;
+  SimMaster master;
+  SplitRxQueue rxq;
+  SplitAuthSender txAuth;
+  SplitAuthReceiver rxAuth;
+  std::vector<SimArrival> inAir;
+  uint32_t droppedSeen = 0;
+  bool hostWas = false;
+  // Rückmeldung des laufenden Pakets: wann und mit welchem Ergebnis
+  bool cbPending = false;
+  unsigned long cbAtMs = 0;
+  bool cbOk = false;
+  uint8_t heartbeatCounter = 0;
+  unsigned long heartbeatLastMs = 0;
+  std::set<uint8_t> leftPressed;   // alle Codes, die die linke Hälfte je an den Master geschickt hat
+  unsigned linkLosses = 0;
+  uint32_t sent = 0, lostOnAir = 0, droppedByQueue = 0, releaseAllSent = 0;
+
+  explicit LossSim(uint32_t seed) : rng(seed) {
+    splitRxReset(rxq);
+    splitAuthSenderReset(txAuth, seed);
+    splitAuthReceiverReset(rxAuth);
+    // Wie setup() in dactyl_left.ino: das erste Paket ist ein HEARTBEAT (er trägt die Session)
+    queuePush(sendQueue, makeSplitHidEvent(SPLIT_OP_HEARTBEAT));
+  }
+
+  // Sendeweg der linken Hälfte wie serviceSendQueue() in dactyl_left.ino. Der Sende-Callback kommt hier immer an; ein
+  // fehlender Callback (queueTimedOut, queueCallbackIsCurrent) und ein esp_now_send-Fehler sind nicht Teil der Simulation
+  // (Tests dafür: test_left_logic.cpp). Ein Paket ohne Zustellung meldet cbOk = false, das gleiche Ergebnis wie ein Timeout.
+  void leftService(unsigned long now) {
+    if (cbPending && now >= cbAtMs) {
+      cbPending = false;
+      bleKeyboard.onSendResult(cbOk, now);
+      if (queueOnSendResult(sendQueue, cbOk, now) == SEND_DROPPED) droppedByQueue++;
+    }
+    bleKeyboard.serviceResync();
+    SplitHidEvent ev;
+    if (!queueNextToSend(sendQueue, now, ev)) return;
+    if (ev.op == SPLIT_OP_KEY_PRESS) leftPressed.insert((uint8_t)ev.code);
+    if (ev.op == SPLIT_OP_RELEASE_ALL) releaseAllSent++;
+    SplitWirePacket pkt;
+    bool sealed = splitAuthSealQueued(txAuth, splitAuthKey(), ev, pkt);
+    assert(sealed);
+    sent++;
+    bool lost = ch.blackout || rng.chance(ch.lossPercent) || (ch.dropOps.count(ev.op) && now >= ch.dropFromMs);
+    bool ackLost = !lost && rng.chance(ch.ackLossPercent);
+    if (lost) lostOnAir++;
+    // Wie ESP-NOW: der Sende-Callback kommt erst nach der Zustellung (keine Umordnung zweier Pakete der Warteschlange)
+    unsigned long arrival = now + (ch.maxDelayMs ? rng.below(ch.maxDelayMs + 1) : 0);
+    if (!lost) {
+      inAir.push_back({arrival, pkt});
+      if (rng.chance(ch.dupPercent)) inAir.push_back({arrival + 1 + (ch.maxDelayMs ? rng.below(ch.maxDelayMs * 2 + 1) : 0), pkt});
+    }
+    cbPending = true;
+    cbAtMs = arrival + 1 + rng.below(3);
+    cbOk = !lost && !ackLost;
+  }
+
+  // Wi-Fi-Callback des Masters: jedes fällige Paket durch die Prüfung (Tag, Zähler, Session) in den Empfangsring
+  void deliver(unsigned long now) {
+    for (size_t i = 0; i < inAir.size();) {
+      if (inAir[i].atMs > now) { i++; continue; }
+      SplitHidEvent ev;
+      if (parseSplitHidPacket(rxAuth, splitAuthKey(), SPLIT_LEFT_MAC, (const uint8_t *)&inAir[i].pkt, sizeof(SplitWirePacket), ev))
+        splitRxPush(rxq, ev);
+      inAir.erase(inAir.begin() + i);
+    }
+  }
+
+  void masterService(unsigned long now) {
+    SplitRxReport rep = splitProcessRx(master, rxq, droppedSeen, hostWas, true, now, nullptr);
+    if (rep.linkLost) linkLosses++;
+  }
+
+  // Ein Takt von 1 ms: Matrix-Verzögerungen, Lebenszeichen, Senden, Empfangen
+  void tick() {
+    advanceMillis(1);
+    unsigned long now = millis();
+    processDeferredKeys(now);
+    queueHeartbeatIfDue(sendQueue, heartbeatCounter, heartbeatLastMs, now);
+    leftService(now);
+    deliver(now);
+    masterService(now);
+  }
+  void run(unsigned long ms) { for (unsigned long i = 0; i < ms; i++) tick(); }
+
+  void press(uint8_t r, uint8_t c) { keyState[r][c] = true; onMatrixKeyChange(r, c, true); }
+  void release(uint8_t r, uint8_t c) { keyState[r][c] = false; onMatrixKeyChange(r, c, false); }
+  void tapKey(uint8_t r, uint8_t c, unsigned holdMs = 20) { press(r, c); run(holdMs); release(r, c); }
+};
+
+
+// Belegung der Simulation: Buchstaben, Shift, Ctrl und eine Mod-Tap-Taste (tippen z, halten Shift)
+static void simLayout() {
+  for (int c = 0; c < 7; c++) { KEYMAP[0][2][c] = (uint16_t)('a' + c); KEYMAP[0][1][c] = (uint16_t)('h' + c); }
+  KEYMAP[0][3][1] = KEY_LEFT_SHIFT;
+  KEYMAP[0][3][2] = KEY_LEFT_CTRL;
+  KEYMAP[0][3][0] = 'z';
+  HOLDMAP[0][3][0] = KEY_LEFT_SHIFT;
+}
+
+// Fester Text mit Modifikatoren (Shift, Ctrl gehalten) und Mod-Tap (Tippen und Halten), Zeichen aus der Folge des Seeds
+static void simType(LossSim &sim, SimRng &text, int strokes) {
+  for (int i = 0; i < strokes; i++) {
+    uint8_t row = (uint8_t)(1 + text.below(2)), col = (uint8_t)text.below(7);
+    switch (text.below(5)) {
+      case 0:  // Buchstabe
+        sim.tapKey(row, col, 15 + text.below(30));
+        break;
+      case 1:  // Shift gehalten, zwei Buchstaben
+        sim.press(3, 1);
+        sim.run(10);
+        sim.tapKey(row, col);
+        sim.tapKey(2, (uint8_t)text.below(7));
+        sim.release(3, 1);
+        break;
+      case 2:  // Ctrl gehalten, ein Buchstabe, Loslassen in anderer Reihenfolge
+        sim.press(3, 2);
+        sim.run(10);
+        sim.press(row, col);
+        sim.run(15);
+        sim.release(3, 2);
+        sim.run(5);
+        sim.release(row, col);
+        break;
+      case 3:  // Mod-Tap getippt (z)
+        sim.tapKey(3, 0, 20);
+        break;
+      default:  // Mod-Tap gehalten (Shift), Buchstabe darunter
+        sim.press(3, 0);
+        sim.run(TAPPING_TERM_MS + 10);
+        sim.tapKey(row, col);
+        sim.release(3, 0);
+        break;
+    }
+    sim.run(5 + text.below(40));
+  }
+}
+
+static void simExpectIdle(LossSim &sim, uint32_t seed) {
+  bool clean = sim.master.keys.empty() && sim.master.mouse == 0 && sim.master.media == 0 &&
+               !splitSetAny(sim.master.splitLeft.set);
+  if (!clean) {
+    std::cout << "  Seed " << seed << ": Taste bleibt hängen, Report:";
+    for (uint8_t k : sim.master.keys) std::cout << " " << (int)k;
+    std::cout << " | links gehalten:";
+    for (int k = 1; k < 256; k++) if (splitSetHasKey(sim.master.splitLeft.set, (uint8_t)k)) std::cout << " " << k;
+    std::cout << " | verworfen " << sim.droppedByQueue << " | Warteschlange " << (int)sendQueue.count << ", linkUp " << sim.master.splitLeft.linkUp << std::endl;
+  }
+  assert(clean);
+  // Der Master hat nie eine linke Taste gesendet, die die linke Hälfte nicht gedrückt hat
+  for (uint8_t k : sim.master.everSent) assert(sim.leftPressed.count(k) == 1);
+}
+
+TEST(test_loss_sim_clean_channel_types_and_ends_idle) {
+  simLayout();
+  LossSim sim(1);
+  SimRng text(1);
+  simType(sim, text, 40);
+  sim.run(500);
+  simExpectIdle(sim, 1);
+  assert(!sim.master.everSent.empty() && sim.droppedByQueue == 0 && sim.linkLosses == 0);
+  assert(sim.master.everSent.count(KEY_LEFT_SHIFT) == 1 && sim.master.everSent.count(KEY_LEFT_CTRL) == 1);
+}
+
+// Abnahme: 20 % Verlust, Seeds 1..100: der Report ist am Ende leer, kein fremder Tastencode
+TEST(test_loss_sim_twenty_percent_loss_seeds_1_to_100_leave_no_key_held) {
+  uint32_t totalSent = 0, totalLost = 0, totalDrops = 0;
+  for (uint32_t seed = 1; seed <= 100; seed++) {
+    resetState();
+    simLayout();
+    LossSim sim(seed);
+    sim.ch.lossPercent = 20;
+    sim.ch.ackLossPercent = 5;
+    sim.ch.dupPercent = 10;
+    sim.ch.maxDelayMs = 8;
+    SimRng text(seed + 1000);
+    simType(sim, text, 40);
+    sim.run(12000);   // Ruhe: Lebenszeichen und Abgleich zwischen den Hälften
+    simExpectIdle(sim, seed);
+    totalSent += sim.sent;
+    totalLost += sim.lostOnAir;
+    totalDrops += sim.droppedByQueue;
+  }
+  // Die Läufe haben den Verlust wirklich erzeugt (kein leerer Test)
+  assert(totalSent > 10000 && totalLost > totalSent / 8);
+  std::cout << "  gesendet " << totalSent << ", verloren " << totalLost << ", nach Retries verworfen " << totalDrops << std::endl;
+}
+
+// Verlust, Verzögerung und Duplikate bei langsam gesendetem Text mit Shift gehalten (Reihenfolge von DOWN und UP)
+TEST(test_loss_sim_delayed_and_duplicated_packets_keep_press_release_order) {
+  for (uint32_t seed = 1; seed <= 100; seed++) {
+    resetState();
+    simLayout();
+    LossSim sim(seed);
+    sim.ch.dupPercent = 50;
+    sim.ch.maxDelayMs = 25;
+    SimRng text(seed + 5000);
+    simType(sim, text, 25);
+    sim.run(3000);
+    simExpectIdle(sim, seed);
+    assert(sim.droppedByQueue == 0);
+    assert(sim.master.badOrder == 0);   // jeder Druck kam vor seinem Loslassen an, kein Duplikat drückte doppelt
+  }
+}
+
+// Link-Ausfall länger als SPLIT_LINK_TIMEOUT_MS: der Master löst die linke Taste selbst (kein RELEASE_ALL nötig)
+TEST(test_loss_sim_blackout_longer_than_link_timeout_releases_held_left_key_on_master) {
+  simLayout();
+  LossSim sim(7);
+  sim.run(50);
+  sim.press(2, 1);                     // 'b' gehalten
+  sim.run(100);
+  assert(sim.master.keys.count('b') == 1 && sim.master.splitLeft.linkUp);
+  sim.ch.blackout = true;
+  sim.run(300);
+  sim.release(2, 1);                   // das Loslassen geht im Funk verloren
+  assert(sim.master.keys.count('b') == 1);
+  sim.run(SPLIT_LINK_TIMEOUT_MS);      // seit dem letzten Paket vergeht mehr als das Zeitlimit
+  assert(sim.master.keys.empty() && !sim.master.splitLeft.linkUp);
+  assert(sim.linkLosses == 1);
+  sim.ch.blackout = false;
+  sim.run(2500);                       // Link kehrt zurück, danach tippen
+  assert(sim.master.splitLeft.linkUp && sim.master.keys.empty());
+  sim.tapKey(2, 2);
+  sim.run(300);
+  assert(sim.master.everSent.count('c') == 1 && sim.master.keys.empty());
+  simExpectIdle(sim, 7);
+}
+
+// Ausfall zwischen SPLIT_LINK_DOWN_MS (2 s) und SPLIT_LINK_TIMEOUT_MS (3 s): links sendet kein Loslassen mehr, der Master hält
+// noch. Bei der Rückkehr gleicht RELEASE_ALL beide Seiten ab.
+TEST(test_loss_sim_blackout_between_down_and_timeout_is_healed_by_release_all) {
+  simLayout();
+  LossSim sim(9);
+  sim.run(50);
+  sim.press(2, 1);
+  sim.run(100);
+  assert(sim.master.keys.count('b') == 1);
+  sim.ch.blackout = true;
+  sim.run(SPLIT_LINK_DOWN_MS + 150);   // links gilt der Master als nicht erreichbar
+  assert(!bleKeyboard.isConnected());
+  sim.release(2, 1);                   // DactylLogic.h sendet nichts mehr
+  assert(sendQueue.count == 0 || queueHeadOp(sendQueue) != SPLIT_OP_KEY_RELEASE);
+  sim.run(300);                        // noch unter dem Zeitlimit des Masters
+  assert(sim.linkLosses == 0 && sim.master.keys.count('b') == 1);
+  sim.ch.blackout = false;
+  sim.run(1500);
+  assert(sim.linkLosses == 0);
+  simExpectIdle(sim, 9);               // RELEASE_ALL hat die hängende Taste gelöst
+}
+
+// Das RELEASE_ALL des Abgleichs geht selbst verloren: der Abgleich wiederholt sich, bis eines ankommt.
+// Beide Pakete gehen verloren (KEY_RELEASE und RELEASE_ALL); das Loslassen heilt erst das zweite RELEASE_ALL.
+TEST(test_loss_sim_lost_resync_release_all_is_resent_until_it_arrives) {
+  for (uint32_t seed = 1; seed <= 20; seed++) {
+    resetState();
+    simLayout();
+    LossSim sim(seed);
+    sim.run(50);
+    sim.press(2, 1);
+    sim.run(100);
+    assert(sim.master.keys.count('b') == 1);
+    sim.ch.dropOps = {SPLIT_OP_KEY_RELEASE, SPLIT_OP_RELEASE_ALL};
+    sim.ch.dropFromMs = millis();
+    sim.release(2, 1);
+    sim.run(4000);                                   // das Loslassen und jedes RELEASE_ALL des Abgleichs gehen verloren
+    assert(sim.master.keys.count('b') == 1);
+    assert(sim.releaseAllSent >= 2);                 // der Abgleich hat sich wiederholt
+    uint32_t before = sim.releaseAllSent;
+    sim.ch.dropOps.clear();
+    sim.run(6000);                                   // ein RELEASE_ALL kommt an: der Master löst die Taste
+    assert(sim.releaseAllSent > before);
+    simExpectIdle(sim, seed);
+  }
+}
+
+// Ein Loslassen, das nach allen Wiederholungen verloren geht, bei sonst gutem Link (Heartbeats kommen an)
+TEST(test_loss_sim_lost_release_with_healthy_link_does_not_leave_key_stuck) {
+  simLayout();
+  LossSim sim(11);
+  sim.run(50);
+  sim.press(2, 1);
+  sim.run(100);
+  assert(sim.master.keys.count('b') == 1);
+  sim.ch.dropOps = {SPLIT_OP_KEY_RELEASE};   // jedes KEY_RELEASE geht verloren, alle anderen Pakete kommen an
+  sim.ch.dropFromMs = millis();
+  sim.release(2, 1);
+  sim.run(12000);
+  sim.ch.dropOps.clear();
+  sim.run(6000);
+  simExpectIdle(sim, 11);
+}
+// Nach allen Wiederholungen verlorenes Zustandspaket: die Warteschlange merkt den Abgleich vor (resyncDue)
+static void failHeadUntilDropped() {
+  SplitHidEvent ev;
+  for (int i = 0; i < ESPNOW_MAX_RETRIES + 1; i++) {
+    assert(queueNextToSend(sendQueue, millis() + 100000UL * (i + 1), ev));
+    queueOnSendResult(sendQueue, false, millis() + 100000UL * (i + 1));
+  }
+}
+
+TEST(test_resync_is_due_after_a_dropped_release_but_not_after_a_dropped_heartbeat_or_key_event) {
+  queuePush(sendQueue, makeSplitHidEvent(SPLIT_OP_HEARTBEAT));
+  failHeadUntilDropped();
+  assert(!sendQueue.resyncDue);
+  queuePush(sendQueue, makeSplitHidEvent(SPLIT_OP_KEY_EVENT, splitKeyEventCode(1, 1, true, 0)));
+  SplitHidEvent ev;
+  assert(queueNextToSend(sendQueue, millis(), ev));
+  queueOnSendResult(sendQueue, false, millis());   // KEY_EVENT wird nicht wiederholt
+  assert(!sendQueue.resyncDue);
+  queuePush(sendQueue, makeSplitHidEvent(SPLIT_OP_KEY_RELEASE, 'a'));
+  failHeadUntilDropped();
+  assert(sendQueue.resyncDue);
+  queueReset(sendQueue);
+  assert(!sendQueue.resyncDue);
+}
+
+// Eine volle Warteschlange verwirft ein Loslassen: auch dann gleicht der Abgleich nach, sobald Platz ist
+TEST(test_resync_is_due_when_a_full_queue_drops_a_release) {
+  bleKeyboard.press((uint8_t)'a');
+  drain();
+  for (int i = 0; i < SPLIT_QUEUE_SIZE; i++) queuePush(sendQueue, makeSplitHidEvent(SPLIT_OP_HEARTBEAT));
+  assert(!sendQueue.resyncDue);
+  bleKeyboard.release((uint8_t)'a');               // kein Platz: das Loslassen geht verloren
+  assert(sendQueue.resyncDue && sendQueue.count == SPLIT_QUEUE_SIZE);
+  bleKeyboard.serviceResync();                      // weiter kein Platz: wartet
+  assert(sendQueue.resyncDue);
+  queueReset(sendQueue);
+  sendQueue.resyncDue = true;
+  bleKeyboard.serviceResync();
+  std::vector<SplitHidEvent> ev = drain();          // 'a' ist links los: nur RELEASE_ALL
+  assert(ev.size() == 1 && ev[0].op == SPLIT_OP_RELEASE_ALL);
+}
+
+// Ein verlorenes RELEASE_ALL (auch das des Abgleichs) fordert den nächsten Abgleich an
+TEST(test_resync_is_due_when_a_release_all_is_dropped) {
+  queuePush(sendQueue, makeSplitHidEvent(SPLIT_OP_RELEASE_ALL));
+  failHeadUntilDropped();
+  assert(sendQueue.resyncDue);
+  queueReset(sendQueue);
+  for (int i = 0; i < SPLIT_QUEUE_SIZE; i++) queuePush(sendQueue, makeSplitHidEvent(SPLIT_OP_HEARTBEAT));
+  bleKeyboard.releaseAll();                          // volle Warteschlange: RELEASE_ALL geht verloren
+  assert(sendQueue.resyncDue);
+}
+
+TEST(test_resync_is_not_due_when_a_full_queue_drops_a_diagnostic_event) {
+  for (int i = 0; i < SPLIT_QUEUE_SIZE; i++) queuePush(sendQueue, makeSplitHidEvent(SPLIT_OP_HEARTBEAT));
+  bleKeyboard.capsWordToggle();
+  assert(!sendQueue.resyncDue);
+}
+
+TEST(test_resync_is_not_due_when_a_retry_succeeds) {
+  queuePush(sendQueue, makeSplitHidEvent(SPLIT_OP_KEY_PRESS, 'a'));
+  SplitHidEvent ev;
+  assert(queueNextToSend(sendQueue, millis(), ev));
+  assert(queueOnSendResult(sendQueue, false, millis()) == SEND_RETRY);
+  assert(!sendQueue.resyncDue);
+  assert(queueNextToSend(sendQueue, millis() + 1000, ev));
+  assert(queueOnSendResult(sendQueue, true, millis() + 1000) == SEND_DELIVERED);
+  assert(!sendQueue.resyncDue);
+}
+
+TEST(test_resync_sends_release_all_then_presses_what_the_left_half_still_holds) {
+  bleKeyboard.press((uint8_t)'a');
+  bleKeyboard.press((uint8_t)KEY_LEFT_SHIFT);
+  bleKeyboard.release((uint8_t)'a');
+  drain();
+  sendQueue.resyncDue = true;
+  bleKeyboard.serviceResync();
+  std::vector<SplitHidEvent> ev = drain();
+  assert(!sendQueue.resyncDue);
+  assert(ev.size() == 2);
+  assert(ev[0].op == SPLIT_OP_RELEASE_ALL);
+  assert(is(ev[1], SPLIT_OP_KEY_PRESS, KEY_LEFT_SHIFT));
+  bleKeyboard.serviceResync();                       // erledigt: kein zweiter Abgleich
+  assert(drain().empty());
+}
+
+TEST(test_resync_waits_without_link_and_without_queue_room) {
+  bleKeyboard.press((uint8_t)'a');
+  drain();
+  sendQueue.resyncDue = true;
+  // Link unten: der Link-Aufbau sendet RELEASE_ALL (onSendResult), der Abgleich wartet
+  advanceMillis(SPLIT_LINK_DOWN_MS + 10);
+  assert(!bleKeyboard.isConnected());
+  bleKeyboard.serviceResync();
+  assert(sendQueue.resyncDue && sendQueue.count == 0);
+  bleKeyboard.onSendResult(true, millis());          // Link kehrt zurück: RELEASE_ALL
+  assert(drain().size() == 1);
+  sendQueue.resyncDue = true;                        // drain() ruft queueReset(): Anforderung neu setzen
+  // Volle Warteschlange: nichts verwerfen, im nächsten Durchlauf erneut versuchen
+  uint32_t droppedBefore = bleKeyboard.droppedEvents();
+  for (int i = 0; i < SPLIT_QUEUE_SIZE; i++) queuePush(sendQueue, makeSplitHidEvent(SPLIT_OP_HEARTBEAT));
+  bleKeyboard.serviceResync();
+  assert(sendQueue.resyncDue && sendQueue.count == SPLIT_QUEUE_SIZE && bleKeyboard.droppedEvents() == droppedBefore);
+  queueReset(sendQueue);
+  sendQueue.resyncDue = true;
+  bleKeyboard.serviceResync();
+  assert(!sendQueue.resyncDue);
+  std::vector<SplitHidEvent> last = drain();         // der Link-Aufbau hat held geleert: nur RELEASE_ALL
+  assert(last.size() == 1 && last[0].op == SPLIT_OP_RELEASE_ALL);
 }
 
 int main() {

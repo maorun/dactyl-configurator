@@ -230,15 +230,6 @@ Rules for this file:
 - **Goal:** Add the USB-only command `CLEAR_HOST_BOND <1..3>` (`usbOnly = true`). It removes the bonds of the static address of that slot with `esp_ble_remove_bond_device`, keeps the bonds of the other slots and restarts BLE. The app shows a button per slot in the diagnostics panel with a confirm dialog.
 - **Acceptance test:** `firmware/tests/test_config.cpp` checks `ERR FORBIDDEN` over BLE, `ERR ARGS` for slot 4 and the call of the bond removal for the right address with a mock.
 
-### Lossy radio simulation test for the split link (`splitLossSim`)
-
-- **Rank:** Maintenance model. Total 22/40 (reach 6, safety 9, speed 4, unblocks 3). Effort M. Estimate.
-- **Area:** tests, split.
-- **Code:** `firmware/tests/test_split_hid.cpp`, `firmware/tests/test_left_split_keyboard.cpp`, `firmware/dactyl_left/DactylLeftLogic.h` (send queue), `firmware/dactyl_right/DactylSplitArbiter.h` (`SplitArbitratedKeyboard`, link timeout).
-- **Problem:** The tests check the send queue and the master parser with single events. No test runs the left half and the master together over a channel that loses, delays or repeats packets. A stuck key after a lost release is the worst split fault for daily typing.
-- **Goal:** Add a host test that connects `DactylSplitKeyboard` and the master through a simulated channel with a fixed random seed. The channel drops, delays and duplicates packets. The test types a fixed text with modifiers and Mod-Tap keys and checks the final HID report.
-- **Acceptance test:** With a loss of 20 % and seeds 1..100, the final report holds no key and the master never sends a key that the left half did not press. A test with a link loss longer than `SPLIT_LINK_TIMEOUT_MS` checks the `RELEASE_ALL` path.
-
 ### Notes per key in the editor (`keyNote`)
 
 - **Rank:** Feature model. Total 21/40 (typing 0, configuration 5, harmony 6, safety 10). Effort S. Estimate.

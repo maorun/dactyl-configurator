@@ -84,7 +84,26 @@ struct SplitSendQueue {
   uint32_t txFail = 0;
   uint32_t txRetry = 0;
   uint32_t txOk = 0;
+  // Ein Paket, das den Zustand des Masters ändert (Drücken, Loslassen), ging nach allen Wiederholungen verloren:
+  // der Master kann eine Eingabe halten, die links schon los ist. DactylSplitKeyboard::serviceResync() gleicht ab.
+  // queueReset() löscht es: nach dem ESP-NOW-Neustart gleicht der Link-Aufbau (RELEASE_ALL) ohnehin ab.
+  bool resyncDue = false;
 };
+
+// Ops, die gehaltene Eingaben des Masters setzen oder lösen (ein verlorenes Paket lässt beide Seiten auseinanderlaufen).
+// COMBO_KEY fehlt mit Absicht: es hat keine HID-Wirkung, ein verlorenes Loslassen heilt die Combo-Zeit (COMBO_WINDOW_MAX).
+inline bool splitEventChangesHeld(const SplitHidEvent &ev) {
+  switch (ev.op) {
+    case SPLIT_OP_KEY_PRESS: case SPLIT_OP_KEY_RELEASE:
+    case SPLIT_OP_MEDIA_PRESS: case SPLIT_OP_MEDIA_RELEASE:
+    case SPLIT_OP_MOUSE_PRESS: case SPLIT_OP_MOUSE_RELEASE:
+    case SPLIT_OP_ONE_SHOT_PRESS: case SPLIT_OP_ONE_SHOT_RELEASE:
+    case SPLIT_OP_RELEASE_ALL:   // auch der Abgleich selbst: ein verlorenes RELEASE_ALL fordert den nächsten Abgleich an
+      return true;
+    default:
+      return false;
+  }
+}
 
 inline unsigned long leftLoopDelayMs(bool isStandby, const SplitSendQueue &q) {
   return (isStandby && q.count == 0) ? 40UL : 1UL;
@@ -98,6 +117,7 @@ void queueReset(SplitSendQueue &q) {
   q.sentAtMs = 0;
   q.retryAtMs = 0;
   q.expectedSeq = 0;
+  q.resyncDue = false;
 }
 
 // Nach erfolgreichem esp_now_send aufrufen, mit dem vor dem Senden gelesenen Callback-Zählerstand
@@ -387,6 +407,7 @@ SendOutcome queueOnSendResult(SplitSendQueue &q, bool success, unsigned long now
     q.retryAtMs = nowMs + ESPNOW_RETRY_DELAY_MS;
     return SEND_RETRY;
   }
+  if (!success && splitEventChangesHeld(q.items[q.head])) q.resyncDue = true;
   q.head = (q.head + 1) % SPLIT_QUEUE_SIZE;
   q.count--;
   q.attempts = 0;

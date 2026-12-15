@@ -3,7 +3,7 @@
  * DactylKeyOverride.h — Tasten-Überschreibungen: Modifier + Taste ergibt eine andere Taste.
  *
  * Beispiel: Shift + Backspace sendet Delete ohne Shift. Die Tabelle gilt nur auf dem Master
- * (SplitArbitratedKeyboard, DactylSplitHid.h), weil nur dort die Modifier beider Hälften sichtbar sind.
+ * (SplitArbitratedKeyboard, DactylSplitArbiter.h), weil nur dort die Modifier beider Hälften sichtbar sind.
  * Keine Arduino- oder ESP-IDF-Abhängigkeit.
  */
 #include <stdint.h>

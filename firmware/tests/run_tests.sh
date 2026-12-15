@@ -68,6 +68,29 @@ if check_line_limit "$WORK/over_limit.h" "$MAX_LOGIC_LINES" || ! check_line_limi
   exit 1
 fi
 
+# Zeilenlimit der Split-Header (DactylSplitHid.h bleibt der Sammel-Include): je höchstens MAX_SPLIT_LINES Zeilen.
+# Eine Selbstprüfung zeigt, dass eine Datei über dem Limit durchfällt.
+MAX_SPLIT_LINES=800
+SPLIT_HEADERS=(DactylSplitOps DactylSplitAuth DactylSplitLink DactylSplitArbiter DactylSplitRx)
+for h in "${SPLIT_HEADERS[@]}"; do
+  f="$DIR/../dactyl_right/$h.h"
+  [ -f "$f" ] || { echo "FEHLER: $h.h fehlt" >&2; exit 1; }
+  if ! check_line_limit "$f" "$MAX_SPLIT_LINES"; then
+    echo "FEHLER: $h.h hat mehr als $MAX_SPLIT_LINES Zeilen: teile die Datei nach Thema" >&2
+    exit 1
+  fi
+done
+# Der Sammel-Include bindet jeden Split-Header ein
+for h in "${SPLIT_HEADERS[@]}"; do
+  grep -q "#include \"$h.h\"" "$DIR/../dactyl_right/DactylSplitHid.h" || { echo "FEHLER: DactylSplitHid.h bindet $h.h nicht ein" >&2; exit 1; }
+done
+seq 1 $((MAX_SPLIT_LINES + 1)) > "$WORK/split_over.h"
+seq 1 "$MAX_SPLIT_LINES" > "$WORK/split_at.h"
+if check_line_limit "$WORK/split_over.h" "$MAX_SPLIT_LINES" || ! check_line_limit "$WORK/split_at.h" "$MAX_SPLIT_LINES"; then
+  echo "FEHLER: Die Zeilenlimit-Prüfung der Split-Header arbeitet falsch" >&2
+  exit 1
+fi
+
 echo "Compiling firmware unit tests with clang++ (ASan + UBSan)..."
 # -I "$DIR": Host-Ersatz für HIDTypes.h (ESP32-Core ist im Host-Build nicht vorhanden)
 pids=()

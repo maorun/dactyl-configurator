@@ -61,7 +61,7 @@ Rules for this file:
 
 - **Rank:** Feature model. Total 26/40 (typing 2, configuration 8, harmony 8, safety 8). Effort S. Estimate.
 - **Area:** split, firmware, app.
-- **Code:** `firmware/dactyl_right/DactylSplitHid.h` (`parseSplitHidPacket`, `splitPacketAuth`, `SPLIT_LINK` line), `js/side-routing.js` (`describeSplitLink`), `js/config-io.js` (`SUPPORT_LINK_NUMBERS`).
+- **Code:** `firmware/dactyl_right/DactylSplitAuth.h` (`parseSplitHidPacket`, `splitPacketAuth`, `SPLIT_LINK` line), `js/side-routing.js` (`describeSplitLink`), `js/config-io.js` (`SUPPORT_LINK_NUMBERS`).
 - **Problem:** The master drops a packet with a wrong MAC, length, value range, tag or counter without a count. `SPLIT_LINK` shows only `rx_dropped` for a full ring. A user cannot see a replay, a spoofed sender or a key mismatch between the halves. The open hardware check for unencrypted frames has no measurement value.
 - **Goal:** Let `parseSplitHidPacket` return a reason. Count the rejected packets per reason on the master (`rej_len`, `rej_range`, `rej_tag`, `rej_ctr`), saturated at `0xFFFFFFFF`. Add the counters to the `SPLIT_LINK` line and to the support report. The app shows a warning when `rej_tag` grows, because then the split keys of the halves do not agree. Increase `DACTYL_FW_VERSION`.
 - **Acceptance test:** `firmware/tests/test_split_hid.cpp` sends one packet for each reason and checks each counter. The fuzz test checks that the sum of the counters equals the number of rejected packets. `tests/test_app_logic.js` checks the parser with and without the new fields.
@@ -225,7 +225,7 @@ Rules for this file:
 
 - **Rank:** Feature model. Total 22/40 (typing 6, configuration 3, harmony 7, safety 6). Effort M. Estimate.
 - **Area:** feature, firmware, keymap.
-- **Code:** `firmware/dactyl_right/DactylHidDescriptor.h` (mouse report, `USAGE_MAXIMUM (3)`), `firmware/dactyl_right/DactylCommon.h`, `firmware/dactyl_right/DactylSplitHid.h` (mouse mask `1..7`), `js/keycodes.js`, `server.py`.
+- **Code:** `firmware/dactyl_right/DactylHidDescriptor.h` (mouse report, `USAGE_MAXIMUM (3)`), `firmware/dactyl_right/DactylCommon.h`, `firmware/dactyl_right/DactylSplitOps.h` (mouse mask `1..7`), `js/keycodes.js`, `server.py`.
 - **Problem:** The mouse report declares only the buttons left, right and middle. The browser and Finder use button 4 and 5 for back and forward. The user must type `Cmd` + `[` instead, which differs between programs.
 - **Goal:** Extend the mouse report to 5 buttons (`USAGE_MAXIMUM (5)`, 3 padding bits). Add the actions `MOUSE_BACK` and `MOUSE_FORWARD` with free codes after `0x13C`. Extend the split mouse mask to `1..31`. Increase `DACTYL_FW_VERSION`. Document in `FEATURES.md` that macOS needs a new pairing, because it caches the report map.
 - **Acceptance test:** `firmware/tests/test_mouse.cpp` checks the descriptor bytes and the button bits in the report. `firmware/tests/test_split_hid.cpp` accepts mask 16 and rejects mask 32. `tests/test_app_logic.js` and `tests/test_server.py` check the codes.
@@ -243,7 +243,7 @@ Rules for this file:
 
 - **Rank:** Maintenance model. Total 22/40 (reach 6, safety 9, speed 4, unblocks 3). Effort M. Estimate.
 - **Area:** tests, split.
-- **Code:** `firmware/tests/test_split_hid.cpp`, `firmware/tests/test_left_split_keyboard.cpp`, `firmware/dactyl_left/DactylLeftLogic.h` (send queue), `firmware/dactyl_right/DactylSplitHid.h` (`SplitArbitratedKeyboard`, link timeout).
+- **Code:** `firmware/tests/test_split_hid.cpp`, `firmware/tests/test_left_split_keyboard.cpp`, `firmware/dactyl_left/DactylLeftLogic.h` (send queue), `firmware/dactyl_right/DactylSplitArbiter.h` (`SplitArbitratedKeyboard`, link timeout).
 - **Problem:** The tests check the send queue and the master parser with single events. No test runs the left half and the master together over a channel that loses, delays or repeats packets. A stuck key after a lost release is the worst split fault for daily typing.
 - **Goal:** Add a host test that connects `DactylSplitKeyboard` and the master through a simulated channel with a fixed random seed. The channel drops, delays and duplicates packets. The test types a fixed text with modifiers and Mod-Tap keys and checks the final HID report.
 - **Acceptance test:** With a loss of 20 % and seeds 1..100, the final report holds no key and the master never sends a key that the left half did not press. A test with a link loss longer than `SPLIT_LINK_TIMEOUT_MS` checks the `RELEASE_ALL` path.
@@ -261,7 +261,7 @@ Rules for this file:
 
 - **Rank:** Feature model. Total 21/40 (typing 5, configuration 4, harmony 6, safety 6). Effort M. Estimate.
 - **Area:** feature, firmware, keymap, split.
-- **Code:** `firmware/dactyl_right/actions.json`, `firmware/dactyl_right/DactylLogic.h` (layer resolution, transparent fallback to layer 0), `firmware/dactyl_right/DactylSplitHid.h` (`SPLIT_OP_LAYER_STATE`), `js/keycodes.js`, `server.py`.
+- **Code:** `firmware/dactyl_right/actions.json`, `firmware/dactyl_right/DactylLogic.h` (layer resolution, transparent fallback to layer 0), `firmware/dactyl_right/DactylSplitOps.h` (`SPLIT_OP_LAYER_STATE`), `js/keycodes.js`, `server.py`.
 - **Problem:** A transparent key always falls back to layer 0. A user with two base layouts, for example QWERTY and Colemak, must copy each other layer, or must use `TG_n` and lose the fallback. `bootLayer` only toggles a layer at start.
 - **Goal:** Add the actions `DF_0` .. `DF_7` with free codes. A press sets the base layer of both halves through the layer sync and stores it in the NVS key `df_layer`. Transparent keys fall back to this base layer. `TG_0` and `CLEAR_STATE` keep the base layer. Increase `DACTYL_FW_VERSION`.
 - **Acceptance test:** `firmware/tests/test_layers.cpp` checks the fallback after `DF_2`, the NVS value after a restart and the layer sync to the other half. `tests/test_app_logic.js` checks the layer graph of `lintLayouts` with a `DF_n` key.
@@ -339,15 +339,6 @@ Rules for this file:
 - **Problem:** `ruff` finds style faults, but no type faults. `server.py` has 2584 lines with many dictionaries from JSON. A wrong type in a validation path shows only at runtime as HTTP 500.
 - **Goal:** Add type hints to the public functions of `server.py`. Run `mypy` with a pinned version in CI, like `ruff`. Start with `--check-untyped-defs` for `server.py` only, and add the scripts later.
 - **Acceptance test:** The CI job fails when a test function passes a `str` to a function that expects an `int`. The job passes on the current code.
-
-### Split `DactylSplitHid.h` by topic (`splitHidHeaderSplit`)
-
-- **Rank:** Maintenance model. Total 16/40 (reach 5, safety 3, speed 5, unblocks 3). Effort M. Estimate.
-- **Area:** tech-debt, firmware, split.
-- **Code:** `firmware/dactyl_right/DactylSplitHid.h` (2690 lines: ops, parser, authentication, receive ring, arbitration, link status), `firmware/dactyl_left/DactylSplitKeyboard.h`, `firmware/tests/test_split_hid.cpp`.
-- **Problem:** The split protocol, the packet authentication, the receive ring, the arbitration and the link status live in one header. A change of the link status touches the same file as a new op. The file is hard to review and causes merge conflicts.
-- **Goal:** Move the parts into `DactylSplitOps.h`, `DactylSplitAuth.h`, `DactylSplitRx.h`, `DactylSplitArbiter.h` and `DactylSplitLink.h`. Keep `DactylSplitHid.h` as the include that both sketches use. Do not change the behavior or the wire format.
-- **Acceptance test:** `bash firmware/tests/run_tests.sh` passes without a change of an assertion. Both sketches compile with the CI FQBN. A test checks that no new header has more than 800 lines.
 
 ## Priority 5
 

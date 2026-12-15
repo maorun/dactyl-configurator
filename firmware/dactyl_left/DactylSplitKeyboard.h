@@ -158,6 +158,7 @@ public:
 
   void releaseAll() {
     splitSetClear(held);
+    q.resyncDue = false;   // dieses RELEASE_ALL gleicht ab; geht es verloren, setzt pushEvent oder queueOnSendResult das Flag neu
     pushEvent(makeSplitHidEvent(SPLIT_OP_RELEASE_ALL));
   }
 

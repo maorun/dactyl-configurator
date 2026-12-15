@@ -1520,13 +1520,15 @@ struct ReportHid {
   std::set<uint8_t> everSent;  // jemals gedrückt
   uint8_t mouse = 0;
   uint32_t media = 0;
+  uint8_t everMouse = 0;       // jemals gedrückte Maustasten
+  uint32_t everMedia = 0;      // jemals gedrückte Media-Bits
   ReportHid(const char * = "", const char * = "", int = 0) {}
   unsigned badOrder = 0;       // Druck auf eine schon gedrückte Taste oder Loslassen einer nicht gedrückten (DOWN/UP vertauscht)
   size_t press(uint8_t k) { if (keys.count(k)) badOrder++; keys.insert(k); everSent.insert(k); return 1; }
   size_t release(uint8_t k) { if (!keys.count(k)) badOrder++; keys.erase(k); return 1; }
-  size_t press(const uint8_t k[3]) { media |= splitMediaBits(k); return 1; }
+  size_t press(const uint8_t k[3]) { media |= splitMediaBits(k); everMedia |= splitMediaBits(k); return 1; }
   size_t release(const uint8_t k[3]) { media &= ~splitMediaBits(k); return 1; }
-  void mousePress(uint8_t b) { mouse |= b; }
+  void mousePress(uint8_t b) { mouse |= b; everMouse |= b; }
   void mouseRelease(uint8_t b) { mouse &= (uint8_t)~b; }
   void mouseClick(uint8_t) {}
   void mouseScroll(int8_t) {}
@@ -1579,8 +1581,10 @@ struct LossSim {
   uint8_t heartbeatCounter = 0;
   unsigned long heartbeatLastMs = 0;
   std::set<uint8_t> leftPressed;   // alle Codes, die die linke Hälfte je an den Master geschickt hat
+  uint32_t leftMedia = 0;          // alle Media-Bits dieser Art
+  uint8_t leftMouse = 0;           // alle Maustasten dieser Art
   unsigned linkLosses = 0;
-  uint32_t sent = 0, lostOnAir = 0, droppedByQueue = 0, releaseAllSent = 0;
+  uint32_t sent = 0, lostOnAir = 0, droppedByQueue = 0, releaseAllSent = 0, resyncsQueued = 0;
 
   explicit LossSim(uint32_t seed) : rng(seed) {
     splitRxReset(rxq);
@@ -1599,10 +1603,14 @@ struct LossSim {
       bleKeyboard.onSendResult(cbOk, now);
       if (queueOnSendResult(sendQueue, cbOk, now) == SEND_DROPPED) droppedByQueue++;
     }
+    bool resyncWas = sendQueue.resyncDue;
     bleKeyboard.serviceResync();
+    if (resyncWas && !sendQueue.resyncDue) resyncsQueued++;
     SplitHidEvent ev;
     if (!queueNextToSend(sendQueue, now, ev)) return;
     if (ev.op == SPLIT_OP_KEY_PRESS) leftPressed.insert((uint8_t)ev.code);
+    if (ev.op == SPLIT_OP_MEDIA_PRESS) leftMedia |= splitMediaEventBits(ev);
+    if (ev.op == SPLIT_OP_MOUSE_PRESS) leftMouse |= (uint8_t)ev.code;
     if (ev.op == SPLIT_OP_RELEASE_ALL) releaseAllSent++;
     SplitWirePacket pkt;
     bool sealed = splitAuthSealQueued(txAuth, splitAuthKey(), ev, pkt);
@@ -1663,13 +1671,15 @@ static void simLayout() {
   KEYMAP[0][3][2] = KEY_LEFT_CTRL;
   KEYMAP[0][3][0] = 'z';
   HOLDMAP[0][3][0] = KEY_LEFT_SHIFT;
+  KEYMAP[0][0][1] = ACT_MEDIA_MUTE;
+  KEYMAP[0][0][2] = ACT_MOUSE_LEFT;
 }
 
 // Fester Text mit Modifikatoren (Shift, Ctrl gehalten) und Mod-Tap (Tippen und Halten), Zeichen aus der Folge des Seeds
 static void simType(LossSim &sim, SimRng &text, int strokes) {
   for (int i = 0; i < strokes; i++) {
     uint8_t row = (uint8_t)(1 + text.below(2)), col = (uint8_t)text.below(7);
-    switch (text.below(5)) {
+    switch (text.below(7)) {
       case 0:  // Buchstabe
         sim.tapKey(row, col, 15 + text.below(30));
         break;
@@ -1691,6 +1701,18 @@ static void simType(LossSim &sim, SimRng &text, int strokes) {
         break;
       case 3:  // Mod-Tap getippt (z)
         sim.tapKey(3, 0, 20);
+        break;
+      case 4:  // Media-Taste und Maustaste (Zustand der Hälfte, nicht nur Tastencodes)
+        sim.tapKey(0, 1, 20);
+        sim.press(0, 2);
+        sim.run(15 + text.below(30));
+        sim.release(0, 2);
+        break;
+      case 5:  // Maustaste gehalten, Buchstabe darunter
+        sim.press(0, 2);
+        sim.run(10);
+        sim.tapKey(row, col);
+        sim.release(0, 2);
         break;
       default:  // Mod-Tap gehalten (Shift), Buchstabe darunter
         sim.press(3, 0);
@@ -1716,6 +1738,8 @@ static void simExpectIdle(LossSim &sim, uint32_t seed) {
   assert(clean);
   // Der Master hat nie eine linke Taste gesendet, die die linke Hälfte nicht gedrückt hat
   for (uint8_t k : sim.master.everSent) assert(sim.leftPressed.count(k) == 1);
+  assert((sim.master.everMedia & ~sim.leftMedia) == 0);   // auch Media und Maus stammen von der linken Hälfte
+  assert((sim.master.everMouse & ~sim.leftMouse) == 0);
 }
 
 TEST(test_loss_sim_clean_channel_types_and_ends_idle) {
@@ -1731,7 +1755,7 @@ TEST(test_loss_sim_clean_channel_types_and_ends_idle) {
 
 // Abnahme: 20 % Verlust, Seeds 1..100: der Report ist am Ende leer, kein fremder Tastencode
 TEST(test_loss_sim_twenty_percent_loss_seeds_1_to_100_leave_no_key_held) {
-  uint32_t totalSent = 0, totalLost = 0, totalDrops = 0;
+  uint32_t totalSent = 0, totalLost = 0, totalDrops = 0, totalResyncs = 0, totalMedia = 0, totalMouse = 0;
   for (uint32_t seed = 1; seed <= 100; seed++) {
     resetState();
     simLayout();
@@ -1747,9 +1771,13 @@ TEST(test_loss_sim_twenty_percent_loss_seeds_1_to_100_leave_no_key_held) {
     totalSent += sim.sent;
     totalLost += sim.lostOnAir;
     totalDrops += sim.droppedByQueue;
+    totalResyncs += sim.resyncsQueued;
+    totalMedia |= sim.master.everMedia;
+    totalMouse |= sim.master.everMouse;
   }
   // Die Läufe haben den Verlust wirklich erzeugt (kein leerer Test)
   assert(totalSent > 10000 && totalLost > totalSent / 8);
+  assert(totalDrops > 0 && totalResyncs > 0 && totalMedia != 0 && totalMouse != 0);   // der Verlustpfad (verworfenes Zustandspaket, Abgleich) lief wirklich
   std::cout << "  gesendet " << totalSent << ", verloren " << totalLost << ", nach Retries verworfen " << totalDrops << std::endl;
 }
 
@@ -1910,6 +1938,18 @@ TEST(test_resync_is_due_when_a_release_all_is_dropped) {
   assert(sendQueue.resyncDue);
 }
 
+// Das RELEASE_ALL der Hälfte (Link-Rückkehr, Config Mode) gleicht selbst ab: kein zweites RELEASE_ALL durch einen alten Abgleich
+TEST(test_release_all_clears_a_pending_resync) {
+  bleKeyboard.press((uint8_t)'a');
+  drain();
+  sendQueue.resyncDue = true;
+  bleKeyboard.releaseAll();
+  assert(!sendQueue.resyncDue);
+  bleKeyboard.serviceResync();
+  std::vector<SplitHidEvent> ev = drain();
+  assert(ev.size() == 1 && ev[0].op == SPLIT_OP_RELEASE_ALL);
+}
+
 TEST(test_resync_is_not_due_when_a_full_queue_drops_a_diagnostic_event) {
   for (int i = 0; i < SPLIT_QUEUE_SIZE; i++) queuePush(sendQueue, makeSplitHidEvent(SPLIT_OP_HEARTBEAT));
   bleKeyboard.capsWordToggle();
@@ -1961,10 +2001,10 @@ TEST(test_resync_waits_without_link_and_without_queue_room) {
   bleKeyboard.serviceResync();
   assert(sendQueue.resyncDue && sendQueue.count == SPLIT_QUEUE_SIZE && bleKeyboard.droppedEvents() == droppedBefore);
   queueReset(sendQueue);
-  sendQueue.resyncDue = true;
+  sendQueue.resyncDue = true;                        // queueReset() hat es gelöscht: für den Aufruf neu setzen
   bleKeyboard.serviceResync();
-  assert(!sendQueue.resyncDue);
-  std::vector<SplitHidEvent> last = drain();         // der Link-Aufbau hat held geleert: nur RELEASE_ALL
+  assert(!sendQueue.resyncDue && bleKeyboard.droppedEvents() == droppedBefore);
+  std::vector<SplitHidEvent> last = drain();         // der Link-Aufbau hat held geleert: nur RELEASE_ALL, kein Druck von 'a'
   assert(last.size() == 1 && last[0].op == SPLIT_OP_RELEASE_ALL);
 }
 

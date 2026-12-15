@@ -224,8 +224,10 @@ from server_http import (
     ALLOWED_ORIGINS,
     APP_MODULES,
     ConfiguratorHandler,
+    CONTENT_SECURITY_POLICY,
     MAX_BODY_BYTES,
     REQUEST_SOCKET_TIMEOUT_S,
+    SECURITY_HEADERS,
     STATIC_ALLOWLIST,
 )
 

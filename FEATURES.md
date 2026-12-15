@@ -1263,6 +1263,15 @@ Rules for this file:
 - Import cycles exist between the UI modules (for example `js/editor.js` and `js/config-sync.js`). They work, because each module uses an imported name only inside a function and runs no import at load time. `js/keycodes.js` and the DOM-free model modules (see "Split of the config model") import no UI module, so they load without a DOM. Keep it so.
 - Tests: `tests/module_loader.js` turns a module into a script for `vm.runInContext` (it removes `import` and `export`; the side modules get an IIFE that fills `Dactyl`). `tests/test_app_logic.js` checks that no file writes `window` or `globalThis` (`globalWrites`), that each file is a module, and that `app.js` reaches each file through `import`. `tests/test_server.py` checks that `server.py` serves each file that `app.js` reaches. `tests/test_ui_smoke.py` starts the page in headless Chrome.
 
+### Security headers (`SECURITY_HEADERS` in `server_http.py`)
+
+- `ConfiguratorHandler.end_headers()` adds three headers to each response: static files, JSON, NDJSON streams, errors (403, 404) and `HEAD`. This is the second line of defense when a wrong `innerHTML` brings text from a config field into the DOM.
+- `Content-Security-Policy`: `default-src 'self'`, `script-src 'self'` (no inline script, no `eval`), `style-src 'self' 'unsafe-inline'`, `img-src 'self' data:`, `connect-src 'self'`, `object-src 'none'`, `base-uri 'none'`, `form-action 'self'`, `frame-ancestors 'none'`. `X-Content-Type-Options: nosniff`. `Referrer-Policy: no-referrer`.
+- `style-src` keeps `'unsafe-inline'`, because `index.html` has 72 lines with a `style=` attribute. A hash cannot allow style attributes. The JS modules set styles only through the CSSOM (`.style`), which the CSP allows. Moving the attributes into `style.css` is a separate task.
+- Web Bluetooth and Web Serial are not CSP directives: they keep working. The config export uses a `data:` link; it is a download and needs no CSP source.
+- A new script must come from `'self'`. Do not add an inline `<script>` or an `onclick=` attribute.
+- Tests: `tests/test_server.py` (`test_security_headers_*`) checks HTML, JS, CSS, JSON, errors, `HEAD` and `POST`. `tests/test_ui_smoke.py` starts the page under the CSP without a console error and checks that an inline script is blocked.
+
 ### Split of `server.py`
 
 - `server.py` keeps only the imports, the re-export of every public name and `main()` start. The domain modules hold the code: `server_paths` (ports, directories, `side_paths`, `sync_firmware_sources`, atomic writes), `server_cpp`, `server_ino`, `server_config`, `server_backups`, `server_device`, `server_http`, `server_main`. A module imports only from modules before it in this list, so there is no import cycle.

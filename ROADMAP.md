@@ -295,15 +295,6 @@ Rules for this file:
 - **Goal:** Use `socketserver.ThreadingMixIn` with daemon threads. Keep one lock for all writes of config, backup and profile files, and keep `with_usb_lock` for the serial port. A second flash request during a flash returns HTTP 409.
 - **Acceptance test:** `tests/test_server.py` starts a flash with a mock `arduino-cli` that waits 2 s and checks that `/api/status` answers within 200 ms. A second flash gets 409. Two parallel config writes give a valid file.
 
-### Security headers for the local server (`securityHeaders`)
-
-- **Rank:** Maintenance model. Total 17/40 (reach 6, safety 7, speed 2, unblocks 2). Effort S. Estimate.
-- **Area:** server, security.
-- **Code:** `server.py` (`send_json`, static serving, no-cache headers), `index.html` (inline styles), `tests/test_server.py`.
-- **Problem:** The server checks `Host` and `Origin`, but it sends no `Content-Security-Policy` and no `X-Content-Type-Options`. When a config field with HTML text reaches the DOM through a wrong `innerHTML`, the browser runs it without a second line of defense.
-- **Goal:** Send `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and a CSP with `default-src 'self'` for each response. Move the inline styles of `index.html` into `style.css`, or allow them with a hash. Keep Web Bluetooth and Web Serial working.
-- **Acceptance test:** `tests/test_server.py` checks the headers on HTML, JS and JSON responses. `tests/test_ui_smoke.py` starts the page without a CSP violation in the console.
-
 ### Dark mode for the app (`prefers-color-scheme`)
 
 - **Rank:** Feature model. Total 17/40 (typing 0, configuration 3, harmony 4, safety 10). Effort M. Estimate.

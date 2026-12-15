@@ -3,6 +3,7 @@
 import os
 import re
 import secrets
+from typing import Any
 from dactyl_actions import action_combo_deny_text, action_combo_key_press_only_text, action_has_own_combo_key_press_only_text, action_flag
 from server_paths import INO_FILE
 from server_cpp import (
@@ -40,7 +41,7 @@ from server_cpp import (
 
 COMBO_ALL_LAYERS = 0xFF
 
-def validate_combo_layer_mask(value):
+def validate_combo_layer_mask(value: Any) -> int:
     """Ebenenmaske einer Combo (Bit i = Ebene i). Fehlt sie (null), gilt die Combo auf allen Ebenen."""
     if value is None:
         return COMBO_ALL_LAYERS
@@ -50,7 +51,7 @@ COMBO_WINDOW_MIN = 10
 COMBO_WINDOW_MAX = 500
 COMBO_NO_KEY = 0xFF
 
-def validate_combo_window(value):
+def validate_combo_window(value: Any) -> int:
     """Eigenes Zeitfenster einer Combo in ms. Fehlt es (null), gilt comboTimeoutMs (Firmware: 0)."""
     if value is None:
         return 0
@@ -58,7 +59,7 @@ def validate_combo_window(value):
 
 # Welche Aktion kein Combo-Ziel ist, nur der Master hat oder nur mit KEY_PRESS geht, steht als Flag in firmware/dactyl_right/actions.json
 
-def combo_sides(cb):
+def combo_sides(cb: dict[str, Any]) -> tuple[str, str] | None:
     """Hälften einer Hälften-Combo (side1, side2) oder None bei einer normalen Combo. Beide Felder oder keines, "L"/"R", verschieden."""
     s1, s2 = cb.get("side1"), cb.get("side2")
     if s1 is None and s2 is None:
@@ -69,16 +70,16 @@ def combo_sides(cb):
         raise ValueError("Combo: Eine Hälften-Combo hat keine dritte Taste.")
     return s1, s2
 
-def generate_combos_cpp(combos):
+def generate_combos_cpp(combos: Any) -> str:
     if combos is None:
         combos = []
     if not isinstance(combos, list):
         raise ValueError("Ungültige Combos: Liste erwartet.")
     if len(combos) > MAX_COMBOS:
         raise ValueError(f"Zu viele Combos: maximal {MAX_COMBOS} erlaubt.")
-    beh_map = {"KEY_PRESS": 0, "MODIFIER_HOLD": 1, "LAYER_TOGGLE": 2}
-    cb_entries = []
-    bilateral_entries = []
+    beh_map: dict[Any, int] = {"KEY_PRESS": 0, "MODIFIER_HOLD": 1, "LAYER_TOGGLE": 2}
+    cb_entries: list[str] = []
+    bilateral_entries: list[str] = []
     for cb in combos:
         if not isinstance(cb, dict):
             raise ValueError("Ungültiger Combo-Eintrag.")
@@ -176,7 +177,7 @@ MACRO_CONSUMER_CPP = {
     "MEDIA_LAUNCHPAD": "ACT_MEDIA_LAUNCHPAD",
 }
 
-def standard_key_member_cpp(code, field, err_msg=None):
+def standard_key_member_cpp(code: Any, field: str, err_msg: str | None = None) -> str:
     """Ein Tastatur-Code 1..255 (normale Taste oder Modifier)."""
     if not isinstance(code, str) or code in ("", "NONE", "0"):
         raise ValueError(f"Feld '{field}' fehlt." if err_msg is None else err_msg)
@@ -195,7 +196,7 @@ def standard_key_member_cpp(code, field, err_msg=None):
         raise invalid
     return cpp
 
-def key_pair_member_cpp(code, field):
+def key_pair_member_cpp(code: Any, field: str) -> str:
     """Ein Tastenpaar-Mitglied: Tastatur-Code 1..255 oder HID-Aktion (Media, Globe, Maus)."""
     if not isinstance(code, str) or code in ("", "NONE", "0"):
         raise ValueError(f"Tastenpaar-Feld '{field}' fehlt.")
@@ -212,7 +213,7 @@ MODIFIER_CPP_NAMES = {
     "KEY_RIGHT_CTRL", "KEY_RIGHT_SHIFT", "KEY_RIGHT_ALT", "KEY_RIGHT_GUI",
 }
 
-def key_override_mods_value(mods):
+def key_override_mods_value(mods: Any) -> int:
     """Modifier-Klassen als Liste (["shift", "ctrl"]) -> Bitmaske 1..15."""
     if not isinstance(mods, list) or not mods:
         raise ValueError("Tasten-Überschreibung: 'mods' braucht mindestens einen Modifier.")
@@ -223,14 +224,14 @@ def key_override_mods_value(mods):
         value |= KEY_OVERRIDE_MODS[m]
     return value
 
-def key_override_member_cpp(code, field, feature="Tasten-Überschreibung"):
+def key_override_member_cpp(code: Any, field: str, feature: str = "Tasten-Überschreibung") -> str:
     """Taste oder Ersatz einer Überschreibung oder Leader-Sequenz: normale Taste 1..255, kein Modifier."""
     cpp = standard_key_member_cpp(code, field, f"{feature}: '{field}' muss eine normale Taste sein.")
     if cpp in MODIFIER_CPP_NAMES or (cpp.isdigit() and 0x80 <= int(cpp) <= 0x87):
         raise ValueError(f"{feature}: '{field}' darf kein Modifier sein.")
     return cpp
 
-def generate_key_overrides_cpp(overrides):
+def generate_key_overrides_cpp(overrides: Any) -> str:
     if overrides is None:
         overrides = []
     if not isinstance(overrides, list):
@@ -259,7 +260,7 @@ def generate_key_overrides_cpp(overrides):
     ]
     return "\n".join(lines)
 
-def leader_action_cpp(code):
+def leader_action_cpp(code: Any) -> str:
     """Aktion einer Leader-Sequenz: normale Taste (kein Modifier), Tastenpaar PAIR_n oder Makro MACRO_n."""
     if isinstance(code, str) and re.match(r"^(PAIR|MACRO)_\d{1,2}$", code):
         cpp = code_to_cpp(code)
@@ -270,7 +271,7 @@ def leader_action_cpp(code):
 
 _KEYCODE_VALUES = None
 
-def keycode_values():
+def keycode_values() -> dict[str, int]:
     """Namen und Werte aus DactylKeycodes.h (KEY_RETURN = 0xB0, ...); leer, wenn die Datei fehlt."""
     global _KEYCODE_VALUES
     if _KEYCODE_VALUES is None:
@@ -289,7 +290,7 @@ def keycode_values():
             return values
     return _KEYCODE_VALUES
 
-def leader_key_identity(cpp):
+def leader_key_identity(cpp: str) -> Any:
     """Zahlenwert einer Taste aus ihrem C++-Ausdruck (Zahl, Name oder Zeichen-Literal)."""
     if cpp.isdigit():
         return int(cpp)
@@ -304,7 +305,7 @@ def leader_key_identity(cpp):
     # Ein Name ohne Zahlenwert (DactylKeycodes.h fehlt): nicht auf den Text zurückfallen, KEY_RETURN und 176 wären ungleich
     raise ValueError(f"Leader-Sequenz: Taste '{cpp}' hat keinen bekannten Zahlenwert.")
 
-def generate_leader_cpp(sequences):
+def generate_leader_cpp(sequences: Any) -> str:
     if sequences is None:
         sequences = []
     if not isinstance(sequences, list):
@@ -337,7 +338,7 @@ def generate_leader_cpp(sequences):
     ]
     return "\n".join(lines)
 
-def generate_alt_repeats_cpp(entries):
+def generate_alt_repeats_cpp(entries: Any) -> str:
     """Eigene Alternate-Repeat-Paare { key, alt }: Tastaturcodes 1..255; derselbe Auslöser nur einmal."""
     if entries is None:
         entries = []
@@ -369,7 +370,7 @@ def generate_alt_repeats_cpp(entries):
     ]
     return "\n".join(lines)
 
-def generate_key_pairs_cpp(pairs):
+def generate_key_pairs_cpp(pairs: Any) -> str:
     if pairs is None:
         pairs = []
     if not isinstance(pairs, list):
@@ -391,7 +392,7 @@ def generate_key_pairs_cpp(pairs):
     ]
     return "\n".join(lines)
 
-def macro_step_cpp(step, label, steps=None, pos=0):
+def macro_step_cpp(step: Any, label: str, steps: list[Any] | None = None, pos: int = 0) -> str:
     """Ein Makro-Schritt: tap/down/up mit Tastatur-Code 1..255 oder einer Consumer-Taste (code 0, Aktion in ms),
     pause mit ms 1..MACRO_MAX_PAUSE_MS, repeat mit stepsBack 1..MAX_MACRO_STEPS-1 und count 1..MACRO_REPEAT_MAX_COUNT.
     repeat spielt die letzten stepsBack Schritte count weitere Male: der Ausschnitt liegt im Makro (stepsBack <= pos)
@@ -415,7 +416,7 @@ def macro_step_cpp(step, label, steps=None, pos=0):
         return f"{{ {MACRO_STEP_TYPES[step_type]}, 0, {MACRO_CONSUMER_CPP[code]} }}"
     return f"{{ {MACRO_STEP_TYPES[step_type]}, {standard_key_member_cpp(code, f'{label} code')}, 0 }}"
 
-def generate_macros_cpp(macros):
+def generate_macros_cpp(macros: Any) -> str:
     if macros is None:
         macros = []
     if not isinstance(macros, list):
@@ -452,7 +453,7 @@ def generate_macros_cpp(macros):
 TRI_LAYER_MAX_RULES = 2
 
 
-def validate_tri_layers(value):
+def validate_tri_layers(value: Any) -> Any:
     """Prüft die Tri-Layer-Regeln {a, b, target}: höchstens 2, Ebenen 1..7, a != b, target weder a noch b."""
     if value is None:
         return []
@@ -475,7 +476,7 @@ def validate_tri_layers(value):
     return rules
 
 
-def validate_chordal_ex(value):
+def validate_chordal_ex(value: Any) -> Any:
     """Chordal-Hold-Ausnahmen: Hex-String (1..16 Ziffern, Bit r * 7 + c) oder fehlend/None (= 0). Bits außerhalb der Matrix sind ungültig."""
     if value is None or value == "":
         return 0
@@ -487,7 +488,7 @@ def validate_chordal_ex(value):
     return mask
 
 
-def generate_settings_cpp(settings, side="R"):
+def generate_settings_cpp(settings: Any, side: str = "R") -> str:
     if settings is None:
         settings = {}
     if not isinstance(settings, dict):
@@ -541,7 +542,7 @@ def generate_settings_cpp(settings, side="R"):
     ]
     return "\n".join(lines)
 
-def replace_marked_block(content, marker, replacement, required=False):
+def replace_marked_block(content: str, marker: str, replacement: str, required: bool = False) -> str:
     pattern = rf"// \[\[\[START_{marker}\]\]\].*?// \[\[\[END_{marker}\]\]\]"
     if not re.search(pattern, content, re.DOTALL):
         if required:
@@ -550,18 +551,18 @@ def replace_marked_block(content, marker, replacement, required=False):
     # Lambda statt Ersatz-String: re.sub würde sonst Backslash-Sequenzen ('\\\\' -> '\\') interpretieren
     return re.sub(pattern, lambda _m: replacement, content, count=1, flags=re.DOTALL)
 
-def generate_defaults_id_cpp(defaults_id):
+def generate_defaults_id_cpp(defaults_id: int) -> str:
     return "\n".join([
         "// [[[START_DEFAULTS_ID]]]",
         f"#define KEYMAP_DEFAULTS_ID {int(defaults_id)}UL",
         "// [[[END_DEFAULTS_ID]]]",
     ])
 
-def new_defaults_id():
+def new_defaults_id() -> int:
     """Neue, nie 0 werdende Kennung pro Flash aus der App (0 ist für den Repository-Stand reserviert)."""
     return secrets.randbelow(0xFFFFFFFF) + 1
 
-def render_ino_content(content, config, defaults_id=None, side="R"):
+def render_ino_content(content: str, config: dict[str, Any], defaults_id: int | None = None, side: str = "R") -> str:
     """Erzeugt den neuen .ino-Inhalt vollständig im Speicher (wirft ValueError bei ungültiger Konfiguration)."""
     layers = config.get("layers")
     content = replace_marked_block(content, "KEYMAP", generate_keymap_cpp(layers), required=True)

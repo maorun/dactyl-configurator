@@ -295,15 +295,6 @@ Rules for this file:
 - **Goal:** Move the colors in `style.css` into CSS variables. Add a dark theme through `prefers-color-scheme: dark`. Keep the heatmap scale readable in both themes. The print view of the layer sheet stays light.
 - **Acceptance test:** `tests/test_ui_smoke.py` loads the page with `--force-dark-mode` and checks the background color of `body`. A test checks that `style.css` has no color literal outside the variable block, except in the print rules.
 
-### Static type check for `server.py` (`mypyServer`)
-
-- **Rank:** Maintenance model. Total 16/40 (reach 4, safety 6, speed 4, unblocks 2). Effort S. Estimate.
-- **Area:** tests, tech-debt, server.
-- **Code:** `server.py`, `scripts/*.py`, `dactyl_actions.py`, `.github/workflows/tests.yml`, `ruff.toml`.
-- **Problem:** `ruff` finds style faults, but no type faults. `server.py` has 2584 lines with many dictionaries from JSON. A wrong type in a validation path shows only at runtime as HTTP 500.
-- **Goal:** Add type hints to the public functions of `server.py`. Run `mypy` with a pinned version in CI, like `ruff`. Start with `--check-untyped-defs` for `server.py` only, and add the scripts later.
-- **Acceptance test:** The CI job fails when a test function passes a `str` to a function that expects an `int`. The job passes on the current code.
-
 ## Priority 5
 
 ## Deferred

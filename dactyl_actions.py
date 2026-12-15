@@ -1,8 +1,10 @@
 # GENERIERT von scripts/generate-actions.py aus firmware/dactyl_right/actions.json. Nicht von Hand aendern.
 """Aktionstabelle des Servers: Codes, C++-Ausdruecke und Flags (Quelle: firmware/dactyl_right/actions.json)."""
 
+from typing import Any
+
 # Name -> C++-Ausdruck fuer die Keymap (die Aliase ACT_<Name> gibt es nur fuer die Maus-Aktionen)
-ACTION_CPP = {
+ACTION_CPP: dict[str, str] = {
     "MO_0": "ACT_MO_0",
     "MO_1": "ACT_MO_1",
     "MO_2": "ACT_MO_2",
@@ -113,7 +115,7 @@ ACTION_CPP = {
 }
 
 # C++-Ausdruck -> Eintrag mit Flags
-ACTION_BY_CPP = {
+ACTION_BY_CPP: dict[str, dict[str, Any]] = {
     "ACT_MO_0": {'name': 'MO_0', 'code': 256, 'groups': [], 'comboAllowed': True, 'masterOnly': False, 'leaderAborts': False, 'repeatable': False, 'numWordKeeps': True, 'comboKeyPressOnly': False, 'comboNoModifierHold': False, 'comboDenyText': '', 'masterOnlyText': '', 'comboKeyPressOnlyText': ''},
     "ACT_MO_1": {'name': 'MO_1', 'code': 257, 'groups': [], 'comboAllowed': True, 'masterOnly': False, 'leaderAborts': False, 'repeatable': False, 'numWordKeeps': True, 'comboKeyPressOnly': False, 'comboNoModifierHold': False, 'comboDenyText': '', 'masterOnlyText': '', 'comboKeyPressOnlyText': ''},
     "ACT_MO_2": {'name': 'MO_2', 'code': 258, 'groups': [], 'comboAllowed': True, 'masterOnly': False, 'leaderAborts': False, 'repeatable': False, 'numWordKeeps': True, 'comboKeyPressOnly': False, 'comboNoModifierHold': False, 'comboDenyText': '', 'masterOnlyText': '', 'comboKeyPressOnlyText': ''},
@@ -211,24 +213,24 @@ ACTION_BY_CPP = {
 }
 
 
-def action_meta(cpp):
+def action_meta(cpp: str) -> dict[str, Any] | None:
     """Eintrag zu einem C++-Ausdruck aus code_to_cpp(); None fuer jeden anderen Wert."""
     return ACTION_BY_CPP.get(cpp)
 
 
-def action_combo_deny_text(cpp):
+def action_combo_deny_text(cpp: str) -> str:
     """Begruendung, warum die Aktion kein Combo-Ziel ist (\"keine Mausbewegung\"), sonst \"\"."""
     m = ACTION_BY_CPP.get(cpp)
     return m["comboDenyText"] if m and not m["comboAllowed"] else ""
 
 
-def action_master_only_text(cpp):
+def action_master_only_text(cpp: str) -> str:
     """Text einer Aktion, die nur der Master hat (\"BLE-Host-Slots (HOST_1 .. HOST_3) gelten\"), sonst \"\"."""
     m = ACTION_BY_CPP.get(cpp)
     return m["masterOnlyText"] if m and m["masterOnly"] else ""
 
 
-def action_combo_key_press_only_text(cpp):
+def action_combo_key_press_only_text(cpp: str) -> str:
     """Meldung, wenn die Aktion nur mit KEY_PRESS als Combo geht, sonst \"\"."""
     m = ACTION_BY_CPP.get(cpp)
     if not m or not m["comboKeyPressOnly"]:
@@ -236,13 +238,13 @@ def action_combo_key_press_only_text(cpp):
     return m["comboKeyPressOnlyText"] or 'Diese Aktion funktioniert nur mit dem Verhalten "Einzeltaste senden".'
 
 
-def action_has_own_combo_key_press_only_text(cpp):
+def action_has_own_combo_key_press_only_text(cpp: str) -> bool:
     """true, wenn die Aktion eine eigene Meldung fuer \"nur KEY_PRESS\" hat (Layer Lock)."""
     m = ACTION_BY_CPP.get(cpp)
     return bool(m and m["comboKeyPressOnly"] and m["comboKeyPressOnlyText"])
 
 
-def action_flag(cpp, flag):
+def action_flag(cpp: str, flag: str) -> bool:
     """Wert eines Flags der Aktion; False fuer jeden unbekannten Ausdruck."""
     m = ACTION_BY_CPP.get(cpp)
     return bool(m and m[flag])

@@ -1,4 +1,5 @@
 import ast
+import configparser
 import unittest
 import base64
 import json
@@ -4202,6 +4203,68 @@ class FirmwareSizeCheckTests(unittest.TestCase):
         self.assertEqual(order, sorted(order))
         self.assertRegex(job, r"actions/cache@[0-9a-f]{40}")
         self.assertIn("key: ${{ runner.os }}-arduino15-esp32-3.3.12", job)
+
+
+class MypyCheckTests(unittest.TestCase):
+    """Static type check of the server modules (mypy.ini, pinned in .github/workflows/tests.yml)."""
+
+    ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+    MODULES = ["dactyl_actions.py"] + sorted(f for f in os.listdir(ROOT) if re.fullmatch(r"server(_\w+)?\.py", f))
+
+    def _mypy(self, *args):
+        return subprocess.run([sys.executable, "-m", "mypy", *args], cwd=self.ROOT, capture_output=True, text=True)
+
+    def _require_mypy(self):
+        probe = subprocess.run([sys.executable, "-m", "mypy", "--version"], capture_output=True, text=True)
+        if probe.returncode != 0:
+            # CI installs mypy in the same job: a missing mypy there must fail, not skip
+            self.assertFalse(os.environ.get("CI"), "mypy is not installed, but CI must run it")
+            self.skipTest("mypy is not installed (CI runs it in the step 'Type check server modules')")
+        self.assertIn("mypy 1.13.0", probe.stdout, "mypy.ini and CI pin mypy 1.13.0")
+
+    def test_mypy_config_lists_every_server_module(self):
+        with open(os.path.join(self.ROOT, "mypy.ini"), encoding="utf-8") as f:
+            config = f.read()
+        parser = configparser.ConfigParser()
+        parser.read_string(config)
+        listed = [name.strip() for name in re.split(r"[,\n]", parser["mypy"]["files"]) if name.strip()]
+        self.assertEqual(sorted(listed), sorted(self.MODULES))
+        for flag in ("check_untyped_defs = True", "disallow_untyped_defs = True"):
+            self.assertIn(flag, config)
+
+    def test_server_modules_pass_mypy(self):
+        self._require_mypy()
+        result = self._mypy()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_mypy_rejects_a_str_passed_for_an_int(self):
+        self._require_mypy()
+        result = self._mypy("tests/mypy_fixtures/str_for_int.py")
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertRegex(result.stdout, r"str_for_int\.py:\d+: error: Argument 2 to \"validate_int\" has incompatible type \"str\"; expected \"int\"")
+
+    def test_mypy_rejects_a_non_callable_status_callback(self):
+        self._require_mypy()
+        result = self._mypy("tests/mypy_fixtures/non_callable_status.py")
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertRegex(result.stdout, r"non_callable_status\.py:\d+: error: Argument 1 to \"generate_git_hash\" has incompatible type \"int\"")
+
+    def test_workflow_pins_mypy_and_runs_the_negative_check(self):
+        with open(os.path.join(self.ROOT, ".github", "workflows", "tests.yml"), encoding="utf-8") as f:
+            text = f.read()
+        install = re.search(r"(?m)^      - name: Install mypy \(pinned\)\n        run: (.*)$", text)
+        self.assertIsNotNone(install, "mypy install step missing in tests.yml")
+        self.assertEqual(install.group(1).strip(), "pip install mypy==1.13.0")
+        step = re.search(r"(?ms)^      - name: Type check server modules \(mypy\)\n        run: \|\n(.*?)(?=^      - name:|\Z)", text)
+        self.assertIsNotNone(step, "mypy step missing in tests.yml")
+        lines = [line.strip() for line in step.group(1).splitlines() if line.strip()]
+        self.assertEqual(lines[0], "mypy")
+        self.assertEqual(lines[1], 'if mypy tests/mypy_fixtures/str_for_int.py; then echo "mypy accepted a str for an int"; exit 1; fi')
+        self.assertEqual(len(lines), 2)
+        # mypy must be installed before the Python tests run: they fail without it when CI is set
+        self.assertLess(text.index("Install mypy (pinned)"), text.index("python3 tests/test_server.py"))
+        with open(os.path.join(self.ROOT, "mypy.ini"), encoding="utf-8") as f:
+            self.assertNotIn("str_for_int", f.read())
 
 
 class ServerPortTests(unittest.TestCase):

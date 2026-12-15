@@ -17,3 +17,5 @@ firmware/dactyl_right/DactylSplitKey.h*
 firmware/dactyl_right/DactylOtaKey.h*
 # Git-Kurzhash der Firmware (scripts/generate-git-hash.sh)
 firmware/dactyl_right/DactylGitHash.h*
+# mypy-Cache (mypy.ini)
+.mypy_cache/

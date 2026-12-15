@@ -5,6 +5,7 @@ import json
 import subprocess
 import sys
 from urllib.parse import parse_qs, urlsplit
+from typing import Any
 from server_paths import DIRECTORY, PORT, parse_side
 from server_config import (
     ProfileConflict,
@@ -62,10 +63,10 @@ class ConfiguratorHandler(http.server.SimpleHTTPRequestHandler):
     # Ein Client, der nach den Headern stockt, darf ihn daher nicht dauerhaft blockieren.
     timeout = REQUEST_SOCKET_TIMEOUT_S
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, directory=DIRECTORY, **kwargs)
 
-    def end_headers(self):
+    def end_headers(self) -> None:
         self.send_header('Cache-Control', 'no-cache, no-store, must-revalidate')
         self.send_header('Pragma', 'no-cache')
         self.send_header('Expires', '0')
@@ -73,7 +74,7 @@ class ConfiguratorHandler(http.server.SimpleHTTPRequestHandler):
             self.send_header(name, value)
         super().end_headers()
 
-    def send_json(self, status, payload):
+    def send_json(self, status: int, payload: Any) -> None:
         body = json.dumps(payload).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
@@ -81,14 +82,14 @@ class ConfiguratorHandler(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def check_host(self):
+    def check_host(self) -> bool:
         # Schutz gegen DNS-Rebinding: nur exakte lokale Host-Header akzeptieren (auch bei GET)
         if self.headers.get("Host", "") not in ALLOWED_HOSTS:
             self.send_json(403, {"error": "Forbidden host"})
             return False
         return True
 
-    def check_origin(self):
+    def check_origin(self) -> bool:
         # Browser senden Origin bei Cross-Origin-POSTs immer; ein fehlender Origin stammt von lokalen Clients
         origin = self.headers.get("Origin")
         if origin is not None and origin not in ALLOWED_ORIGINS:
@@ -96,7 +97,7 @@ class ConfiguratorHandler(http.server.SimpleHTTPRequestHandler):
             return False
         return True
 
-    def stream_flash(self, side):
+    def stream_flash(self, side: str) -> None:
         """Sendet die arduino-cli-Ausgabe als NDJSON (eine JSON-Zeile pro Ereignis), zuletzt das Ergebnis.
         Ohne Content-Length: die Antwort endet mit dem Schließen der Verbindung (HTTP/1.0)."""
         self.send_response(200)
@@ -104,7 +105,7 @@ class ConfiguratorHandler(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
         client_gone = False
 
-        def write_event(event):
+        def write_event(event: Any) -> None:
             nonlocal client_gone
             if client_gone:
                 return
@@ -123,7 +124,7 @@ class ConfiguratorHandler(http.server.SimpleHTTPRequestHandler):
         write_event(dict(result, type="result"))
         self.close_connection = True
 
-    def stream_compile_ota(self, side):
+    def stream_compile_ota(self, side: str) -> None:
         """Sendet die Kompilierungs- und Signaturausgabe als NDJSON (eine JSON-Zeile pro Ereignis), zuletzt das Ergebnis.
         Ohne Content-Length: die Antwort endet mit dem Schließen der Verbindung (HTTP/1.0)."""
         self.send_response(200)
@@ -131,7 +132,7 @@ class ConfiguratorHandler(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
         client_gone = False
 
-        def write_event(event):
+        def write_event(event: Any) -> None:
             nonlocal client_gone
             if client_gone:
                 return
@@ -148,10 +149,10 @@ class ConfiguratorHandler(http.server.SimpleHTTPRequestHandler):
         write_event(dict(result, type="result"))
         self.close_connection = True
 
-    def read_json_body(self):
+    def read_json_body(self) -> Any:
         raw_len = self.headers.get("Content-Length")
         try:
-            length = int(raw_len)
+            length = int(raw_len or "")
         except (TypeError, ValueError):
             self.send_json(400, {"success": False, "error": "Ungültiger Content-Length-Header."})
             return None
@@ -172,7 +173,7 @@ class ConfiguratorHandler(http.server.SimpleHTTPRequestHandler):
             return None
         return body
 
-    def do_GET(self):
+    def do_GET(self) -> None:
         if not self.check_host():
             return
         path = self.path.split("?", 1)[0]
@@ -238,7 +239,7 @@ class ConfiguratorHandler(http.server.SimpleHTTPRequestHandler):
 
         self.send_error(404)
 
-    def do_HEAD(self):
+    def do_HEAD(self) -> None:
         if not self.check_host():
             return
         path = self.path.split("?", 1)[0]
@@ -248,16 +249,18 @@ class ConfiguratorHandler(http.server.SimpleHTTPRequestHandler):
             return
         self.send_error(404)
 
-    def do_POST(self):
+    def do_POST(self) -> None:
         if not self.check_host() or not self.check_origin():
             return
         path = urlsplit(self.path).path
+        side = "R"
 
         if path in ("/api/save_and_flash", "/api/compile_ota", "/api/config", "/api/profiles", "/api/backups", "/api/nvs_restore"):
-            side = parse_side(self.path)
-            if side is None:
+            parsed_side = parse_side(self.path)
+            if parsed_side is None:
                 self.send_json(400, {"success": False, "error": "Ungültiger Parameter 'side' (L oder R)."})
                 return
+            side = parsed_side
 
         if path == "/api/open_bluetooth_settings":
             try:
@@ -340,12 +343,13 @@ class ConfiguratorHandler(http.server.SimpleHTTPRequestHandler):
             # Ein leerer Wert (pin=) bleibt ein Pin-Aufruf und endet bei 404, nicht im Config-Pfad
             query = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
             pin, unpin = query.get("pin"), query.get("unpin")
-            if pin is not None or unpin is not None:
-                if pin is not None and unpin is not None or len(pin or unpin) != 1:
+            pin_values = pin if pin is not None else unpin
+            if pin_values is not None:
+                if pin is not None and unpin is not None or len(pin_values) != 1:
                     self.send_json(400, {"success": False, "error": "Genau einen Parameter 'pin' oder 'unpin' angeben."})
                     return
                 try:
-                    set_backup_pin(side, (pin or unpin)[0], pin is not None)
+                    set_backup_pin(side, pin_values[0], pin is not None)
                 except BackupNotFound as e:
                     self.send_json(404, {"success": False, "error": str(e)})
                     return

@@ -1085,6 +1085,16 @@ Rules for this file:
 - An unquoted `$1` in `scripts/build-app.sh` fails the step with `SC2086`.
 - Local commands: see `AGENTS.md`, section "Tests, Syntax & XML Verification".
 
+### Static type check of the server (`mypyServer`)
+
+- CI installs `mypy==1.13.0` in the step "Install mypy (pinned)" before the Python tests and runs it in the step "Type check server modules (mypy)" of the job "Unit Tests & Code Validation". `mypy.ini` holds the config and the file list: `server.py`, each `server_*.py` and `dactyl_actions.py`. It sets `check_untyped_defs`, `disallow_untyped_defs` and `disallow_incomplete_defs`: each function in these files needs type hints.
+- JSON input (config, profiles, request bodies) has the type `Any`; the validators narrow it with `isinstance`. Generators that validate their own input take `Any`, not `list[...]`.
+- `dactyl_actions.py` is generated. Change the type hints in `scripts/generate-actions.py`, then run `npm run generate:actions`.
+- The negative check: `tests/mypy_fixtures/str_for_int.py` passes a `str` for an `int`. The CI step fails when `mypy` accepts it. `MypyCheckTests` in `tests/test_server.py` runs the same checks. It skips when `mypy` is not installed, and fails instead when the environment variable `CI` is set. A second fixture `tests/mypy_fixtures/non_callable_status.py` passes an `int` as a callback.
+- `cryptography` is optional (`sign_firmware` has a pure Python fallback), so `mypy.ini` ignores its missing stubs.
+- `scripts/` and `tests/` are not checked yet. Add them to `files` in `mypy.ini` and fix the findings first.
+- Local commands: see `AGENTS.md`, section "Tests, Syntax & XML Verification".
+
 ### Flash log stream (`/api/save_and_flash&stream=1`)
 
    - With `&stream=1`, `/api/save_and_flash` answers with `application/x-ndjson`: one line `{"type":"log","stage":"port|compile|nvs|upload","line":...}` per status line and per `arduino-cli` output line (stdout and stderr, `\r` splits esptool progress lines, `strip_terminal_controls` removes terminal control sequences such as `ESC[1A` and `ESC[2K`; a line that is empty afterwards is dropped), as soon as the line is printed (`run_cli`), and the line `{"type":"result", ...}` last. The response has no `Content-Length` and ends with the connection close. A validation error comes before the stream as normal JSON with HTTP 400. A closed app window does not stop a running upload. Without `stream`, the endpoint answers with one JSON object as before. The `error` text keeps only the last `FLASH_ERROR_TAIL_CHARS` (8000) characters. The app shows the lines in the dialog `#flashLogModal` (`js/flash-log.js`, max. `FLASH_LOG_MAX_LINES` lines); it closes only after the result.

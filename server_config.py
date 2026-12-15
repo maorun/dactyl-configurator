@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import time
+from typing import Any
 from dactyl_actions import action_flag, action_master_only_text
 from server_paths import (
     MAX_PROFILES,
@@ -41,7 +42,7 @@ from server_ino import (
 )
 
 
-def validate_config(config, side="R"):
+def validate_config(config: Any, side: str = "R") -> None:
     if not isinstance(config, dict) or not isinstance(config.get("layers"), list) or len(config["layers"]) == 0:
         raise ValueError("Ungültige Konfiguration: Muss ein Objekt mit einer nicht-leeren 'layers'-Liste sein.")
     config_schema_version(config)
@@ -91,7 +92,7 @@ def validate_config(config, side="R"):
             if key in ABSENT_KEYS[key_side]:
                 raise ValueError(f"Combo-Taste R{key[0]}C{key[1]} existiert auf dieser Hälfte nicht.")
 
-def load_config_for_app(side="R"):
+def load_config_for_app(side: str = "R") -> dict[str, Any]:
     """Lokale Nutzer-Config (nicht versioniert) oder, falls nicht vorhanden, die versionierte Vorlage.
     Migriert beim Lesen. Eine Datei mit neuerer Schema-Version ergibt ValueError (HTTP 400): sie wird weder
     ersetzt noch durch die Vorlage verdeckt."""
@@ -112,13 +113,13 @@ def load_config_for_app(side="R"):
         return config
     return {"exists": False}
 
-def strip_response_metadata(config):
+def strip_response_metadata(config: Any) -> dict[str, Any]:
     """Entfernt das von GET /api/config ergänzte Metadatum "source", damit es nicht in der Nutzer-Config landet."""
     if isinstance(config, dict) and "source" in config:
         config = {k: v for k, v in config.items() if k != "source"}
     return config
 
-def save_config_atomic(config, side="R"):
+def save_config_atomic(config: dict[str, Any], side: str = "R") -> None:
     config = strip_response_metadata(config)
     validate_config(config, side)
     path = side_paths(side)["config"]
@@ -126,7 +127,7 @@ def save_config_atomic(config, side="R"):
         refuse_to_overwrite_newer_config(path)
         write_file_atomic(path, json.dumps(stamp_config(config), indent=2))
 
-def save_config_and_firmware(config, side="R"):
+def save_config_and_firmware(config: dict[str, Any], side: str = "R") -> Any:
     """Validiert und rendert alles im Speicher, bevor eine Datei geschrieben wird."""
     config = strip_response_metadata(config)
     validate_config(config, side)
@@ -145,7 +146,7 @@ class ProfileConflict(Exception):
     """Die Profildatei hat sich seit dem Lesen geändert (anderes App-Fenster): HTTP 409."""
 
 
-def _migrate_v0_to_v1(config):
+def _migrate_v0_to_v1(config: dict[str, Any]) -> dict[str, Any]:
     """Version 0 (Datei ohne schemaVersion): Combos mit MODIFIER_HOLD und One-Shot- oder Caps-Word-Aktion sandten nie
     etwas. Sie werden zu KEY_PRESS (One-Shot = tippen), statt die ganze Config oder das Profil ungültig zu machen."""
     if not isinstance(config.get("combos"), list):
@@ -166,7 +167,7 @@ CONFIG_MIGRATIONS = [_migrate_v0_to_v1]
 CONFIG_SCHEMA_VERSION = len(CONFIG_MIGRATIONS)
 
 
-def config_schema_version(config):
+def config_schema_version(config: Any) -> int:
     """Version einer Config (Wörterbuch). Ohne Feld gilt Version 0. Ungültiger oder neuerer Wert: ValueError."""
     version = config.get("schemaVersion", 0)
     # JSON "1.0" ist in JavaScript die Zahl 1: eine ganzzahlige Gleitkommazahl gilt wie dort
@@ -181,7 +182,7 @@ def config_schema_version(config):
     return version
 
 
-def migrate_config(config):
+def migrate_config(config: dict[str, Any]) -> dict[str, Any]:
     """Hebt eine gelesene Config (Datei, Backup, Profil) Schritt für Schritt auf CONFIG_SCHEMA_VERSION und trägt sie ein.
     Kein Wörterbuch: unverändert zurück. Eine neuere oder ungültige Version ergibt ValueError."""
     if not isinstance(config, dict):
@@ -191,7 +192,7 @@ def migrate_config(config):
     return {**config, "schemaVersion": CONFIG_SCHEMA_VERSION}
 
 
-def refuse_to_overwrite_newer_config(path):
+def refuse_to_overwrite_newer_config(path: str) -> None:
     """Eine gespeicherte Config mit neuerer Schema-Version darf nicht überschrieben werden: die App zeigt nach dem
     Lesefehler (HTTP 400) ihre Standard-Belegung, und ein Speichern würde die neuere Datei zerstören (ValueError).
     Nur eine ganzzahlige Version über CONFIG_SCHEMA_VERSION sperrt; eine ungültige Version lässt sich überschreiben."""
@@ -210,7 +211,7 @@ def refuse_to_overwrite_newer_config(path):
 
 
 @contextlib.contextmanager
-def config_write_lock(path):
+def config_write_lock(path: str) -> Any:
     """Sperrt Prüfen und Schreiben der Config einer Hälfte: ein zweiter Prozess ersetzt die Datei nicht dazwischen.
     Die Sperre liegt auf dem Ordner der Datei und legt keine Datei an (Listen des Datenordners bleiben gleich)."""
     folder = os.path.dirname(os.path.abspath(path))
@@ -223,12 +224,12 @@ def config_write_lock(path):
         os.close(fd)
 
 
-def stamp_config(config):
+def stamp_config(config: dict[str, Any]) -> dict[str, Any]:
     """Config zum Schreiben: trägt die aktuelle Version ein. Schreiben migriert nicht (eine alte Form bleibt ungültig)."""
     return {**config, "schemaVersion": CONFIG_SCHEMA_VERSION}
 
 
-def validate_profile_entry(entry, idx, names, side="R"):
+def validate_profile_entry(entry: Any, idx: int, names: set[str], side: str = "R") -> dict[str, Any]:
     """Prüft ein Profil und gibt es bereinigt zurück. names: bisher vergebene Namen (casefold), wird ergänzt."""
     if not isinstance(entry, dict):
         raise ValueError(f"Ungültiges Profil {idx}: Objekt erwartet.")
@@ -248,21 +249,21 @@ def validate_profile_entry(entry, idx, names, side="R"):
     names.add(name.casefold())
     return {"name": name, "savedAt": saved_at, "config": stamp_config(config)}
 
-def profile_revision(data):
+def profile_revision(data: Any) -> int:
     rev = data.get("revision", 0) if isinstance(data, dict) else 0
     return rev if isinstance(rev, int) and not isinstance(rev, bool) and rev >= 0 else 0
 
-def validate_profiles(data, side="R"):
+def validate_profiles(data: Any, side: str = "R") -> dict[str, Any]:
     """Prüft die Profilliste einer Hälfte: eindeutige Namen, höchstens MAX_PROFILES, jede Config wie /api/config."""
     if not isinstance(data, dict) or not isinstance(data.get("profiles"), list):
         raise ValueError("Ungültige Profile: Objekt mit einer Liste 'profiles' erwartet.")
     profiles = data["profiles"]
     if len(profiles) > MAX_PROFILES:
         raise ValueError(f"Ungültige Profile: maximal {MAX_PROFILES} Profile erlaubt.")
-    names = set()
+    names: set[str] = set()
     return {"profiles": [validate_profile_entry(entry, idx, names, side) for idx, entry in enumerate(profiles)]}
 
-def load_profiles(side="R"):
+def load_profiles(side: str = "R") -> dict[str, Any] | None:
     """Profilliste einer Hälfte mit Revision. Fehlt die Datei, ist die Liste leer; eine unlesbare Datei liefert None.
     Ein ungültiges Profil (z. B. nach einer strengeren Regel) macht nicht die ganze Liste unbrauchbar: es wird
     übersprungen und unter "skipped" gemeldet. Das nächste Speichern entfernt es aus der Datei."""
@@ -275,7 +276,9 @@ def load_profiles(side="R"):
         return None
     if not isinstance(data, dict) or not isinstance(data.get("profiles"), list):
         return None
-    result, names, skipped = [], set(), []
+    result: list[dict[str, Any]] = []
+    names: set[str] = set()
+    skipped: list[str] = []
     for idx, entry in enumerate(data["profiles"]):
         if len(result) >= MAX_PROFILES:
             skipped.append(f"Profil {idx}: maximal {MAX_PROFILES} Profile erlaubt.")
@@ -293,7 +296,7 @@ def load_profiles(side="R"):
             skipped.append(str(err))
     return {"profiles": result, "revision": profile_revision(data), "skipped": skipped}
 
-def save_profiles_atomic(data, side="R"):
+def save_profiles_atomic(data: Any, side: str = "R") -> Any:
     """Speichert die Liste, wenn "revision" dem gespeicherten Stand entspricht; sonst ProfileConflict.
     Gibt die neue Revision zurück."""
     if not isinstance(data, dict):

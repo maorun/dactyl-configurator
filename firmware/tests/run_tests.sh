@@ -12,6 +12,9 @@ SAN=("-fsanitize=address,undefined" -fno-sanitize-recover=undefined -fno-omit-fr
 # Die erzeugte Aktionstabelle (DactylActions.h, js/actions.js, dactyl_actions.py) muss zu actions.json passen
 python3 "$DIR/../../scripts/generate-actions.py" --check
 
+# Fälle der gemeinsamen Datei tests/settings_ranges.json für test_config.cpp (settings_ranges_cases.h)
+python3 "$DIR/../../scripts/settings-ranges-header.py" "$WORK/settings_ranges_cases.h"
+
 # Themendateien der Logik-Tests (firmwareTestSplit): jede Datei ist ein eigenes Programm, das ihre
 # TEST()-Einträge über test_logic_common.h / test_logic_main.h registriert. Eine neue Datei braucht nur
 # den Namen hier. Reihenfolge = Reihenfolge der Ausgabe.
@@ -95,7 +98,7 @@ echo "Compiling firmware unit tests with clang++ (ASan + UBSan)..."
 # -I "$DIR": Host-Ersatz für HIDTypes.h (ESP32-Core ist im Host-Build nicht vorhanden)
 pids=()
 for topic in "${LOGIC_TOPICS[@]}"; do
-  clang++ -std=c++17 -Wall -Wextra "${SAN[@]}" -I "$DIR" "$DIR/test_$topic.cpp" -o "$WORK/logic_$topic" &
+  clang++ -std=c++17 -Wall -Wextra "${SAN[@]}" -I "$DIR" -I "$WORK" "$DIR/test_$topic.cpp" -o "$WORK/logic_$topic" &
   pids+=($!)
 done
 clang++ -std=c++17 -Wall -Wextra "${SAN[@]}" "$DIR/test_left_logic.cpp" -o "$WORK/left_logic" &

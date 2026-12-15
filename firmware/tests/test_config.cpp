@@ -1,4 +1,5 @@
 #include "test_logic_common.h"
+#include "settings_ranges_cases.h"  // erzeugt aus tests/settings_ranges.json (scripts/settings-ranges-header.py)
 
 
 // -----------------------------------------------------------------------------
@@ -1404,6 +1405,53 @@ TEST(test_fuzz_config_commands_random_lines_in_config_mode) {
   assert(dispatched > 5000);  // der Lauf erreicht wirklich die Handler
   isConfigMode = false;
   resetState();
+}
+
+// Gemeinsame Fälle tests/settings_ranges.json: Minimum und Maximum jedes SET_*-Befehls gelten, ein Wert außerhalb nicht.
+TEST(test_settings_ranges_match_shared_case_file) {
+  auto run = [](const char *command, long value) {
+    resetState();
+    mockChar.notifications.clear();
+    mockChar.value.clear();
+    std::string text = std::string(command) + " " + std::to_string(value);
+    handleConfigCommand(String(text.c_str()), false);
+    return mockChar.value;
+  };
+  for (const SettingsRangeCase &c : SETTINGS_RANGE_CASES) {
+    std::string ok = std::string("OK ") + c.command + " ";
+    std::string err = std::string("ERR ARGS ") + c.command + " ";
+    std::string at = std::string(c.field) + " " + c.command;
+    // OK-Antwort mit dem übernommenen Wert, kein geklemmter oder anderer Wert
+    assert(run(c.command, c.minValue) == ok + std::to_string(c.minValue) && at.c_str());
+    assert(run(c.command, c.maxValue) == ok + std::to_string(c.maxValue) && at.c_str());
+    assert(run(c.command, c.maxValue + 1).rfind(err, 0) == 0 && at.c_str());
+    assert(run(c.command, c.minValue - 1).rfind(err, 0) == 0 && at.c_str());
+    // Werte innerhalb von min..max, die die Firmware ablehnt (die App klemmt sie)
+    for (long v : c.rejected) {
+      if (v >= 0) assert(run(c.command, v).rfind(err, 0) == 0 && at.c_str());
+    }
+  }
+  // Jeder Name in commandsWithoutRange ist ein Befehl der Tabelle und hat keinen Bereich in der Datei
+  for (const char *n : COMMANDS_WITHOUT_RANGE) {
+    bool inTable = false;
+    for (size_t i = 0; i < CONFIG_COMMAND_COUNT; i++) {
+      std::string name = CONFIG_COMMANDS[i].name;
+      while (!name.empty() && name.back() == ' ') name.pop_back();
+      inTable = inTable || name == n;
+    }
+    assert(inTable && n);
+    for (const SettingsRangeCase &c : SETTINGS_RANGE_CASES) assert(std::string(c.command) != n);
+  }
+  // Jeder SET_*-Befehl der Tabelle steht in der Datei: mit Bereich oder in commandsWithoutRange
+  for (size_t i = 0; i < CONFIG_COMMAND_COUNT; i++) {
+    std::string name = CONFIG_COMMANDS[i].name;
+    if (name.rfind("SET_", 0) != 0) continue;
+    while (!name.empty() && name.back() == ' ') name.pop_back();
+    bool listed = false;
+    for (const SettingsRangeCase &c : SETTINGS_RANGE_CASES) listed = listed || name == c.command;
+    for (const char *n : COMMANDS_WITHOUT_RANGE) listed = listed || name == n;
+    assert(listed);
+  }
 }
 
 #include "test_logic_main.h"

@@ -1312,6 +1312,14 @@ Rules for this file:
 - Do not include a part header on its own. Put a new function into the header of its topic.
 - `run_tests.sh` checks that each of the five headers has at most 800 lines (`MAX_SPLIT_LINES`, `SPLIT_HEADERS`) and that `DactylSplitHid.h` includes each of them. A self-check proves that a file with 801 lines fails. A new part header needs an entry in `SPLIT_HEADERS` and in `SPLIT_PARTS` (`tests/test_side_profiles.js`).
 
+### Shared range test for settings (`settingsRangeParity`)
+
+- `tests/settings_ranges.json` holds the minimum, the maximum, the default and the `SET_*` command of each setting. The key `commandsWithoutRange` lists the `SET_*` commands that have no numeric range (`SET_KEY`, `SET_NAME` and similar).
+- `tests/test_app_logic.js` compares `SETTINGS_RANGES` of `js/config-limits.js` with the file. `tests/test_server.py` compares `SETTINGS_RANGES` of `server_cpp.py`. A setting that only one side lists fails the test.
+- `scripts/settings-ranges-header.py` turns the file into a C++ header. `firmware/tests/run_tests.sh` writes it to the temp directory. `test_settings_ranges_match_shared_case_file` (`test_config.cpp`) sends the minimum, the maximum and the values one step outside the range to each command and expects `OK` or `ERR ARGS`. It also fails for a `SET_*` command in `CONFIG_COMMANDS` that the file does not list.
+- `rejectedInside` lists values between the minimum and the maximum that the firmware rejects and the app clamps (for example `oneShotTimeoutMs` 1..499). The firmware test expects `ERR ARGS` for them.
+- A new setting needs one entry in the file, one row in each table and one `SET_*` command.
+
 ### Fuzz tests for the split parser and the config parser (`parserFuzz`)
 
 - `bash firmware/tests/run_tests.sh` builds all firmware test programs with AddressSanitizer and UndefinedBehaviorSanitizer (`-fsanitize=address,undefined -fno-sanitize-recover=undefined`). A sanitizer report stops the run with an error code. The full script takes about 27 s on a laptop (most of it is compile time); the limit is 30 s. Check the run time in CI after a change.

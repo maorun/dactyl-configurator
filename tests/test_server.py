@@ -338,6 +338,22 @@ class TestServerAndCodegen(unittest.TestCase):
         self.assertIn("ACT_MO_1", keymap)
         self.assertNotIn("ACT_MO_1", holdmap)
 
+    def test_settings_ranges_match_shared_case_file(self):
+        with open(os.path.join(ROOT_DIR, "tests", "settings_ranges.json"), encoding="utf-8") as fh:
+            file_data = json.load(fh)
+        shared = file_data["settings"]
+        commands = [row["command"] for row in shared.values()]
+        self.assertEqual(len(commands), len(set(commands)), "Befehl doppelt")
+        for name in commands + file_data["commandsWithoutRange"]:
+            self.assertRegex(name, r"^SET_[A-Z_]+$")
+        self.assertFalse(set(commands) & set(file_data["commandsWithoutRange"]))
+        for field, row in shared.items():
+            for value in row.get("rejectedInside", []):
+                self.assertTrue(row["min"] < value < row["max"], f"{field}: rejectedInside {value}")
+        self.assertEqual(sorted(server.SETTINGS_RANGES), sorted(shared), "Einstellung fehlt in der Tabelle oder in der Datei")
+        for field, row in shared.items():
+            self.assertEqual(tuple(server.SETTINGS_RANGES[field]), (row["min"], row["max"], row["default"]), field)
+
     def test_tapterm_codegen_and_range(self):
         layers = [[[{"tap": "KEY_J", "hold": "MOD_LCTRL", "tapTerm": 300},
                     {"tap": "KEY_K", "dtap": "KEY_ESC", "tapTerm": 100},

@@ -131,15 +131,6 @@ Rules for this file:
 - **Goal:** Add the setting `capsWordMinus` (0 = off, default; 1 = on) on the master. When on, a `-` in Caps Word gets `Shift`, so the host receives `_`, and Caps Word continues. Add the command `SET_CAPS_WORD_MINUS 0|1` and the NVS key `cw_minus`. The left half sends no new op, because the master keeps the Caps Word state.
 - **Acceptance test:** `firmware/tests/test_repeat.cpp` checks `MAX-STEP` with the setting on (shifted `-`, Caps Word stays on) and off (Caps Word ends). `firmware/tests/test_split_hid.cpp` checks a left `-`.
 
-### Shared range test for settings (`settingsRangeParity`)
-
-- **Rank:** Maintenance model. Total 23/40 (reach 7, safety 7, speed 5, unblocks 4). Effort S. Estimate.
-- **Area:** tests, tech-debt.
-- **Code:** `js/config-limits.js` (`SETTINGS_RANGES`), `server.py` (`SETTINGS_RANGES`), `firmware/dactyl_right/DactylLogic.h` (range checks in the `SET_*` commands), `tests/test_server.py`, `tests/test_app_logic.js`.
-- **Problem:** The app, the server and the firmware each keep their own range for each setting. The tests check single values in each copy. A new setting can get a different range in one copy. Then the app sends a value that the firmware rejects with `ERR ARGS`.
-- **Goal:** Add a shared case file `tests/settings_ranges.json` with the minimum, the maximum and the default of each setting. One test in each suite compares its table with the file. The firmware test sends the minimum, the maximum and the value outside the range for each `SET_*` command.
-- **Acceptance test:** Each of the three suites fails when one range in its table differs from the case file. A setting in one table that the file does not list also fails the test.
-
 ### Desktop notification for a lost connection (`connectionNotify`)
 
 - **Rank:** Feature model. Total 23/40 (typing 3, configuration 5, harmony 6, safety 9). Effort S. Estimate.

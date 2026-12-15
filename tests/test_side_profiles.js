@@ -20,6 +20,10 @@ installSetters(vm, readRaw);
 const LOGIC_PARTS = ["DactylLogic", "DactylComboCheck", "DactylConfigNotify", "DactylDispatch", "DactylMacros", "DactylMatrixEvents", "DactylMouse", "DactylNvsLoad", "DactylNvsSettings", "DactylTapHoldLogic", "DactylConfigCommands"];
 const readLogicSources = () => LOGIC_PARTS.map(n => read("firmware/dactyl_right/" + n + ".h")).join("\n");
 
+// DactylSplitHid.h ist der Sammel-Include; die Teile liegen in den Split-Headern (siehe FEATURES.md, "Split of DactylSplitHid.h")
+const SPLIT_PARTS = ["DactylSplitHid", "DactylSplitOps", "DactylSplitAuth", "DactylSplitLink", "DactylSplitArbiter", "DactylSplitRx"];
+const readSplitSources = () => SPLIT_PARTS.map(n => read("firmware/dactyl_right/" + n + ".h")).join("\n");
+
 const ctx = {};
 vm.createContext(ctx);
 vm.runInContext(read("js/matrix-constants.js"), ctx);
@@ -43,6 +47,27 @@ const queue = [];
 function test(name, fn) {
   queue.push({ name, fn });
 }
+test("DactylSplitHid.h ist nur der Sammel-Include; Doku nennt für ein Symbol den Header, der es enthält", () => {
+  const umbrella = readRaw("firmware/dactyl_right/DactylSplitHid.h").split("\n")
+    .filter(l => l.trim() && !/^\s*(\/\*|\*|\/\/)/.test(l) && !/^\s*\*\//.test(l));
+  assert.deepStrictEqual(umbrella.filter(l => !/^#(pragma once|include "DactylSplit\w+\.h")$/.test(l.trim())), [],
+    "DactylSplitHid.h enthält Code: lege ihn in den Header seines Themas");
+  const parts = {};
+  for (const n of SPLIT_PARTS) parts[n + ".h"] = read("firmware/dactyl_right/" + n + ".h");
+  // "`DactylSplitXxx.h` (`symbol`" in Doku und Roadmap: das Symbol muss in dieser Datei stehen
+  let checked = 0;
+  for (const doc of ["FEATURES.md", "ROADMAP.md", "AGENTS.md"]) {
+    for (const m of readRaw(doc).split("\n").filter(l => !l.startsWith("#")).join("\n").matchAll(/`(?:firmware\/dactyl_right\/)?(DactylSplit\w+\.h)` \(`(\w+)`/g)) {
+      const [, file, sym] = m;
+      if (file === "DactylSplitHid.h") assert.fail(doc + ": `" + sym + "` steht nicht in DactylSplitHid.h (Sammel-Include)");
+      assert.ok(parts[file], doc + ": unbekannter Header " + file);
+      assert.ok(new RegExp("\\b" + sym + "\\b").test(parts[file]), doc + ": `" + sym + "` steht nicht in " + file);
+      checked++;
+    }
+  }
+  assert.ok(checked >= 3, "zu wenige Verweise geprüft: " + checked);
+});
+
 async function runAll() {
   for (const { name, fn } of queue) {
     await fn();
@@ -238,7 +263,7 @@ test("Deep Sleep: beide Sketche prüfen deepSleepKeyDue in loop() und löschen d
 
 test("Clear State: der Master-Sketch und die linke Hälfte führen die Aktion über DactylLogic.h und das Split-Protokoll aus", () => {
   const logic = readLogicSources();
-  const split = read("firmware/dactyl_right/DactylSplitHid.h");
+  const split = readSplitSources();
   const leftKbd = read("firmware/dactyl_left/DactylSplitKeyboard.h");
   assert.ok(logic.includes("isClearStateAction(action)") && logic.includes("clearStatePress();"), "dispatchPress ruft clearStatePress nicht");
   assert.ok(/SPLIT_OP_CLEAR_STATE = 32/.test(split), "SPLIT_OP_CLEAR_STATE fehlt im Protokoll");
@@ -907,7 +932,7 @@ test("Split-Link: Signalstärke wird nur für geprüfte Pakete gelesen und steht
   // Erst die Prüfung (Absender, Länge, Wertebereich), dann der RSSI-Wert: ein gefälschtes Paket ändert ihn nicht
   assert.ok(recv.indexOf("parseSplitHidPacket") >= 0 && recv.indexOf("parseSplitHidPacket") < recv.indexOf("splitNoteRssi"));
   assert.ok(recv.includes("info->rx_ctrl->rssi"));
-  const hdr = read("firmware/dactyl_right/DactylSplitHid.h");
+  const hdr = readSplitSources();
   assert.ok(hdr.includes('\\"rssi\\":%s') && hdr.includes('\\"rssi_min\\":'));
 });
 
@@ -938,7 +963,7 @@ test("Split-Link: Firmware meldet SPLIT_LINK und left_link aus derselben Funktio
   assert.ok(rightIno.includes('Serial.printf("SPLIT_LINK:%s\\n"'));
   assert.ok(logic.includes('\\"left_link\\":'));
   // Gleiche Feldnamen in Firmware und App
-  const split = read("firmware/dactyl_right/DactylSplitHid.h");
+  const split = readSplitSources();
   for (const f of ["up", "ms", "ever", "losses", "rx_dropped", "key_dropped"]) {
     assert.ok(split.includes(`\\"${f}\\":`), f);
   }
@@ -957,7 +982,7 @@ test("Firmwarestand: DactylVersion.h ist die einzige Quelle beider Hälften", ()
 
 test("Dynamisches Makro: Slot nur auf dem Master, nur im RAM, Zeile nur über USB", () => {
   const dm = read("firmware/dactyl_right/DactylDynamicMacro.h");
-  const split = read("firmware/dactyl_right/DactylSplitHid.h");
+  const split = readSplitSources();
   // Der Master nimmt die Tasten beider Hälften im gemeinsamen HID-Pfad auf
   assert.ok(rightIno.includes("#define DACTYL_DYNAMIC_MACRO"));
   assert.ok(!leftIno.includes("DACTYL_DYNAMIC_MACRO") && !leftIno.includes("dynMacro"));
@@ -1019,7 +1044,7 @@ test("Split-Diagnose: eine Taste ohne SPLIT_KEY-Release gilt nach dem Timeout al
 });
 
 test("Split-Diagnose: Bitlayout von splitKeyEventCode und SPLIT_KEY-Ausgabe passen zur App", () => {
-  const hid = read("firmware/dactyl_right/DactylSplitHid.h");
+  const hid = readSplitSources();
   assert.match(hid, /SPLIT_OP_KEY_EVENT = 13,/);
   assert.match(hid, /#define SPLIT_KEY_EVENT_ROWS 6/);
   assert.match(hid, /#define SPLIT_KEY_EVENT_COLS 7/);
@@ -1177,7 +1202,7 @@ test("AGENTS.md: Schutzregeln der verschobenen Abschnitte bleiben stehen", () =>
 
 test("Funk-Sendeleistung und BLE-Latenz: Firmware drosselt BLE und ESP-NOW im Betrieb", () => {
   // ESP-NOW Sendeleistung (SPLIT_ESPNOW_TX_POWER in DactylSplitHid.h)
-  const splitHid = read("firmware/dactyl_right/DactylSplitHid.h");
+  const splitHid = readSplitSources();
   assert.match(splitHid, /#define\s+SPLIT_ESPNOW_TX_POWER\s+34\b/, "SPLIT_ESPNOW_TX_POWER fehlt in DactylSplitHid.h");
 
   // Beide Hälften rufen esp_wifi_set_max_tx_power(SPLIT_ESPNOW_TX_POWER) auf

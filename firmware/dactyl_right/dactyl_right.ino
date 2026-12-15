@@ -932,7 +932,7 @@ static void onSplitClearState(const SplitHidEvent &ev) {
   runClearStateOnMaster();
 }
 
-// Ereignisse der linken Hälfte aus loop() ausführen (Logik: splitProcessRx in DactylSplitHid.h)
+// Ereignisse der linken Hälfte aus loop() ausführen (Logik: splitProcessRx in DactylSplitRx.h)
 void processSplitEvents(unsigned long linkTimeoutMs = SPLIT_LINK_TIMEOUT_MS) {
   if (!splitRxReady) return;
   if (clearStatePending) runClearStateOnMaster();

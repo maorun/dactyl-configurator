@@ -770,6 +770,8 @@ void serviceSendQueue() {
     reportOutcome(queueOnSendResult(sendQueue, false, now), now, op);
   }
 
+  bleKeyboard.serviceResync();   // nach einem verlorenen Drücken oder Loslassen beide Seiten abgleichen
+
   SplitHidEvent ev;
   if (queueNextToSend(sendQueue, now, ev)) {
     uint32_t seqBeforeSend = callbackSeq;
